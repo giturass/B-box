@@ -18,7 +18,7 @@ internal class ConnectionStore {
 
     fun clear(): Map<String, Connection> = emptyMap<String, Connection>().also { snapshot = it }
 
-    // Matches libbox command_types.go at v1.15.0-alpha.13, including the five-minute
+    // Matches libbox command_types.go at v1.15.0-alpha.15, including the five-minute
     // closed history and final totals supplied by CLOSED events.
     fun apply(reset: Boolean, events: Sequence<Event>, now: Long): Map<String, Connection> {
         var changed: MutableMap<String, Connection>? = if (reset) linkedMapOf() else null
