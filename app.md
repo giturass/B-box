@@ -343,7 +343,13 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
-2026-11-30 [核心同步](libbox.md#基线与集成方式)：从指定应用基准的核心重新变基到官方 `v1.15.0-alpha.15`，固定 fork `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7`。本轮重新核对了全部 27 项 B-box 改动、61 个 `experimental/libbox/ui_*.go` 文件、四份依赖副本的模块哈希、legacy 排除和当前 libbox 对外接口，并运行 `git diff --check` 与 `python3 tools/verify_newui.py`。Go、Flutter、Android 绑定及模拟器和 ARM64 Release 验证将使用本次源码在 Actions 重新运行；完成前不沿用既有结果。
+2026-11-30 [核心同步](libbox.md#基线与集成方式)的源码 `6b17046b2db2f1ecbf8701724633f9e1f24611d2` 已通过[统一工作流](https://github.com/giturass/B-box/actions/runs/46307127613)的全部 8 个作业。核心固定为 `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7`，从指定应用基准的干净核心重新变基到官方 `v1.15.0-alpha.15`；全部 27 项 B-box 改动和 61 个 `experimental/libbox/ui_*.go` 文件保留。本轮重新运行上游标签祖先与四份依赖模块哈希核验、`git diff --check` 和 `python3 tools/verify_newui.py`，没有复用既有验收结果。
+
+[核心作业](https://github.com/giturass/B-box/actions/runs/46307127613/job/141484929146)实际执行 15 条 Go 测试命令，其中 11 条启用 race，全部使用 `-count=1`，没有失败或数据竞争报告。Flutter 分析成功（161 项 info，0 warning/error），交互/布局测试 1024 项通过、1 项跳过，ARM64 Flutter AAR 构建成功。Android 重新生成 x86_64 libbox 与 Flutter Debug AAR，完成 other/play Kotlin 编译、Debug 应用/测试 APK 构建；JVM 报告为 25 个套件、163 项测试，失败、错误和跳过均为 0。API 24、31、36 的 4 KiB 页及 API 36 的 16 KiB 页四组 smoke 各完成 `OK (119 tests)`，UI/native 均通过；16 KiB 组产物的 `results.json` 确认实际 SDK 36、`google_apis_ps16k/x86_64` 镜像及 `getconf` 页大小 16384；四组合计 476 次原生测试执行成功。
+
+同一源码的 [ARM64 Release](https://github.com/giturass/B-box/actions/runs/46307161157)独立完成核心、Flutter 与签名 APK 构建、安装身份/最低 API 24/ARM64/签名及更新元数据校验；`publish_release=false`，发布步骤跳过，[APK 与元数据 Artifact](https://github.com/giturass/B-box/actions/runs/46307161157/artifacts/15328387538)已上传。[本轮 libbox AAR](https://github.com/giturass/B-box/actions/runs/46307161157/artifacts/15328288199)经 `javap` 静态核对：29 个非测试 UI 源文件的 14 个导出类型、83 个函数/方法及 19 个公开字段的访问器与当前 Go 声明匹配，应用使用的 91 个 libbox 类和 81 个静态方法均存在；PlatformInterface、CommandServer、Tailscale/Taildrop 与 Shell 绑定保留。
+
+未覆盖：ARM64 实机功能与真实 Cloudflare WARP/XHTTP 网络互通、真实流量下的抓取/脚本行为，以及人工视觉验收。本机只执行源码、依赖哈希、文档链接和字节码静态检查，没有编译或运行动态测试。
 
 2026-11-27 [核心同步](libbox.md#基线与集成方式)：应用工作树基于 `e6ddfd9e3ad1cafa201009817c35ae7083bcad4a`，固定 fork [`29655c46dcda9c7f769f3bc8d46807e85319e8a9`](https://github.com/giturass/sing-box/commit/29655c46dcda9c7f769f3bc8d46807e85319e8a9)。上游标签祖先、四份依赖的模块哈希、61 个 `experimental/libbox/ui_*.go` 文件与旧 fork 一致性、Linux/amd64 下带 QUIC/XHTTP 的 `go list -mod=readonly -deps -test` 依赖解析、`git diff --check` 和 `python3 tools/verify_newui.py` 均为静态检查。此工作树未运行 Actions，尚未生成或编译 Android 绑定、运行 Go/Flutter/JVM 与模拟器测试，也未构建或发布签名 Release。
 
