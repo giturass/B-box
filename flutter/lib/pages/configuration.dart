@@ -11,12 +11,6 @@ import 'surge_modules.dart';
 
 const configEncoder = JsonEncoder.withIndent('  ');
 
-const _httpRuleMatchGuidance = 'Use pattern, match, or both (AND). In match, all requires every condition and any requires at least one; groups can nest. Each condition sets subject and either equals or regex. Subjects: url, request.method, request.header; response rules also allow response.status and response.header. Header conditions need header; status equals is an integer.';
-const _httpRuleMatchExample = r'''"match": {"all": [
-  {"subject": "request.method", "equals": "GET"},
-  {"subject": "request.header", "header": "X-Client", "regex": "(?i)^mobile$"}
-]}''';
-
 /// Removes only the leading B-box node metadata before Dart's strict JSON parser.
 dynamic decodeConfigJson(String content) {
   final marker = RegExp(r'^\s*// b-box-local-nodes: (\[[^\r\n]*\])\r?\n').firstMatch(content);
@@ -276,7 +270,6 @@ class HttpRewriteConfigPage extends StatelessWidget {
       body: Padding(padding: EdgeInsets.only(top: inset), child: ListView(
         padding: EdgeInsets.fromLTRB(16, contentGap > 0 ? contentGap : 0, 16, 24 + context.bottomInset),
         children: [
-      ListFooter(text: context.tr('Rules belong to this JSON profile and run with the local service. Request recording is controlled separately.')),
       if (store.error != null) SelectableText(store.error!, style: TextStyle(color: context.colorScheme.error)),
       generateSection(items: [
         ListItem.toggle(key: const ValueKey('http-rewrite-enabled'), title: Text(context.tr('Enable HTTP rewriting')),
@@ -287,8 +280,8 @@ class HttpRewriteConfigPage extends StatelessWidget {
         for (final (title, key, initial) in sections)
           ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr(title)), subtitle: Text('${store.items([...path, key]).length}'),
             widget: ConfigListPage(store: store, title: title, path: [...path, key], initial: {'pattern': pattern, 'disabled': true, ...initial},
-              showHttpMatchHelp: true, allowLines: key != 'map_remote')),
-      ], footer: context.tr('New example rules are disabled. Edit their pattern and content, then set disabled to false.')),
+              allowLines: key != 'map_remote')),
+      ]),
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Rewrite resources')),
           widget: ProcessingResourcesPage(store: store, section: 'http_rewrite')),
@@ -407,23 +400,23 @@ class ScriptsConfigPage extends StatelessWidget {
         ListItem.toggle(key: const ValueKey('scripts-enabled'), title: Text(context.tr('Enable scripts')),
           value: store.value([...path, 'enabled']) == true,
           onChanged: store.saving ? null : (value) => store.set([...path, 'enabled'], value)),
+        ListItem.open(key: const ValueKey('generic-scripts'), leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Generic scripts')),
+          subtitle: Text('${store.entries([...path, 'generic']).length}'),
+          widget: ConfigListPage(store: store, title: 'Generic scripts', path: [...path, 'generic'], scriptType: 'generic', initial: const {
+            'name': 'Generic script', 'disabled': true, 'timeout_ms': 5000,
+            'source': r'$done({title: "B-box", content: "Script completed"});',
+          })),
         ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('HTTP scripts')),
           subtitle: Text('${store.entries([...path, 'http']).length}'),
           widget: ConfigListPage(store: store, title: 'HTTP scripts', path: [...path, 'http'], initial: const {
             'name': 'HTTP script', 'disabled': true, 'pattern': r'^https?://example\.com/', 'phase': 'response',
             'requires_body': true, 'source': r'$done({body: $response.body});',
-          }, showHttpMatchHelp: true)),
+          })),
         ListItem.open(key: const ValueKey('stream-scripts'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Stream scripts')),
           subtitle: Text('${store.entries([...path, 'stream']).length}'),
-          widget: ConfigListPage(store: store, title: 'Stream scripts', path: [...path, 'stream'], showStreamScriptHelp: true, initial: const {
+          widget: ConfigListPage(store: store, title: 'Stream scripts', path: [...path, 'stream'], initial: const {
             'name': 'WebSocket script', 'disabled': true, 'type': 'websocket', 'pattern': r'^wss?://example\.com/',
             'direction': 'server', 'source': r'$done();',
-          })),
-        ListItem.open(key: const ValueKey('cron-scripts'), leading: const GlyphIcon(AppGlyphs.logs), title: Text(context.tr('Cron tasks')),
-          subtitle: Text('${store.entries([...path, 'cron']).length}'),
-          widget: ConfigListPage(store: store, title: 'Cron tasks', path: [...path, 'cron'], scriptType: 'cron', initial: const {
-            'name': 'Scheduled task', 'disabled': true, 'cron': '0 2 * * *', 'timeout_ms': 5000,
-            'source': r'console.log($cronexp); $done();',
           })),
         ListItem.open(key: const ValueKey('event-scripts'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Event scripts')),
           subtitle: Text('${store.entries([...path, 'event']).length}'),
@@ -431,11 +424,11 @@ class ScriptsConfigPage extends StatelessWidget {
             'name': 'Network change task', 'disabled': true, 'event': 'network-changed', 'timeout_ms': 5000,
             'source': r'$done();',
           })),
-        ListItem.open(key: const ValueKey('generic-scripts'), leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Generic scripts')),
-          subtitle: Text('${store.entries([...path, 'generic']).length}'),
-          widget: ConfigListPage(store: store, title: 'Generic scripts', path: [...path, 'generic'], scriptType: 'generic', initial: const {
-            'name': 'Generic script', 'disabled': true, 'timeout_ms': 5000,
-            'source': r'$done({title: "B-box", content: "Script completed"});',
+        ListItem.open(key: const ValueKey('cron-scripts'), leading: const GlyphIcon(AppGlyphs.logs), title: Text(context.tr('Cron tasks')),
+          subtitle: Text('${store.entries([...path, 'cron']).length}'),
+          widget: ConfigListPage(store: store, title: 'Cron tasks', path: [...path, 'cron'], scriptType: 'cron', initial: const {
+            'name': 'Scheduled task', 'disabled': true, 'cron': '0 2 * * *', 'timeout_ms': 5000,
+            'source': r'console.log($cronexp); $done();',
           })),
       ]),
       generateSection(items: [
@@ -466,7 +459,7 @@ class ProcessingResourcesPage extends StatelessWidget {
             final name = await store.importResource(section);
             if (context.mounted && name != null) context.box.messages.add('${context.tr('Resource imported')}: $name');
           }),
-      ], footer: context.tr('Profile exports and B-box backups include resource references only. Use the resource name in the resource field of a rule.')),
+      ]),
       if (resources.isNotEmpty) generateSection(items: [
         for (final entry in resources.entries)
           ListItem.open(title: Text(entry.key), subtitle: Text(json(entry.value)['data_type']?.toString() ?? 'text'),
@@ -586,15 +579,13 @@ class LogConfigPage extends StatelessWidget {
 
 class ConfigListPage extends StatefulWidget {
   const ConfigListPage({super.key, required this.store, required this.title, required this.path, required this.initial,
-    this.showHttpMatchHelp = false, this.showStreamScriptHelp = false, this.scriptType, this.allowLines = false});
+    this.scriptType, this.allowLines = false});
   final ProfileConfigStore store;
   final String title;
   final List<String> path;
   final Json initial;
   /// Items may also be a Surge rule line, kept as a JSON string.
   final bool allowLines;
-  final bool showHttpMatchHelp;
-  final bool showStreamScriptHelp;
   final String? scriptType;
   @override State<ConfigListPage> createState() => _ConfigListPageState();
 }
@@ -753,7 +744,6 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
     setState(() => _editing = true);
     try {
       await openForm(context, ConfigValueEditor(title: index == null ? 'Add' : 'Edit', initial: value,
-        showHttpMatchHelp: widget.showHttpMatchHelp, showStreamScriptHelp: widget.showStreamScriptHelp,
         scriptType: widget.scriptType, onSave: (value) async {
         final line = widget.allowLines && value is String && value.trim().isNotEmpty;
         if (value is! Map && !line) throw FormatException(widget.allowLines ? 'JSON object or rule line required' : 'JSON object required');
@@ -982,12 +972,10 @@ class _ConfigOrderPageState extends State<ConfigOrderPage> {
 
 class ConfigValueEditor extends StatefulWidget {
   const ConfigValueEditor({super.key, required this.title, required this.initial, required this.onSave,
-    this.showHttpMatchHelp = false, this.showStreamScriptHelp = false, this.scriptType});
+    this.scriptType});
   final String title;
   final dynamic initial;
   final Future<bool> Function(dynamic value) onSave;
-  final bool showHttpMatchHelp;
-  final bool showStreamScriptHelp;
   final String? scriptType;
   @override State<ConfigValueEditor> createState() => _ConfigValueEditorState();
 }
@@ -1031,29 +1019,18 @@ class _ConfigValueEditorState extends State<ConfigValueEditor> {
     }),
     children: [
       if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: SelectableText(_error!, style: TextStyle(color: context.colorScheme.error))),
-      if (widget.scriptType == 'event') ...[
+      if (widget.scriptType == 'event')
         AbsorbPointer(absorbing: _saving, child: ListItem<String>.options(key: const ValueKey('script-event-trigger'), title: Text(context.tr('Event trigger')),
           options: const ['network-changed', 'engine-started', 'profile-reloaded'], value: _eventName(),
           textBuilder: (event) => context.tr(switch (event) {
             'network-changed' => 'Network changes', 'engine-started' => 'Engine startup', 'profile-reloaded' => 'Configuration reload', _ => event,
           }), onChanged: (event) { if (!_saving) _setEvent(event); })),
-        ListFooter(text: context.tr('Events: network-changed for network changes, engine-started for engine startup, and profile-reloaded after configuration reload. Generic scripts run only on request.')),
-      ],
-      if (widget.scriptType != null)
-        ListFooter(text: context.tr('Save and enable a cron, event or generic script, then use Run script in its menu. The selected local profile must be running. MITM is not required.')),
       BoxField(label: context.tr('Configuration'), borderRadius: AppRadius.md,
         child: TextField(controller: _text, readOnly: _saving, maxLines: 16, minLines: 8, autocorrect: false, enableSuggestions: false,
         smartDashesType: SmartDashesType.disabled, smartQuotesType: SmartQuotesType.disabled,
         textAlignVertical: TextAlignVertical.top,
         style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.6),
       )),
-      if (widget.showHttpMatchHelp) ...[
-        ListFooter(text: context.tr(_httpRuleMatchGuidance)),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), child: SelectableText(_httpRuleMatchExample,
-          style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, height: 1.5))),
-      ],
-      if (widget.showStreamScriptHelp)
-        ListFooter(text: context.tr(r'Stream scripts process TCP chunks or complete WebSocket messages. Set type to tcp or websocket, and direction to client or server; omit direction for both. Use pattern to match the stream URL. $message contains body, direction, opcode, type, url, id, streamId and parentId. With binary_body, body is a Uint8Array; otherwise it is UTF-8 text. $done() keeps the message, $done({body: "..."}) replaces it, and $done({drop: true}) drops it. Use $done({inject: [{direction: "server", body: "...", opcode: 1}]}) to inject a message after it.')),
     ],
   ));
 }

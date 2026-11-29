@@ -622,9 +622,9 @@ void main() {
         final harness = await _mount(tester, locale: const Locale('zh'), size: const Size(320, 568), scale: 1.8, boundaryKey: boundaryKey);
         if (boundaryKey != null) {
           final configScroll = find.descendant(of: find.byType(ScriptsConfigPage), matching: find.byType(Scrollable)).first;
-          final generic = find.byKey(const ValueKey('generic-scripts'));
-          await tester.scrollUntilVisible(generic, 140, scrollable: configScroll);
-          await Scrollable.ensureVisible(tester.element(generic), alignment: 1);
+          final lastEntry = find.byKey(const ValueKey('cron-scripts'));
+          await tester.scrollUntilVisible(lastEntry, 140, scrollable: configScroll);
+          await Scrollable.ensureVisible(tester.element(lastEntry), alignment: 1);
           await tester.pumpAndSettle();
           expect(find.descendant(of: find.byType(ScriptsConfigPage), matching: find.text('HTTP 脚本')).hitTestable(), findsOneWidget);
           for (final type in ['cron', 'event', 'generic']) {
