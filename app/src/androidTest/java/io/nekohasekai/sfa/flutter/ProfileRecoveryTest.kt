@@ -1054,6 +1054,158 @@ class ProfileRecoveryTest {
         }
     }
 
+    @Test fun networkEntryEditsMaintainReferencesWithoutSelectingTheirProfile() = withRunningProfile { activity, profiles, id ->
+        val selectedContent = profiles.read(id)
+        val key = android.util.Base64.encodeToString(ByteArray(32) { 1 }, android.util.Base64.NO_WRAP)
+        val publicKey = android.util.Base64.encodeToString(ByteArray(32) { 2 }, android.util.Base64.NO_WRAP)
+        val original = """{
+            "dns":{"servers":[{"type":"https","tag":"remote-dns","server":"1.1.1.1","detour":"first"}],"final":"remote-dns"},
+            "outbounds":[
+                {"type":"socks","tag":"first","server":"127.0.0.1","server_port":1080},
+                {"type":"socks","tag":"second","server":"127.0.0.1","server_port":1081},
+                {"type":"socks","tag":"chained","server":"127.0.0.1","server_port":1082,"detour":"first"},
+                {"type":"selector","tag":"proxy","outbounds":["first","second","endpoint"],"default":"first"}
+            ],
+            "endpoints":[{"type":"wireguard","tag":"endpoint","address":["10.0.0.2/32"],"private_key":"$key",
+                "peers":[{"address":"127.0.0.1","port":51820,"public_key":"$publicKey","allowed_ips":["0.0.0.0/0"]}]}],
+            "route":{"rules":[{"domain":"target.test","action":"route","outbound":"first"}],"final":"proxy"}
+        }"""
+        val other = profiles.save(mapOf("name" to "Unselected network edits", "content" to original))
+        val editor = BoxProfiles(beforeApply = { error("An unselected network edit must not prepare the service") }) {
+            error("An unselected network edit must not apply the service")
+        }
+        fun outbound(root: JSONObject, tag: String): JSONObject {
+            val values = root.getJSONArray("outbounds")
+            return (0 until values.length()).map { values.getJSONObject(it) }.single { it.optString("tag") == tag }
+        }
+        fun strings(values: JSONArray): List<String> = (0 until values.length()).map { values.getString(it) }
+        try {
+            val initialRevision = BoxProfiles.revision(profiles.read(other))
+            val first = outbound(configuration(profiles.read(other)), "first").put("tag", "renamed-first")
+            val result = editor.setNode(other, "first", first.toString(), initialRevision)
+            val saved = profiles.read(other)
+            assertEquals(saved, result["content"])
+            assertEquals(BoxProfiles.revision(saved), result["revision"])
+            assertEquals(Libbox.formatConfig(saved).value, result["formatted"])
+            val renamed = configuration(saved)
+            assertEquals(listOf("renamed-first", "second", "endpoint"), strings(outbound(renamed, "proxy").getJSONArray("outbounds")))
+            assertEquals("renamed-first", outbound(renamed, "proxy").getString("default"))
+            assertEquals("renamed-first", outbound(renamed, "chained").getString("detour"))
+            assertEquals("renamed-first", renamed.getJSONObject("dns").getJSONArray("servers").getJSONObject(0).getString("detour"))
+            assertEquals("renamed-first", renamed.getJSONObject("route").getJSONArray("rules").getJSONObject(0).getString("outbound"))
+            assertEquals("remote-dns", renamed.getJSONObject("dns").getString("final"))
+
+            val timestamp = profiles.get(other).typed.lastUpdated.time
+            val generation = ProfileContent.generation
+            for (failure in listOf(
+                runCatching { editor.setNode(other, "first", first.toString(), initialRevision) }.exceptionOrNull(),
+                runCatching { editor.removeNode(other, "second", initialRevision) }.exceptionOrNull(),
+            )) {
+                assertTrue(failure is IllegalArgumentException)
+                assertEquals("Configuration changed; reload it before saving", failure!!.message)
+            }
+            assertEquals(saved, profiles.read(other))
+            assertEquals(timestamp, profiles.get(other).typed.lastUpdated.time)
+            assertEquals(generation, ProfileContent.generation)
+
+            val proxy = outbound(renamed, "proxy").put("tag", "renamed-proxy").put("default", "second")
+            editor.setNode(other, "proxy", proxy.toString(), BoxProfiles.revision(saved))
+            val endpoint = configuration(profiles.read(other)).getJSONArray("endpoints").getJSONObject(0).put("tag", "renamed-endpoint")
+            editor.setNode(other, "endpoint", endpoint.toString(), BoxProfiles.revision(profiles.read(other)))
+            val afterRenames = configuration(profiles.read(other))
+            assertEquals("renamed-proxy", afterRenames.getJSONObject("route").getString("final"))
+            assertEquals(listOf("renamed-first", "second", "renamed-endpoint"), strings(outbound(afterRenames, "renamed-proxy").getJSONArray("outbounds")))
+            val removed = editor.removeNode(other, "second", BoxProfiles.revision(profiles.read(other)))
+            val afterRemoval = configuration(removed["content"] as String)
+            assertEquals(listOf("renamed-first", "renamed-endpoint"), strings(outbound(afterRemoval, "renamed-proxy").getJSONArray("outbounds")))
+            assertFalse(outbound(afterRemoval, "renamed-proxy").has("default"))
+            assertFalse(configurationNodes(profiles.read(other)).any { it.optString("tag") == "second" })
+
+            val beforeRefusal = profiles.read(other)
+            val beforeRefusalTime = profiles.get(other).typed.lastUpdated.time
+            val beforeRefusalGeneration = ProfileContent.generation
+            for (tag in listOf("renamed-first", "renamed-proxy")) {
+                val refusal = runCatching { editor.removeNode(other, tag, BoxProfiles.revision(beforeRefusal)) }.exceptionOrNull()
+                assertTrue(refusal?.message.orEmpty().contains("is still used at"))
+            }
+            assertEquals(beforeRefusal, profiles.read(other))
+            assertEquals(beforeRefusalTime, profiles.get(other).typed.lastUpdated.time)
+            assertEquals(beforeRefusalGeneration, ProfileContent.generation)
+            editor.removeNode(other, "renamed-endpoint", BoxProfiles.revision(beforeRefusal))
+            val finalConfig = configuration(profiles.read(other))
+            assertEquals(listOf("renamed-first"), strings(outbound(finalConfig, "renamed-proxy").getJSONArray("outbounds")))
+            assertEquals(0, finalConfig.optJSONArray("endpoints")?.length() ?: 0)
+            Libbox.checkConfig(profiles.read(other))
+            assertEquals(selectedContent, profiles.read(id))
+            assertEquals(id, Settings.selectedProfile)
+            assertEquals(Status.Started, activity.serviceStatus.value)
+        } finally { profiles.delete(other) }
+    }
+
+    @Test fun networkEntryEditsPreserveSourceOwnershipAndRecoverFailedApplications() = withRunningProfile { activity, profiles, id ->
+        SubscriptionServer(socksSubscription("source-node")).use { server ->
+            nodeSubscriptions(activity).importSubscription(subscriptionArgs(profiles, id, "Network edit source", server.url))
+            val source = profiles.get(id).typed.subscriptions.single()
+            val node = configurationNodes(profiles.read(id)).single { it.optString("tag") == "source-node" }.put("tag", "renamed-source")
+            profiles.setNode(id, "source-node", node.toString(), BoxProfiles.revision(profiles.read(id)))
+            val renamedSource = source.copy(tags = listOf("renamed-source"))
+            assertEquals(renamedSource, profiles.get(id).typed.subscriptions.single())
+            assertEquals(Status.Started, activity.serviceStatus.value)
+
+            val before = profiles.read(id)
+            val beforeTimestamp = profiles.get(id).typed.lastUpdated.time
+            val applications = mutableListOf<Boolean>()
+            var expectedPersistedTags = listOf("failed-source")
+            val failing = BoxProfiles(beforeApply = { ProfileContent.requireStableService(activity.serviceStatus.value) }) { recover ->
+                applications.add(recover)
+                if (!recover) {
+                    assertEquals(expectedPersistedTags, profiles.get(id).typed.subscriptions.single().tags)
+                    assertEquals(expectedPersistedTags, configurationNodes(File(profiles.get(id).typed.path).readText()).map { it.getString("tag") })
+                    error("Injected network edit application failure")
+                }
+                withContext(Dispatchers.Main) { activity.applyProfile(recover = true) }
+            }
+            val failedNode = JSONObject(node.toString()).put("tag", "failed-source")
+            assertTrue(runCatching { failing.setNode(id, "renamed-source", failedNode.toString(), BoxProfiles.revision(before)) }.isFailure)
+            assertEquals(before, profiles.read(id))
+            assertEquals(beforeTimestamp, profiles.get(id).typed.lastUpdated.time)
+            assertEquals(renamedSource, profiles.get(id).typed.subscriptions.single())
+            expectedPersistedTags = emptyList()
+            assertTrue(runCatching { failing.removeNode(id, "renamed-source", BoxProfiles.revision(before)) }.isFailure)
+            assertEquals(before, profiles.read(id))
+            assertEquals(beforeTimestamp, profiles.get(id).typed.lastUpdated.time)
+            assertEquals(renamedSource, profiles.get(id).typed.subscriptions.single())
+            assertEquals(listOf(false, true, false, true), applications)
+            assertEquals(Status.Started, activity.serviceStatus.value)
+
+            profiles.removeNode(id, "renamed-source", BoxProfiles.revision(before))
+            assertTrue(configurationNodes(profiles.read(id)).isEmpty())
+            assertEquals(renamedSource.copy(tags = emptyList()), profiles.get(id).typed.subscriptions.single())
+            assertEquals(id, Settings.selectedProfile)
+            assertEquals(Status.Started, activity.serviceStatus.value)
+        }
+    }
+
+    @Test fun networkEntryRemovalRestoresTheLocalTemplateAutomaticGroup() = withRunningProfile { activity, profiles, id ->
+        withContext(Dispatchers.Main) { activity.stopService() }
+        withTimeout(15_000) { activity.serviceStatus.first { it == Status.Stopped } }
+        val template = Libbox.addUIConfigNodes(Libbox.getUIDefaultConfig().value,
+            JSONObject(socksSubscription("only-node")).getJSONArray("outbounds").toString(), true).config
+        val other = profiles.save(mapOf("name" to "Network removal template", "content" to template))
+        try {
+            val result = profiles.removeNode(other, "only-node", BoxProfiles.revision(profiles.read(other)))
+            val remaining = configurationNodes(result["content"] as String)
+            val auto = remaining.single { it.optString("tag") == "auto" }
+            assertEquals("direct", auto.getJSONArray("outbounds").getString(0))
+            assertEquals(1, auto.getJSONArray("outbounds").length())
+            assertFalse(remaining.any { it.optString("tag") == "only-node" })
+            assertFalse(profiles.get(other).typed.isDefault)
+            Libbox.checkConfig(profiles.read(other))
+            assertEquals(id, Settings.selectedProfile)
+            assertEquals(Status.Stopped, activity.serviceStatus.value)
+        } finally { profiles.delete(other) }
+    }
+
     @Test fun stoppedSelectorChoicesUseTheCoreCacheWithoutEditingOrStarting() = withRunningProfile { activity, profiles, id ->
         val nodes = BoxNodes(beforeApply = { ProfileContent.requireStableService(activity.serviceStatus.value) }) {
             error("Selecting a stopped proxy must not apply or start the configuration")

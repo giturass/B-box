@@ -83,6 +83,7 @@ Cloudflare WARP 由 [BoxWarp.kt](app/src/main/java/io/nekohasekai/sfa/flutter/Bo
 XHTTP 与 VLESS Encryption 通过同一 JSON、节点导入和订阅更新入口使用。Android 继续调用既有 `Libbox.checkConfig`、格式化及节点绑定，无新增 Binder 方法或数据库字段；协议字段、移植来源及构建要求见 [核心文档](libbox.md#xhttp-与-vless-encryption)。
 
 - 保存前检查内容修订和完整 `Libbox.checkConfig`，以原子写入替换内容。分项配置编辑原生 DNS、路由、规则集、入站、出站、端点和日志；原始 JSON 编辑保留配置元数据及订阅 URL。
+- 网络分项通过 [BoxProfiles.kt](app/src/main/java/io/nekohasekai/sfa/flutter/BoxProfiles.kt) 的 `profiles.setNode` / `profiles.removeNode` 修改打开的配置，配置可以未被选中。两条接口在读取旧内容后复核修订，分别调用现有 libbox 节点编辑、删除绑定；引用维护及删除保护沿用 [核心节点规则](libbox.md#节点导入与配置合并)，改名在同一配置事务更新订阅来源归属。保存继续经过完整校验、原子提交、更新时间及服务确认/失败恢复，未选中配置的修改不应用到运行服务。分项编辑的条目分流及界面修订保护见 [Flutter 配置编辑](flclash.md#配置页与内核差异)。
 - [BoxNodes.kt](app/src/main/java/io/nekohasekai/sfa/flutter/BoxNodes.kt) 将新建和导入节点直接追加到所选配置的 `outbounds` / `endpoints`，编辑及删除也只写该配置。节点操作固定配置 ID 和内容修订，在持久化前复核选择；停服可以保存，运行中沿用服务应用及失败恢复。没有共享节点库或运行时注入，不读取或迁移旧共享节点；订阅来源属于当前配置文件，随其备份保存。节点解析、分组成员和本地追加标记见 [核心说明](libbox.md#节点导入与配置合并)。
 - 本机停服时，`BoxNodes.state()` 通过 libbox 返回当前配置的 selector/urltest 分组，随节点状态携带配置 ID 和内容修订；运行中及远程会话不读取本机分组缓存。`groups.select` 的停服路径在配置互斥锁及启动快照锁内复核本机会话、宿主/服务均已 Stopped、配置选择和修订，再写入当前配置对应的核心选择缓存；成功后发布节点/分组快照。该操作不改配置正文、Room 元数据或更新时间，不启动服务。缓存路径、命名空间及启动优先级见 [核心说明](libbox.md#配置分组与停服选择)；运行中仍使用当前会话的命令客户端。
 - 默认配置是带 `TypedProfile.isDefault` 身份的实际本地配置；启动和读取配置列表时检查并在缺少时创建，即使已有配置也显示。系统名称为 `Profile file`，中文显示“配置文件”；旧系统名称 `Default profile` 更新为新名称，保留用户自定义名称及内容更新时间。默认配置可以改名和编辑内容，保持本地类型并禁止删除；创建时保留已有选择，未选择配置时自动选择默认配置。备份携带默认身份，兼容恢复匹配本机默认项，旧备份没有该身份时后续补建。

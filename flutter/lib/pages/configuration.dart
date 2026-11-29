@@ -120,7 +120,7 @@ class ProfileConfigStore extends ChangeNotifier {
     }
   }
 
-  Future<bool> set(List<String> path, dynamic value, {bool remove = false, String? expectedRevision, bool rethrowFailure = false}) async {
+  bool _canSave(String? expectedRevision, bool rethrowFailure) {
     if (_disposed || !ready || saving || loading) return false;
     if (expectedRevision != null && expectedRevision != revision) {
       final failure = StateError('Configuration changed; reload it before saving');
@@ -130,6 +130,11 @@ class ProfileConfigStore extends ChangeNotifier {
       box.report(failure);
       return false;
     }
+    return true;
+  }
+
+  Future<bool> set(List<String> path, dynamic value, {bool remove = false, String? expectedRevision, bool rethrowFailure = false}) async {
+    if (!_canSave(expectedRevision, rethrowFailure)) return false;
     // Copy only ancestors of the edited field. All other branches are read-only
     // during serialization, and a rejected write leaves the loaded root intact.
     final candidate = Map<String, dynamic>.of(root);
@@ -140,11 +145,25 @@ class ProfileConfigStore extends ChangeNotifier {
       parent = next;
     }
     if (remove) { parent.remove(path.last); } else { parent[path.last] = value; }
+    return _write('profiles.write', () => {'content': configEncoder.convert(candidate)}, rethrowFailure: rethrowFailure);
+  }
+
+  Future<bool> setNode(String tag, Json value, {required String expectedRevision}) async {
+    if (!_canSave(expectedRevision, true)) return false;
+    return _write('profiles.setNode', () => {'tag': tag, 'content': configEncoder.convert(value)}, rethrowFailure: true);
+  }
+
+  Future<bool> removeNode(String tag, {required String expectedRevision}) async {
+    if (!_canSave(expectedRevision, false)) return false;
+    return _write('profiles.removeNode', () => {'tag': tag});
+  }
+
+  Future<bool> _write(String method, Json Function() arguments, {bool rethrowFailure = false}) async {
     saving = true;
     error = null;
     notifyListeners();
     try {
-      final data = json(await box.call('profiles.write', {'id': profile['id'], 'revision': revision, 'content': configEncoder.convert(candidate)}));
+      final data = json(await box.call(method, {'id': profile['id'], 'revision': revision, ...arguments()}));
       if (!_disposed) _receive(data);
       return true;
     } catch (failure) {
@@ -600,6 +619,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
   ProfileConfigStore get store => widget.store;
   List<String> get path => widget.path;
   String get title => widget.title;
+  bool get _networkEntries => path.length == 1 && const {'outbounds', 'endpoints'}.contains(path.single);
 
   @override void initState() {
     super.initState();
@@ -731,10 +751,24 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
     }
   }
 
-  Future<void> _edit(BuildContext context, [int? index]) async {
+  bool _canEdit(ProfileConfigStore expectedStore, String expectedRevision) {
+    if (!mounted || store.box.remote || !store.ready || store.saving || store.loading || _editing ||
+        !identical(store, expectedStore)) return false;
+    if (store.revision != expectedRevision) {
+      store.box.report(StateError('Configuration changed; reload it before saving'));
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _edit(BuildContext context, {int? index, ProfileConfigStore? expectedStore, String? expectedRevision}) async {
+    if (!_canEdit(expectedStore ?? store, expectedRevision ?? store.revision)) return;
+    final targetStore = store, targetPath = List<String>.of(path), networkEntry = _networkEntries;
     final entries = store.items(path);
     final revision = store.revision;
+    if (index != null && (index < 0 || index >= entries.length)) return;
     final value = index == null ? Map<String, dynamic>.of(widget.initial) : entries[index];
+    final tag = networkEntry && index != null ? json(value)['tag'] as String? : null;
     if (index == null && value is Json && value['tag'] is String) {
       final base = value['tag'] as String, tags = store.tags(path).toSet();
       var suffix = 2;
@@ -748,9 +782,32 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
         final line = widget.allowLines && value is String && value.trim().isNotEmpty;
         if (value is! Map && !line) throw FormatException(widget.allowLines ? 'JSON object or rule line required' : 'JSON object required');
         final next = List<Object?>.of(entries), item = line ? value : json(value);
+        if (tag != null && tag.isNotEmpty && item is Json && (item['tag'] as String? ?? '').isNotEmpty) {
+          return targetStore.setNode(tag, item, expectedRevision: revision);
+        }
         if (index == null) next.add(item); else next[index] = item;
-        return store.set(path, next, expectedRevision: revision, rethrowFailure: true);
+        return targetStore.set(targetPath, next, expectedRevision: revision, rethrowFailure: true);
       }));
+    } finally { if (mounted) setState(() => _editing = false); }
+  }
+
+  Future<void> _remove(int index, {required ProfileConfigStore expectedStore, required String expectedRevision}) async {
+    if (!_canEdit(expectedStore, expectedRevision)) return;
+    final entries = store.items(path), targetPath = List<String>.of(path), networkEntry = _networkEntries;
+    if (index < 0 || index >= entries.length) return;
+    final entry = entries[index], label = _label(entry, index);
+    final tag = networkEntry ? json(entry)['tag'] as String? : null;
+    _invalidateRuns();
+    setState(() => _editing = true);
+    try {
+      if (!await confirm(context, 'Delete', message: label)) return;
+      if (!mounted || !identical(store, expectedStore) || store.box.remote) return;
+      if (tag != null && tag.isNotEmpty) {
+        await expectedStore.removeNode(tag, expectedRevision: expectedRevision);
+      } else {
+        final next = List<Object?>.of(entries)..removeAt(index);
+        await expectedStore.set(targetPath, next, expectedRevision: expectedRevision);
+      }
     } finally { if (mounted) setState(() => _editing = false); }
   }
 
@@ -791,17 +848,14 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
                 if (type != null && requestId != null && _visible && !_editing && !store.isScriptCanceling(type, index))
                   PopupMenuItem(glyph: AppGlyphs.close, label: context.tr('Cancel script'), onPressed: () => _cancel(index,
                     expectedStore: targetStore, expectedRequestId: requestId)),
-                PopupMenuItem(glyph: AppGlyphs.edit, label: context.tr('Edit'), onPressed: blocked ? null : () => _edit(context, index)),
-                PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Delete'), danger: true, onPressed: blocked ? null : () async {
-                  _invalidateRuns();
-                  if (await confirm(context, 'Delete', message: label.toString())) {
-                    final next = List<Object?>.of(entries)..removeAt(index);
-                    await store.set(path, next, expectedRevision: revision);
-                  }
-                }),
+                PopupMenuItem(glyph: AppGlyphs.edit, label: context.tr('Edit'), onPressed: blocked ? null : () =>
+                  _edit(context, index: index, expectedStore: targetStore, expectedRevision: revision)),
+                PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Delete'), danger: true, onPressed: blocked ? null : () =>
+                  _remove(index, expectedStore: targetStore, expectedRevision: revision)),
               ];
               return ContextMenuRegion(key: ValueKey('config-entry-$index'), menuItems: menu,
-                child: Card(radius: AppCorner.xl, onPressed: blocked ? null : () => _edit(context, index), child: ListItem(
+                child: Card(radius: AppCorner.xl, onPressed: blocked ? null : () =>
+                  _edit(context, index: index, expectedStore: targetStore, expectedRevision: revision), child: ListItem(
                 leading: GlyphIcon(type == null ? AppGlyphs.profiles : AppGlyphs.code), title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [

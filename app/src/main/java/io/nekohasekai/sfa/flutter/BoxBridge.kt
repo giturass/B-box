@@ -505,6 +505,8 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             "profiles.config" -> return withContext(Dispatchers.IO) { profiles.config(args.id()) }
             "profiles.stats" -> return withContext(Dispatchers.IO) { profiles.stats(args.id()) }
             "profiles.write" -> return changeProfiles { profiles.writeContent(args.id(), args.string("content"), args.string("revision")) }
+            "profiles.setNode" -> return changeProfiles { profiles.setNode(args.id(), args.string("tag"), args.string("content"), args.string("revision")) }
+            "profiles.removeNode" -> return changeProfiles { profiles.removeNode(args.id(), args.string("tag"), args.string("revision")) }
             "profiles.select" -> changeProfiles { profiles.select(args.id()) { activity.serviceStatus.value } }
             "profiles.save" -> return saveProfile(args)
             "profiles.update" -> updateProfile(args)

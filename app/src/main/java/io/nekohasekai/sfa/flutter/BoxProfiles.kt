@@ -22,6 +22,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
@@ -101,6 +102,26 @@ internal class BoxProfiles(
 
     suspend fun writeContent(id: Long, content: String, expectedRevision: String): Map<String, Any?> = mutex.withLock {
         writeContentLocked(id, content, expectedRevision, normalizeTemplateAuto = true)
+    }
+
+    /** Network edits target the opened profile, including one that is not selected. */
+    suspend fun setNode(id: Long, tag: String, content: String, expectedRevision: String): Map<String, Any?> = mutex.withLock {
+        require(tag.isNotEmpty()) { "A node name is required" }
+        val previous = File(get(id).typed.path).readText()
+        require(revision(previous) == expectedRevision) { "Configuration changed; reload it before saving" }
+        val edited = Libbox.setUIConfigNode(previous, tag, content).value
+        writeContentLocked(id, edited, expectedRevision, normalizeTemplateAuto = true,
+            renamedNode = tag to JSONObject(content).getString("tag"))
+    }
+
+    suspend fun removeNode(id: Long, tag: String, expectedRevision: String): Map<String, Any?> = mutex.withLock {
+        require(tag.isNotEmpty()) { "A node name is required" }
+        val profile = get(id)
+        val previous = File(profile.typed.path).readText()
+        require(revision(previous) == expectedRevision) { "Configuration changed; reload it before saving" }
+        val edited = Libbox.removeUIConfigNodes(previous, JSONArray(listOf(tag)).toString(),
+            ProfileDefaultTemplate.usesAutoGroup(profile, previous)).value
+        writeContentLocked(id, edited, expectedRevision)
     }
 
     internal data class PreparedResource(
@@ -208,9 +229,9 @@ internal class BoxProfiles(
     }
 
     private suspend fun writeContentLocked(id: Long, content: String, expectedRevision: String,
-        normalizeTemplateAuto: Boolean = false): Map<String, Any?> {
+        normalizeTemplateAuto: Boolean = false, renamedNode: Pair<String, String>? = null): Map<String, Any?> {
         ProfileContent.replaceLocked(get(id), content, expectedRevision = expectedRevision, beforeSave = beforeApply,
-            normalizeTemplateAuto = normalizeTemplateAuto, applySelected = applySelected)
+            normalizeTemplateAuto = normalizeTemplateAuto, renamedNode = renamedNode, applySelected = applySelected)
         return configLocked(id)
     }
 
