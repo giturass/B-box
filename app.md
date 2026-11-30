@@ -350,7 +350,9 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
-2026-11-30 远程规则集手动更新基于主仓 `1785c9548533911bfbc81bff930aec21bd5c003a` 与核心 `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7`。Termux 已完成主仓/核心差异、Go 格式、文档本地链接及 `python3 tools/verify_newui.py` 静态检查。[首轮 Actions](https://github.com/giturass/B-box/actions/runs/46333427573) 对应主仓 `c9764bff5e02e7dbe086a2bb774440d3586aacdb` / 核心 `638ca5fbfbe7baa31835d3d2221b6b7d98c8830e`：Flutter 分析通过，核心扩展测试因新增测试夹具使用空 inline 规则集而失败；夹具已改为有效规则，后续验证待完成。本轮尚无视觉/实机或 ARM64 Release 验收，下述核心同步记录属于此前源码。
+2026-11-30 远程规则集手动更新的主仓源码 `df129d3ddf5bd32e5115af6982cd964dc680d38c`、核心 `89f07f1cba0a0fb9fb745a0633e309af24e2c1bc` 已通过[统一工作流](https://github.com/giturass/B-box/actions/runs/46333815062)的全部 8 个作业。核心扩展及规则集串行/缓存失败 race 回归通过；Flutter 分析成功（171 项 info、0 warning/error），交互/布局测试 1055 项通过、1 项跳过，ARM64 Flutter AAR 构建成功。Android 重新生成包含 `UIRuleSetUpdateTask` 的 x86_64 libbox，完成 other/play Kotlin 编译和 Debug 应用/测试 APK 构建；JVM 26 个套件、166 项全部通过，其中 `BoxRuleSetsTest` 的 3 项均通过。API 24、31、36 的 4 KiB 页及 API 36 的 16 KiB 页四组原生测试各 `OK (123 tests)`，均包含实际规则集更新绑定用例，UI smoke 最终均通过。
+
+[首轮 Actions](https://github.com/giturass/B-box/actions/runs/46333427573) 的主仓 `c9764bff5e02e7dbe086a2bb774440d3586aacdb` / 核心 `638ca5fbfbe7baa31835d3d2221b6b7d98c8830e` 因新增测试使用空 inline 规则集而失败，随后修正夹具。上述最终源码的 API 36 / 4 KiB 组首次在设置页返回首页时连续报告 UI idle 不可用，等待“Stop”超时；该次原生 123 项已通过，只重跑该作业后 UI/native 均通过，未改源码。Termux 完成主仓/核心差异、Go 格式、文档本地链接及 `python3 tools/verify_newui.py` 静态检查，未在本机编译或运行动态测试。本轮未触发 ARM64 Release，规则集页仍无专门的视觉或实机验收；下述核心同步记录属于此前源码。
 
 2026-11-30 [核心同步](libbox.md#基线与集成方式)的源码 `6b17046b2db2f1ecbf8701724633f9e1f24611d2` 已通过[统一工作流](https://github.com/giturass/B-box/actions/runs/46307127613)的全部 8 个作业。核心固定为 `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7`，从指定应用基准的干净核心重新变基到官方 `v1.15.0-alpha.15`；全部 27 项 B-box 改动和 61 个 `experimental/libbox/ui_*.go` 文件保留。本轮重新运行上游标签祖先与四份依赖模块哈希核验、`git diff --check` 和 `python3 tools/verify_newui.py`，没有复用既有验收结果。
 
