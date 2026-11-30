@@ -69,10 +69,21 @@ Future<_Harness> _mount(WidgetTester tester, {Json dashboard = const {},
   return harness;
 }
 
-Finder _button(int index) => find.byKey(ValueKey('rule-set-update-$index'));
+List<PopupMenuItem> _items(WidgetTester tester, {int index = 0}) =>
+  tester.widget<ContextMenuRegion>(find.byKey(ValueKey('config-entry-$index'))).menuItems!;
+
 PopupMenuItem _menu(WidgetTester tester, String label, {int index = 0}) =>
-  tester.widget<ContextMenuRegion>(find.byKey(ValueKey('config-entry-$index')))
-    .menuItems!.singleWhere((item) => item.label == label);
+  _items(tester, index: index).singleWhere((item) => item.label == label);
+
+Future<void> _updateFromMenu(WidgetTester tester, {int index = 0}) async {
+  final entry = find.byKey(ValueKey('config-entry-$index'));
+  await tester.ensureVisible(entry);
+  await tester.pumpAndSettle();
+  await tester.tap(find.descendant(of: entry, matching: find.byTooltip('More')).hitTestable());
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Update').hitTestable());
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('remote update reports progress, rejects duplicates and leaves the profile unchanged', (tester) async {
@@ -80,6 +91,8 @@ void main() {
     addTearDown(() { if (!pending.isCompleted) pending.complete(); });
     final harness = await _mount(tester, update: (_) => pending.future);
     final before = jsonEncode(harness.store.root), revision = harness.store.revision;
+    expect(find.descendant(of: find.byKey(const ValueKey('config-entry-0')),
+      matching: find.byTooltip('Update rule set')), findsNothing);
     final update = _menu(tester, 'Update').onPressed!;
     update();
     await tester.pump(const Duration(milliseconds: 200));
@@ -101,7 +114,7 @@ void main() {
     expect(jsonEncode(harness.store.root), before);
     expect(harness.store.revision, revision);
     expect(harness.calls.any((call) => call.method == 'profiles.write' || call.method == 'service.start'), isFalse);
-    expect(_button(1), findsNothing);
+    expect(_items(tester, index: 1).where((item) => item.label == 'Update'), isEmpty);
     expect(tester.takeException(), isNull);
   });
 
@@ -110,13 +123,11 @@ void main() {
     final harness = await _mount(tester, update: (_) async {
       if (reject) throw PlatformException(code: 'update', message: 'Download failed');
     });
-    await tester.tap(_button(0));
-    await tester.pumpAndSettle();
+    await _updateFromMenu(tester);
     expect(find.text('Download failed'), findsOneWidget);
     expect(find.text('Rule set updated'), findsNothing);
     reject = false;
-    await tester.tap(_button(0));
-    await tester.pumpAndSettle();
+    await _updateFromMenu(tester);
     expect(harness.updates, hasLength(2));
     expect(find.text('Download failed'), findsNothing);
     expect(find.text('Rule set updated'), findsOneWidget);
@@ -128,7 +139,7 @@ void main() {
     final harness = await _mount(tester, update: (call) async {
       if (json(call.arguments)['tag'] == 'geo-a') await first.future;
     });
-    await tester.tap(_button(2));
+    _menu(tester, 'Update', index: 2).onPressed!();
     await tester.pump(const Duration(milliseconds: 200));
     expect(harness.updates.map((call) => json(call.arguments)['tag']), ['geo-a']);
     expect(harness.store.isRuleSetUpdating('geo-b'), isTrue);
@@ -149,7 +160,8 @@ void main() {
       final harness = await _mount(tester, dashboard: dashboard);
       expect(await harness.store.updateRuleSets(['geo'], expectedRevision: harness.revision), isFalse);
       if (state == 'remote') {
-        expect(_button(0), findsNothing);
+        expect(find.byKey(const ValueKey('config-entry-0')), findsNothing);
+        expect(find.text('Disconnect remote session to edit local profiles'), findsOneWidget);
       } else {
         expect(_menu(tester, 'Update').onPressed, isNull);
         if (state != 'applying') expect(find.text('Select and start this profile to update remote rule sets.'), findsOneWidget);
@@ -163,7 +175,7 @@ void main() {
       final pending = Completer<void>();
       addTearDown(() { if (!pending.isCompleted) pending.complete(); });
       final harness = await _mount(tester, update: (_) => pending.future);
-      await tester.tap(_button(2));
+      _menu(tester, 'Update', index: 2).onPressed!();
       await tester.pump(const Duration(milliseconds: 200));
       switch (change) {
         case 'profile': harness.dashboard({'selectedProfileId': 8});
