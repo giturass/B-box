@@ -506,6 +506,59 @@ class ProfileRecoveryTest {
         }
     }
 
+    @Test fun remoteRuleSetUpdatesUseTheRunningAndroidCoreWithoutWritingTheProfile() = withRunningProfile { activity, profiles, id ->
+        SubscriptionServer("""{"version":4,"rules":[{"domain":["old.test"]}]}""").use { origin ->
+            val config = """{
+                "outbounds":[{"type":"direct","tag":"direct"}],
+                "route":{"rule_set":[{"type":"remote","tag":"remote","format":"source","url":"${origin.url}","update_interval":"24h"}],
+                    "rules":[{"rule_set":"remote","outbound":"direct"}]}
+            }"""
+            profiles.writeContent(id, config, BoxProfiles.revision(profiles.read(id)))
+            val content = profiles.read(id)
+            val updatedAt = profiles.get(id).typed.lastUpdated.time
+            val request = RuleSetUpdateRequest(id, BoxProfiles.revision(content), "remote")
+            val running = BoxService.dashboardConfig.value!!
+            val updates = BoxRuleSets(
+                prepare = { value, created -> prepareProfileRuleSetUpdate(value, CommandTarget.localSession(), created) },
+                validate = { value: RuleSetUpdateProfile -> validateProfileRuleSetUpdate(value) },
+            )
+            try {
+                assertEquals(1, origin.requests.get())
+                origin.content = """{"version":4,"rules":[{"domain":["new.test"]}]}"""
+                updates.update(request)
+                assertEquals(2, origin.requests.get())
+                assertSame(running, BoxService.dashboardConfig.value)
+                assertEquals(content, profiles.read(id))
+                assertEquals(updatedAt, profiles.get(id).typed.lastUpdated.time)
+
+                origin.content = """{"version":4,"rules":[{"invalid_field":true}]}"""
+                assertTrue(runCatching { updates.update(request) }.isFailure)
+                assertEquals(3, origin.requests.get())
+                assertEquals(Status.Started, activity.serviceStatus.value)
+                assertSame(running, BoxService.dashboardConfig.value)
+                origin.content = """{"version":4,"rules":[{"domain":["retry.test"]}]}"""
+                updates.update(request)
+                assertEquals(4, origin.requests.get())
+
+                var admitted = false
+                assertTrue(runCatching { prepareProfileRuleSetUpdate(request.copy(revision = "0".repeat(64)), CommandTarget.localSession()) { admitted = true } }.isFailure)
+                assertTrue(runCatching { prepareProfileRuleSetUpdate(request.copy(profileId = id + 1), CommandTarget.localSession()) { admitted = true } }.isFailure)
+                val session = CommandTarget.localSession()
+                CommandTarget.setRemoteServer(io.nekohasekai.sfa.database.RemoteServer(id = 99, url = "127.0.0.1:1"))
+                try {
+                    assertTrue(runCatching { prepareProfileRuleSetUpdate(request, session) { admitted = true } }.isFailure)
+                } finally { CommandTarget.setRemoteServer(null) }
+                assertFalse(admitted)
+                assertEquals(4, origin.requests.get())
+                assertEquals(content, profiles.read(id))
+                assertEquals(updatedAt, profiles.get(id).typed.lastUpdated.time)
+            } finally {
+                updates.close()
+                profiles.writeContent(id, "{}", BoxProfiles.revision(profiles.read(id)))
+            }
+        }
+    }
+
     @Test fun scriptLifecycleEventsAndManualDebugUseTheCurrentAndroidCore() = withRunningProfile { activity, profiles, id -> coroutineScope {
         val namespace = "android-script-events-${UUID.randomUUID()}"
         val storage = File(activity.noBackupFilesDir, "http-debug/captures/script-storage/$namespace.json")

@@ -123,6 +123,13 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         },
         validate = { target: ScriptDebugProfile -> localProfiles(target.session) { validateProfileScript(target) } },
     )
+    private val ruleSets = BoxRuleSets(
+        prepare = { request, created ->
+            val session = CommandTarget.localSession()
+            localProfiles(session) { prepareProfileRuleSetUpdate(request, session, created) }
+        },
+        validate = { target: RuleSetUpdateProfile -> localProfiles(target.session) { validateProfileRuleSetUpdate(target) } },
+    )
     private val qrScanner = BoxQrScanner(profiles::decode)
     private val preferences = activity.getSharedPreferences("flclash_ui", 0)
     private val webdav = BoxWebDAV(activity)
@@ -185,6 +192,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                 if (state.status != Status.Started || state.remoteId != null || state.applying ||
                     state.config !== previousConfig || state.remoteId != previousRemote) {
                     scripts.cancelAll()
+                    ruleSets.cancelAll()
                 }
                 if (state.remoteId != previousRemote) capture.cancelBodyReads()
                 previousConfig = state.config
@@ -510,6 +518,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             "profiles.select" -> changeProfiles { profiles.select(args.id()) { activity.serviceStatus.value } }
             "profiles.save" -> return saveProfile(args)
             "profiles.update" -> updateProfile(args)
+            "profiles.updateRuleSet" -> return ruleSets.update(RuleSetUpdateRequest(args.id(), args.string("revision"), args.string("tag"))).let { null }
             "profiles.delete" -> changeProfiles { profiles.delete(args.id()) }
             "profiles.reorder" -> changeProfiles { profiles.reorder((args["ids"] as List<*>).map { (it as Number).toLong() }) }
             "profiles.importFile" -> return importProfile()
@@ -1067,6 +1076,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
     suspend fun prepareForExit() {
         quiescing = true
         scripts.cancelAll()
+        ruleSets.cancelAll()
         capture.cancelBodyReads()
         val pending = calls.toList()
         pending.forEach { it.cancel() }
@@ -1093,6 +1103,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         }
         cleanup(warp::close)
         cleanup(scripts::close)
+        cleanup(ruleSets::close)
         cleanup(capture::close)
         cleanup(qrScanner::close)
         cleanup { channel.setMethodCallHandler(null) }

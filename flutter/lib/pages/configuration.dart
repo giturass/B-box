@@ -11,6 +11,15 @@ import 'surge_modules.dart';
 
 const configEncoder = JsonEncoder.withIndent('  ');
 
+List<String> ruleSetTags(Object? entry) {
+  final tag = json(entry)['tag'];
+  return switch (tag) {
+    final String value when value.isNotEmpty => [value],
+    final List values => values.whereType<String>().where((value) => value.isNotEmpty).toSet().toList(),
+    _ => const [],
+  };
+}
+
 /// Removes only the leading B-box node metadata before Dart's strict JSON parser.
 dynamic decodeConfigJson(String content) {
   final marker = RegExp(r'^\s*// b-box-local-nodes: (\[[^\r\n]*\])\r?\n').firstMatch(content);
@@ -32,6 +41,38 @@ class ProfileConfigStore extends ChangeNotifier {
   int _generation = 0;
   final _runningScripts = <(String, int), String>{};
   final _cancelingScripts = <String>{};
+  final _updatingRuleSets = <String>{};
+
+  bool get updatingRuleSets => _updatingRuleSets.isNotEmpty;
+  bool isRuleSetUpdating(String tag) => _updatingRuleSets.contains(tag);
+
+  bool canUpdateRuleSet(String tag) {
+    if (_disposed || !ready || loading || saving || revision.isEmpty || box.remote || !box.running ||
+        box.transitioning || box.serviceSettingsChanging || box.dashboard['processingApplying'] == true ||
+        box.selectedProfileId != profile['id'] || isRuleSetUpdating(tag)) return false;
+    return entries(const ['route', 'rule_set']).any((entry) => entry['type'] == 'remote' && ruleSetTags(entry).contains(tag));
+  }
+
+  Future<bool> updateRuleSets(List<String> tags, {required String expectedRevision}) async {
+    if (tags.isEmpty || revision != expectedRevision || !tags.every(canUpdateRuleSet)) return false;
+    final session = box.sessionRevision, generation = box.dashboard['processingGeneration'];
+    bool current() => !_disposed && revision == expectedRevision && box.sessionRevision == session &&
+      box.dashboard['processingGeneration'] == generation && !box.remote && box.running &&
+      !box.transitioning && !box.serviceSettingsChanging && box.dashboard['processingApplying'] != true &&
+      box.selectedProfileId == profile['id'];
+    _updatingRuleSets.addAll(tags);
+    notifyListeners();
+    try {
+      for (final tag in tags) {
+        if (!current()) return false;
+        await box.call('profiles.updateRuleSet', {'id': profile['id'], 'revision': expectedRevision, 'tag': tag});
+      }
+      return current();
+    } finally {
+      _updatingRuleSets.removeAll(tags);
+      if (!_disposed) notifyListeners();
+    }
+  }
 
   void _receive(Json data) {
     root = json(decodeConfigJson(data['formatted'] as String));
@@ -41,7 +82,7 @@ class ProfileConfigStore extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    if (_disposed || saving) return;
+    if (_disposed || saving || updatingRuleSets) return;
     final generation = ++_generation;
     loading = true;
     error = null;
@@ -121,7 +162,7 @@ class ProfileConfigStore extends ChangeNotifier {
   }
 
   bool _canSave(String? expectedRevision, bool rethrowFailure) {
-    if (_disposed || !ready || saving || loading) return false;
+    if (_disposed || !ready || saving || loading || updatingRuleSets) return false;
     if (expectedRevision != null && expectedRevision != revision) {
       final failure = StateError('Configuration changed; reload it before saving');
       error = BoxController.describe(failure);
@@ -176,7 +217,7 @@ class ProfileConfigStore extends ChangeNotifier {
   }
 
   Future<String?> importResource(String section) async {
-    if (_disposed || !ready || saving || loading || box.remote) return null;
+    if (_disposed || !ready || saving || loading || updatingRuleSets || box.remote) return null;
     final session = box.sessionRevision;
     saving = true;
     error = null;
@@ -613,6 +654,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
   static int _requestSequence = 0;
   final _requests = <String>{}, _canceledRequests = <String>{};
   final _outputInvalidation = ValueNotifier<int>(0);
+  final _ruleSetErrors = <String, String>{};
   int _runEpoch = 0;
   bool _visible = false, _editing = false;
   Object? _runContext;
@@ -620,6 +662,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
   List<String> get path => widget.path;
   String get title => widget.title;
   bool get _networkEntries => path.length == 1 && const {'outbounds', 'endpoints'}.contains(path.single);
+  bool get _ruleSetEntries => path.length == 2 && path[0] == 'route' && path[1] == 'rule_set';
 
   @override void initState() {
     super.initState();
@@ -660,6 +703,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
     final identity = _contextIdentity();
     if (identity != _runContext) {
       _runContext = identity;
+      _ruleSetErrors.clear();
       _invalidateRuns();
     }
     if (mounted) setState(() {});
@@ -751,8 +795,25 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
     }
   }
 
+  Future<void> _updateRuleSet(List<String> tags, {required ProfileConfigStore expectedStore,
+    required String expectedRevision, required int expectedEpoch}) async {
+    if (!mounted || !_visible || _editing || !identical(store, expectedStore) || expectedEpoch != _runEpoch ||
+        store.revision != expectedRevision || !tags.every(store.canUpdateRuleSet)) return;
+    final epoch = _runEpoch;
+    bool current() => mounted && _visible && identical(store, expectedStore) && epoch == _runEpoch && !store.box.remote;
+    final key = tags.join('\u0000');
+    setState(() => _ruleSetErrors.remove(key));
+    try {
+      if (await expectedStore.updateRuleSets(tags, expectedRevision: expectedRevision) && current()) {
+        BannerHost.maybeOf(context)?.show(context.tr('Rule set updated'));
+      }
+    } catch (failure) {
+      if (current()) setState(() => _ruleSetErrors[key] = BoxController.describe(failure));
+    }
+  }
+
   bool _canEdit(ProfileConfigStore expectedStore, String expectedRevision) {
-    if (!mounted || store.box.remote || !store.ready || store.saving || store.loading || _editing ||
+    if (!mounted || store.box.remote || !store.ready || store.saving || store.loading || store.updatingRuleSets || _editing ||
         !identical(store, expectedStore)) return false;
     if (store.revision != expectedRevision) {
       store.box.report(StateError('Configuration changed; reload it before saving'));
@@ -821,7 +882,9 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
   @override Widget build(BuildContext context) {
     if (context.box.remote) return BoxPage(title: title, children: const [EmptyState('Disconnect remote session to edit local profiles')]);
     final entries = store.items(path);
-    final blocked = !store.ready || store.saving || store.loading || _editing;
+    final blocked = !store.ready || store.saving || store.loading || store.updatingRuleSets || _editing;
+    final needsStart = _ruleSetEntries && entries.any((entry) => json(entry)['type'] == 'remote') &&
+      (!store.box.running || store.box.selectedProfileId != store.profile['id']);
     return PopScope(onPopInvokedWithResult: (didPop, _) {
       if (didPop) { _visible = false; _invalidateRuns(); }
     }, child: Scaffold(title: context.tr(title), isLoading: store.saving || store.loading,
@@ -833,7 +896,13 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
       ],
       body: entries.isEmpty ? NullStatus(label: context.tr('No results'), illustration: NullStatusIllustration.profile,
         action: TonalButton(size: TonalButtonSize.bar, glyph: AppGlyphs.add, label: context.tr('Add'), onPressed: blocked ? null : () => _edit(context)))
-        : ListView.separated(padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 16 + context.bottomInset),
+        : Column(children: [
+          if (needsStart)
+            Padding(padding: EdgeInsets.fromLTRB(32, context.contentTopPadding, 32, 8),
+              child: Text(context.tr('Select and start this profile to update remote rule sets.'), style: context.listCaptionStyle)),
+          Expanded(child: ListView.separated(padding: EdgeInsets.fromLTRB(16,
+            needsStart ? 8 : context.contentTopPadding,
+            16, 16 + context.bottomInset),
             itemCount: entries.length, separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final entry = entries[index];
@@ -841,7 +910,14 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
               final label = _label(entry, index), type = widget.scriptType;
               final requestId = type == null ? null : store.scriptRequestId(type, index);
               final running = requestId != null;
+              final remoteTags = _ruleSetEntries && json(entry)['type'] == 'remote' ? ruleSetTags(entry) : const <String>[];
+              final updatingRuleSet = remoteTags.any(store.isRuleSetUpdating);
+              final ruleSetError = _ruleSetErrors[remoteTags.join('\u0000')];
               final menu = [
+                if (remoteTags.isNotEmpty)
+                  PopupMenuItem(glyph: AppGlyphs.sync, label: context.tr('Update'),
+                    onPressed: !_visible || _editing || !remoteTags.every(store.canUpdateRuleSet) ? null : () => _updateRuleSet(remoteTags,
+                      expectedStore: targetStore, expectedRevision: revision, expectedEpoch: epoch)),
                 if (type != null && _visible && !_editing && store.canRunScript(type, index))
                   PopupMenuItem(glyph: AppGlyphs.playPause(0), label: context.tr('Run script'), onPressed: () => _run(index,
                     expectedStore: targetStore, expectedRevision: revision, expectedType: type, expectedEpoch: epoch)),
@@ -857,15 +933,25 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
                 child: Card(radius: AppCorner.xl, onPressed: blocked ? null : () =>
                   _edit(context, index: index, expectedStore: targetStore, expectedRevision: revision), child: ListItem(
                 leading: GlyphIcon(type == null ? AppGlyphs.profiles : AppGlyphs.code), title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: ruleSetError == null ? Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis)
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      Text(context.tr(ruleSetError), style: context.listCaptionStyle.copyWith(color: context.colorScheme.error)),
+                    ]),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (remoteTags.isNotEmpty) IconButton(key: ValueKey('rule-set-update-$index'), tooltip: context.tr('Update rule set'),
+                    onPressed: !_visible || _editing || !remoteTags.every(store.canUpdateRuleSet) ? null : () => _updateRuleSet(remoteTags,
+                      expectedStore: targetStore, expectedRevision: revision, expectedEpoch: epoch),
+                    icon: updatingRuleSet ? ActivityIndicator(key: ValueKey('rule-set-updating-$index'), size: 18,
+                      semanticLabel: context.tr('Updating rule set')) : const GlyphIcon(AppGlyphs.sync)),
                   if (running) Padding(padding: const EdgeInsets.only(right: 8),
                     child: ActivityIndicator(key: ValueKey('script-running-$index'), size: 18, semanticLabel: context.tr('Running script'))),
                   BoxMenu(items: menu),
                 ]),
               )));
             },
-          ),
+          )),
+        ]),
     ));
   }
 }
@@ -969,7 +1055,8 @@ class _ScriptOutputDialogState extends State<ScriptOutputDialog> {
 String? configEntryName(Object? entry) {
   if (entry is! Map) return null;
   for (final key in ['name', 'tag', 'action', 'type']) {
-    final value = entry[key]?.toString();
+    final raw = entry[key];
+    final value = raw is List ? raw.join(', ') : raw?.toString();
     if (value != null && value.isNotEmpty) return value;
   }
   return null;

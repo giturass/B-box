@@ -23,6 +23,7 @@
 | 节点导入与订阅更新 | [ui_nodes.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes.go)、[ui_nodes_profile.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_profile.go)、[ui_nodes_subscription.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_subscription.go)、[核心源码](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/config.go) | 节点直接写入所选配置，远端订阅只更新代理节点并保留本地配置和追加节点，格式化保留配置内的本地节点注释 |
 | VMess 外部节点加密选择 | [ui_nodes_scheme.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_scheme.go) | Clash 和 VMess 分享链接的 `auto` 在导入时解析为明确 AEAD，避免 TLS 下被核心改为 `zero` |
 | 配置分组与停服选择 | [ui_groups.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_groups.go) | 读取配置分组及 selector 缓存，停服时只更新对应选择缓存，不启动核心 |
+| 远程规则集手动更新 | [ui_rule_set.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_rule_set.go)、[rule_set_remote.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_remote.go) | 更新运行实例的远程规则集，复用 transport、校验、缓存及回调，串行下载并支持取消和退出等待 |
 | 出口探测绑定 | [ui_egress.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_egress.go) | 可取消的设备网络/运行中路由探测、出口 IP 多源查询与质量请求传输 |
 | 路由生命周期 | [ui_route.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_route.go) | 出口探测与脚本共用路由准入、取消及退出等待，包含脚本指定出站的拨号 |
 | 正则取消 | [regexp2-cancel.patch](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/regexp2-cancel.patch)、[goja-regexp-cancel.patch](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/goja-regexp-cancel.patch) | 将请求取消和 VM 中断传入回溯执行，不对不同请求共用可变期限 |
@@ -55,6 +56,12 @@
 `GetUIDefaultConfig` 提供无账号的合法 sing-box 模板：proxy 默认包含 auto，auto 在未添加节点时使用 direct。模板显式使用 `certificate.store: "mozilla"`，以当前固定核心内置的可信 CA 校验 HTTPS，避免旧 Android 系统证书库无法验证当前公共证书链；仍检查链、域名及有效期。机制与可信库范围见同版本的 [官方证书配置](https://github.com/SagerNet/sing-box/blob/64417bc8e802367a2fb25edaddf6dee06bbed29c/docs/configuration/certificate/index.md)。配置可显式选择 `system` / `chrome` / `none` 或增加自有 PEM 证书；没有改变这些原生选项的语义。已有文件的保留规则见 [应用配置流程](app.md#配置服务应用与备份)。
 
 `AddUIConfigNodes` / `ApplyUISubscriptionNodes` 的 `defaultProfile=true` 在添加、导入或刷新节点时，只要受内置默认模板管理的 auto/urltest 组中存在合法代理成员，就移除所有指向 direct 出站的兜底成员，保留代理成员顺序；已有 direct 与代理混合成员、没有新增节点的重复导入同样清理。按实际出站类型识别 direct，direct 出站本身及 DNS/路由引用保留；没有合法代理成员时保留兜底，既有代理可通过其他合法分组拨号但不能形成回到 auto 的循环。读取配置和启动服务不执行此清理。`RemoveUIConfigNodes` 使用同一模板判定，在删除最后一个节点时恢复配置中已有 direct。其他组、非模板本地配置及已有远端配置保留明确声明的 direct 成员，缺少合法成员时仍拒绝删除；证书设置和其他根级配置保留。默认配置的显示及配置卡片布局由 [Flutter 配置页](flclash.md#导航与交互约定) 维护。
+
+### 远程规则集手动更新
+
+[ui_rule_set.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_rule_set.go) 的 `CommandServer.NewUIRuleSetUpdateTask(tag)` 绑定当前运行实例中已有的 remote 规则集，拒绝停服、重载准入及 local/inline 条目。任务创建后开始更新，`Run` 单次等待结果，`Close` 取消下载，`Join` 等待下载、解析、缓存提交和回调退出；服务重载、停止及 CommandServer 关闭均先取消并等待这些任务，再销毁实例。Android 的配置与会话校验见 [应用说明](app.md#配置服务应用与备份)。
+
+[rule_set_remote.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_remote.go) 的 `RemoteRuleSet.Update` 复用该规则集原有的 HTTP transport、ETag、source/binary 解析、语义校验、缓存及更新回调，与自动更新串行。新内容通过解析和语义校验后，先成功保存启用的缓存，再发布运行规则；下载、解析或缓存保存失败保留原规则、ETag 和更新时间。304 保留原内容并更新检查时间，缓存写入失败返回错误。手动更新不修改配置 JSON，也不重置自动更新调度。
 
 ### 节点分享
 
@@ -657,6 +664,8 @@ HTTP 调试的 MITM 域名判断由 [mitm_hosts.go](https://github.com/giturass/
 - 获准本机测试时可使用 [verify_httpdebug.py](tools/verify_httpdebug.py) 以受限并发运行独立的抓取引擎测试，它不构建 Android 绑定。
 
 ### 回归文件覆盖
+
+- [ui_rule_set_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_rule_set_test.go) 覆盖真实服务的规则更新、ETag、304、非法内容保留旧规则、非远程条目拒绝、任务单次使用及取消/退出等待；[rule_set_manual_update_test.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_manual_update_test.go) 覆盖手动与自动更新串行、排队取消，以及缓存失败保留运行规则、ETag、更新时间和回调。统一工作流以 race 运行两组，实际结果见 [应用验证记录](app.md#当前验证记录)。
 
 下列文件按 core job 的入口分组，描述各文件断言的行为。Linux 上的回归不能代替 Android 系统 CA 模块、Keystore/gomobile 签名或目标应用的实机验收，后者的仪器测试范围见 [app.md](app.md#android-仪器测试)；大样本越过旧阈值只证明不再因该阈值拒绝，不代表 Android 容量测量。
 

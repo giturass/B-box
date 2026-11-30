@@ -76,6 +76,8 @@ Flutter 从 `ready` 和配置/设置变更事件取得配置列表与设置，�
 
 [BoxProfiles.kt](app/src/main/java/io/nekohasekai/sfa/flutter/BoxProfiles.kt) 负责导入、编辑、手动订阅更新、配置切换及局域网代理保存；[ProfileContent.kt](app/src/main/java/io/nekohasekai/sfa/database/ProfileContent.kt) 的互斥锁和内容替换流程由前台编辑和后台订阅更新共用。
 
+[BoxRuleSets.kt](app/src/main/java/io/nekohasekai/sfa/flutter/BoxRuleSets.kt) 提供 `profiles.updateRuleSet(id, revision, tag)`，仅更新当前本地运行配置中已有的远程规则集。准入与完成时复核本机会话、所选及运行配置、保存内容修订和服务实例；下载在配置/桥接锁外执行，同一配置/tag 的在途请求拒绝重复。配置应用、停服、会话切换及宿主退出取消任务并等待 JNI worker 退出，关闭期间才附着的任务也会清理；不写 JSON、Room `lastUpdated`，不启动或重启服务。界面入口与操作状态见 [规则集编辑](flclash.md#配置页与内核差异)，下载、缓存和生效边界见 [核心说明](libbox.md#远程规则集手动更新)。
+
 Cloudflare WARP 由 [BoxWarp.kt](app/src/main/java/io/nekohasekai/sfa/flutter/BoxWarp.kt) 接入工具页注册，协议可选 MASQUE 或 WireGuard。`warp.register` 的 `transport` 为 `http2`、`http3` 或 `wireguard`，固定所选配置 ID、内容修订和本机会话，注册期间不持有配置或桥接操作锁；完成后复核目标并调用既有 `Libbox.addUIConfigNodes` 和 `ProfileContent.replaceLocked`。MASQUE 保存为当前配置 `outbounds` 中的 WARP `masque` 出站；WireGuard 保存为同一配置 `endpoints` 中的 `wireguard` 端点，保存结果按协议所在数组核对实际节点名称。完整 `Libbox.checkConfig`、本地节点标记、原子写入、运行中服务确认及失败恢复沿用节点保存流程，保留 DNS、路由、入站、分组和订阅来源。远程会话及服务启停期间拒绝注册和写入；停服保存不自动启动 VPN。协议字段、注册绑定、网络路径与示例由 [核心文档](libbox.md#cloudflare-warp-masque) 维护。
 
 注册成功但配置冲突或服务应用失败时，宿主仅在进程内存保留一个待保存节点；`warp.snapshot` 和失败结果只向 Flutter 返回目标、名称、传输和待保存 ID，不返回私钥或注册 token。`warp.retry` 使用新修订重试保存同一账号，保留其 MASQUE/WireGuard 协议，须先选择原目标配置；`warp.discard` 清除待保存项，`warp.cancel` 取消在途注册。进程退出后未保存账号不保留，已写入的节点随原配置导出、分享及备份保存。重复注册请求拒绝，不自动创建第二个设备账号。
@@ -289,6 +291,8 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 以下用例由统一工作流 Android job 的 `:app:testOtherDebugUnitTest` 运行。调用计数和虚拟时间断言不代表设备上的实测耗时、内存或帧率，也不代替真实 Wi-Fi/蜂窝切换、热点及性能验收。
 
+- **规则集手动更新：** [BoxRuleSetsTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/BoxRuleSetsTest.kt) 覆盖重复请求拒绝、阻塞 JNI 取消与退出等待、宿主关闭期间才附着的任务清理，以及迟到结果拒绝后重试。
+
 - **服务与配置应用：** [ServiceStartResultTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/ServiceStartResultTest.kt)、[BoxSettingsTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/BoxSettingsTest.kt)、[LogBufferTest.kt](app/src/test/java/io/nekohasekai/sfa/backend/log/LogBufferTest.kt) 和 [BoxQrScannerTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/BoxQrScannerTest.kt) 覆盖服务启动确认/失败/超时、设置、日志等级/边界和 QRS；[ServiceSettingsChangeTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/ServiceSettingsChangeTest.kt) 覆盖服务开关保存后的启动确认、失败/超时/取消恢复及恢复错误保留；[ProfileChangeTest.kt](app/src/test/java/io/nekohasekai/sfa/database/ProfileChangeTest.kt) 覆盖配置持久化失败、应用超时/取消、恢复确认及恢复错误保留。
 - **版本与应用内更新：** [ReleaseCheckerTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/ReleaseCheckerTest.kt) 用虚拟时间检查总时限、并发上限、失败候选保留、缓存失效、缺少元数据、ABI/完整性匹配及取消后重试；[UpdateSnapshotTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/UpdateSnapshotTest.kt) 检查旧下载状态与新检测结果的合并。[UpdateDownloadSessionTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/UpdateDownloadSessionTest.kt) 和 [UpdateArtifactVerifierTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/UpdateArtifactVerifierTest.kt) 覆盖进度、取消/清理、重复请求、重新校验及安装失败后的重试。发布工具回归 [test_release.py](tools/test_release.py) 在统一工作流检查应用/核心版本独立、v 标签、产物身份及发布前大小/SHA-256 核对。
 - **仪表盘与应用列表缓存：** [DashboardConfigCacheTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/DashboardConfigCacheTest.kt) 通过调用计数覆盖重复刷新不再读取/哈希/解析、地址变化、配置切换、写入/回滚、运行快照更新及错误/取消重试；[AppListCacheTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/AppListCacheTest.kt) 通过查询/名称读取计数覆盖隐藏应用不读取名称、筛选切换复用、刷新及查询策略/语言失效、失败/取消重试和并发查询合并。
@@ -305,6 +309,8 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 ### Android 仪器测试
 
 以下用例使用实际 libbox AAR，由 smoke 矩阵的原生组在每个环境运行。模拟器中的自有客户端和本地测试服务器不代表第三方目标应用信任、真实网络或 Root 模块已经实机通过。
+
+- **规则集更新绑定：** [ProfileRecoveryTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/flutter/ProfileRecoveryTest.kt) 的 `remoteRuleSetUpdatesUseTheRunningAndroidCoreWithoutWritingTheProfile` 使用实际 AAR 和本地 HTTP 规则集，检查运行实例内更新、非法内容失败与重试、保存内容及 Room 时间不变，以及错误修订、非当前配置和远程会话拒绝。运行规则匹配及 ETag 的断言由 [核心回归](libbox.md#回归文件覆盖) 维护。
 
 - **跨进程状态：** [UiProcessIpcTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/flutter/ipc/UiProcessIpcTest.kt) 通过本地 Binder 和真实匿名文件描述符检查大消息、双向请求、断开与恢复，以及快速返回前台后的迟到退出请求；[BoxIntentStateTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/flutter/BoxIntentStateTest.kt) 检查未完成 Intent 恢复、完成确认、文本/多 URI 分享与 AtomicFile 冷恢复；[TerminalProcessIpcTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/terminal/TerminalProcessIpcTest.kt) 用仅 Debug 的两个服务实际跨默认/`:ui` 进程验证终端快照、ANSI/UTF-8、大文件描述符消息、UI 死亡、输出背压、查询回复超时及初次连接中断恢复；API 24 检查 `onServiceDisconnected`，API 26+ 另覆盖 `onBindingDied`。配置恢复测试通过默认进程的真实 `BoxHost` 操作服务，另启动生产 `:ui` Activity 保持前台身份。
 - **宿主退出与权限：** [BoxHostExitTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/flutter/BoxHostExitTest.kt) 用退出屏障验证关闭或后台准备期间不再请求定位授权，启动失败仍报告，快速返回前台后恢复授权，且旧退出任务完成不会再次阻止前台交互。
@@ -343,6 +349,8 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 统一工作流的 `root-ca` job 在独立 Linux PID/mount namespace 中运行 [test_mitm_ca.py](tools/test_mitm_ca.py)，使用 BusyBox 和导出的原始脚本，覆盖 APEX 延迟就绪、旧系统缺少 APEX、hash 冲突和原证书保留、已有二级后代/隐藏模块路径、同一 namespace 的重新挂载、准备失败、service 重试和禁用退出。该测试只在 Actions 运行，不对本机 Android 做 Root 挂载，也不代表真实 Magisk/KernelSU/APatch 安装与重启已验收。
 
 ### 当前验证记录
+
+2026-11-30 远程规则集手动更新基于主仓 `1785c9548533911bfbc81bff930aec21bd5c003a` 与核心 `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7` 的改动。本轮仅在 Termux 完成 `git diff --check`（主仓与核心）、Go 格式静态检查、文档本地链接检查和 `python3 tools/verify_newui.py`；Go/race、Flutter 分析/交互、JVM、Android smoke 及新绑定 AAR/Release 构建尚未运行，没有本轮 Actions 链接或视觉/实机验收结果。下述核心同步记录属于此前源码，不能作为本功能的验收。
 
 2026-11-30 [核心同步](libbox.md#基线与集成方式)的源码 `6b17046b2db2f1ecbf8701724633f9e1f24611d2` 已通过[统一工作流](https://github.com/giturass/B-box/actions/runs/46307127613)的全部 8 个作业。核心固定为 `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7`，从指定应用基准的干净核心重新变基到官方 `v1.15.0-alpha.15`；全部 27 项 B-box 改动和 61 个 `experimental/libbox/ui_*.go` 文件保留。本轮重新运行上游标签祖先与四份依赖模块哈希核验、`git diff --check` 和 `python3 tools/verify_newui.py`，没有复用既有验收结果。
 
