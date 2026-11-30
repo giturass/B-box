@@ -350,7 +350,7 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
-2026-11-30 远程规则集手动更新基于主仓 `1785c9548533911bfbc81bff930aec21bd5c003a` 与核心 `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7` 的改动。本轮仅在 Termux 完成 `git diff --check`（主仓与核心）、Go 格式静态检查、文档本地链接检查和 `python3 tools/verify_newui.py`；Go/race、Flutter 分析/交互、JVM、Android smoke 及新绑定 AAR/Release 构建尚未运行，没有本轮 Actions 链接或视觉/实机验收结果。下述核心同步记录属于此前源码，不能作为本功能的验收。
+2026-11-30 远程规则集手动更新基于主仓 `1785c9548533911bfbc81bff930aec21bd5c003a` 与核心 `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7`。Termux 已完成主仓/核心差异、Go 格式、文档本地链接及 `python3 tools/verify_newui.py` 静态检查。[首轮 Actions](https://github.com/giturass/B-box/actions/runs/46333427573) 对应主仓 `c9764bff5e02e7dbe086a2bb774440d3586aacdb` / 核心 `638ca5fbfbe7baa31835d3d2221b6b7d98c8830e`：Flutter 分析通过，核心扩展测试因新增测试夹具使用空 inline 规则集而失败；夹具已改为有效规则，后续验证待完成。本轮尚无视觉/实机或 ARM64 Release 验收，下述核心同步记录属于此前源码。
 
 2026-11-30 [核心同步](libbox.md#基线与集成方式)的源码 `6b17046b2db2f1ecbf8701724633f9e1f24611d2` 已通过[统一工作流](https://github.com/giturass/B-box/actions/runs/46307127613)的全部 8 个作业。核心固定为 `f6a5e89ee39f5f3279a7a2dfdc5b38c922cc9fa7`，从指定应用基准的干净核心重新变基到官方 `v1.15.0-alpha.15`；全部 27 项 B-box 改动和 61 个 `experimental/libbox/ui_*.go` 文件保留。本轮重新运行上游标签祖先与四份依赖模块哈希核验、`git diff --check` 和 `python3 tools/verify_newui.py`，没有复用既有验收结果。
 
