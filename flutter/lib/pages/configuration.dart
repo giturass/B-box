@@ -7,7 +7,7 @@ import 'profile_editor.dart' show JsonEditorController;
 import 'mitm_certificate.dart';
 import 'capture_domains.dart';
 import '../components/form.dart';
-import 'surge_modules.dart';
+import 'modules.dart';
 
 const configEncoder = JsonEncoder.withIndent('  ');
 
@@ -302,7 +302,7 @@ class _ProfileConfigurationPageState extends State<ProfileConfigurationPage> {
         ProfileConfigSection.mitm => MitmConfigPage(store: store),
         ProfileConfigSection.httpRewrite => HttpRewriteConfigPage(store: store),
         ProfileConfigSection.scripts => ScriptsConfigPage(store: store),
-        ProfileConfigSection.modules => SurgeModulesPage(store: store),
+        ProfileConfigSection.modules => BBoxModulesPage(store: store),
       };
     });
   }

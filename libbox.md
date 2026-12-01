@@ -411,7 +411,7 @@ jq 行是 JSON 正文规则的推荐写法：
 | 能力 / 字段 | 规则内容及行为 |
 | --- | --- |
 | Header Rewrite / `header_rewrite` | `phase`: request/response；`operation`: add、delete、replace、replace_regex；指定 `header`，普通操作用 `value`，正则用 `regex`/`replacement`。add 保留重复字段；replace 仅替换已存在字段，新增或覆盖可依次 delete/add。请求 Host 仅允许 replace/replace_regex |
-| URL Rewrite / `url_rewrite` | `action`: header 透明改写并更新 Host，302/307 返回重定向，reject 返回 403；`reject-200` 返回 200 空正文，`reject-dict` 返回 200 和 `{}`（application/json），用于迁移模块时保留空响应语义，不改变已有 reject；`reject-tinygif` 返回 1×1 透明 GIF。`replacement` 为绝对 HTTP(S) URL 模板，header 另支持 `ws://`，保留原 Upgrade 头并使用 HTTP 传输。302/307 支持 `{{{GATEWAY_ADDRESS}}}`，取运行中核心默认接口的真实网关，IPv6 加方括号，无网关时跳过。首条命中处理，展开后非法目标丢弃并保留当前目标 |
+| URL Rewrite / `url_rewrite` | `action`: header 透明改写并更新 Host，302/307 返回重定向，reject 返回 403；`reject-200` 返回 200 空正文，`reject-dict` 返回 200 和 `{}`（application/json），提供空响应语义，不改变已有 reject；`reject-tinygif` 返回 1×1 透明 GIF。`replacement` 为绝对 HTTP(S) URL 模板，header 另支持 `ws://`，保留原 Upgrade 头并使用 HTTP 传输。302/307 支持 `{{{GATEWAY_ADDRESS}}}`，取运行中核心默认接口的真实网关，IPv6 加方括号，无网关时跳过。首条命中处理，展开后非法目标丢弃并保留当前目标 |
 | Map Remote / `map_remote` | `replacement` 为绝对 HTTP(S) URL，默认更新 Host，`preserve_host: true` 保留 Host；首条命中生效。与 URL header 同时匹配时决定最终目标 |
 | Body Rewrite / `body_rewrite` | `phase`、`pattern`/`match`，使用正文 `regex`/`replacement` 或 `jq`，二者互斥；匹配规则依次执行。JSON 规则推荐写成 [jq 行](#surge-行写法) |
 | Map Local / `map_local` | 首条匹配返回本地响应，`status` 默认 200，接受 200～999；`headers` 为 `{name,value}` 数组；`data_type` 支持 text、base64、tiny-gif、file，`data` 为内容或路径/URL；可用 `resource` 引用资源，与 data/data_type 互斥。为兼容已有 B-box JSON，省略类型仍按 text 处理 |
@@ -524,52 +524,34 @@ Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`ti
 
 无消息、多个消息、损坏分帧、不支持的压缩或响应超过用户限额时均跳过脚本、记录原因并保留原文；请求正文及解压消息超过用户限额仍返回 413。非法输出拒绝转发。`$done()`、异常等未提供替换正文时保留原有压缩和传输字节。读取使用当前请求的取消，不增加固定正文期限；声明为 unary 的调用必须等完整正文才能处理，不能将此模式作为流式处理。SSE 和持续流式 RPC 的正文改写不在本次支持范围。
 
-协议依据为 gRPC 官方 [HTTP/2 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md) 和 [gRPC-Web 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-WEB.md)。Surge 脚本行为对照官方 [HTTP 请求](https://manual.nssurge.com/scripting/http-request.html)、[HTTP 响应](https://manual.nssurge.com/scripting/http-response.html)及 [JavaScript API](https://manual.nssurge.com/scripting/api.html)。B-box 不提供 WebView/Node、通知或完整 Surge 控制 API；`reject-200`/`reject-dict` 是迁移快捷动作，不将它们记为 Surge 官方 URL Rewrite 类型。
+协议依据为 gRPC 官方 [HTTP/2 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md) 和 [gRPC-Web 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-WEB.md)。Surge 脚本行为对照官方 [HTTP 请求](https://manual.nssurge.com/scripting/http-request.html)、[HTTP 响应](https://manual.nssurge.com/scripting/http-response.html)及 [JavaScript API](https://manual.nssurge.com/scripting/api.html)。B-box 不提供 WebView/Node、通知或完整 Surge 控制 API；`reject-200`/`reject-dict` 是 B-box 空响应动作，不将它们记为 Surge 官方 URL Rewrite 类型。
 
-#### 配置内的 Surge 模块
+#### B-box 模块
 
-`experimental.modules` 按顺序保存模块：唯一 `id`、`name`、`enabled`、原文 `content`、可选 `url`、`arguments`、`updated_at`（Unix 毫秒）及按文件名索引的 base64 `attachments`。格式化和备份保留原文，不把模块写进基础规则。`CheckConfig`、CA 需求判断和服务启动使用同一展开函数；禁用或删除模块后，其规则从有效配置中消失，不改变三个独立处理开关。实现与回归见 [ui_modules.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules.go) 和 [ui_modules_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules_test.go)。
+B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块直接声明当前 sing-box/B-box 已有选项，不解析或转换 Surge 分节文本、策略名称、参数占位符或行规则。完整示例见 [example.bbmd](examples/example.bbmd)。
 
-展开只取配置值，不将 JSON 注释写入临时的有效配置。保存的配置仍可保留[本地节点标记](#节点导入与配置合并)；模块正文、URL 和正则字符串里的 `//` 不作为 JSON 注释处理。
+文档根对象必须包含 `"format": "b-box-module"`、`"version": 1`，可填写 `name`、`description`。当前贡献范围如下；数组中的规则使用对应原生 JSON 对象，未知字段、非法类型、未知版本或任一无效条目使整个模块校验失败。
 
-参数只替换已声明的 `{{{名称}}}`，不递归展开；替换后变为空行或以 `#`、`;`、`//` 开头的行不执行。模块中声明过脚本仍提示来源风险。
+| 模块字段 | 当前能力及合并方式 |
+| --- | --- |
+| `dns.servers` / `dns.rules` | 原生 DNS 服务器追加、DNS 规则前插 |
+| `route.rule_set` / `route.rules` | 原生规则集追加、路由规则前插；支持 inline 和 remote 规则集，不支持需要模块文件落盘的 local `path` 或 remote `initial_path` |
+| `mitm.hosts` | 严格校验的主机模式追加到基础列表；不覆盖基础主机或修改协议/证书选项 |
+| `http_rewrite` | URL、Header、Body、Map Local、Map Remote 对象数组前插，以及原生 `resources` 字典 |
+| `scripts` | HTTP 和 TCP/WebSocket `stream` 数组前插；Cron、event、generic 追加到基础任务后；支持原生 `resources` 字典 |
+| `panels` | JSON 面板对象，绑定本模块内唯一同名的 generic 任务 |
 
-`[Rule]` 支持域名、CIDR、源/目标端口、进程、包名、SSID、网络协议及类型、配置中的规则集标签、嵌套 AND/OR/NOT 和 FINAL。DIRECT 使用只存在于有效配置的直连出口，REJECT / REJECT-DROP / REJECT-NO-DROP 使用对应拒绝动作，其他策略须为当前配置的出站或端点标签。URL-REGEX 的 REJECT / REJECT-200 / REJECT-DICT / REJECT-TINYGIF 转为 HTTP 改写，仍受改写开关限制。模块分流规则排在基础规则前；不支持的条件或修饰符跳过整行，不放宽匹配，也不隐式下载外部规则集。`[Host]` 支持精确域名的静态 IP。MITM hostname、四组改写行、HTTP/Cron/event/generic 脚本和参数均由同一解析器描述；不支持的行返回原因。Cron/event/generic 追加在基础任务后，保留调试下标。远程相对资源相对于模块 URL 解析；本地相对资源仅从该模块的附件读取。
+模块按列表顺序合并，模块内数组顺序保留。DNS 服务器、规则集和策略引用保持原生标签；重复标签和缺失引用由完整配置检查报错，不生成 `DIRECT` 出站或猜测策略。模块不能设置全局 `enabled`、处理端口/应用范围、正文限额、基础 DNS/路由默认策略、入站或代理节点；对应设置继续由配置页面管理。启用模块不会替用户打开 MITM、HTTP 改写或脚本总开关。
 
-`[Panel]` 解析静态字段（含 `content` 的 `\n`）、`style`、图标、刷新间隔和 `script-name`。面板可位于脚本声明之前，只绑定本模块内唯一同名的 generic；缺失、重名或不支持的字段有诊断。面板索引包含基础任务和此前启用模块的偏移，禁用的模块不注册。实际执行与普通 generic 共用任务互斥、取消和服务生命周期；编辑器运行不会得到面板 `$input`。展示与缓存见 [界面说明](flclash.md#surge-模块导入)。
+`experimental.modules` 在所属配置中保存唯一 `id`、`name`、`enabled`、JSON 原文 `content`、可选来源 `url`、`updated_at`（Unix 毫秒）和按文件名索引的 base64 `attachments`。格式化、导出和备份保留模块文档，不将贡献规则写回基础配置。检查、CA 需求判断和服务启动共用 [ui_modules.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules.go) 的展开函数，禁用或移除后对应贡献消失；数字通过 `UseNumber` 保留，JSON 注释及本地节点标记仍遵循配置自己的保存规则。
 
-按 [Surge 模块文档](https://manual.nssurge.com/profile/module.md)，`hostname = …` 替换基础主机列表，`%APPEND%` 追加，`%INSERT%` 前插。候选项使用运行时的主机语法校验；追加/前插中的非法正向主机不会扩大为整域。非法排除项或非法覆盖阻止配置生效，不通过丢掉约束来提高“兼容率”。保存的原文不变。
+模块中的 `script_path` 及资源/Map Local 的 `data_type: "file"`、`data` 使用现有资源模型：HTTP(S) 地址直接使用，远程相对地址相对于模块来源 URL 解析，本地相对地址仅取该模块的附件，脚本附件还须为 UTF-8。本地附件内嵌为 base64 或脚本源码，不读取配置目录里的同名脚本/数据文件。资源字典按模块 ID 隔离，并只改写显式 `resource` 引用；同名资源不会替换基础配置或其他模块的资源。校验不下载资源或执行脚本，运行中资源的缓存、取消及失败恢复沿用[既有加载器](#文件和-url-资源加载)。
 
-`DescribeProfileSurgeModule` 的 `lines.mitm` 按本模块的前插、替换、追加结果返回，每项是一个已校验的主机模式，不包含基础配置或其他模块的主机。`DescribeSurgeModule` 的导入预览仍按指令报告，因此显式清空 `hostname =` 仍是有效操作，不会在详情中虚增一个主机名。
+面板字段为 `name`、`title`、`content`、`style`、`script`、`update_interval`；`style` 可为 `good`、`info`、`alert`、`error`，不接收 SF Symbol 或 Surge 面板字段。脚本绑定缺失、重名或面板名重复时报错。面板和模块详情的 generic/Cron/event 下标包含基础任务、前面已启用模块及禁用任务占位；描述中的脚本及绑定面板还带有原生 `disabled` 标记，界面据此控制运行入口；执行继续复用真实服务的互斥、取消和生命周期检查。
 
-##### Yfamily 模块回放
+新描述绑定为 `DescribeModule`、`DescribeProfileModule`、`DescribeProfileModulePanels`；返回原生贡献项、脚本种类/下标和面板。Surge 模块及旧 `arguments` 字段直接废弃，不提供兼容解析、迁移或转换。非 B-box 格式和无效内容返回错误诊断，导入、更新和启用均须拒绝；有效配置展开遇到启用的无效模块同样报错，不能静默跳过或只应用部分内容。界面与平台事务见 [模块管理](flclash.md#b-box-模块)和 [Android 桥接](app.md#模块导入与面板)。
 
-[回放入口](tools/surge_catalog/run.py) 从 [Yfamily 目录的固定原文快照](https://github.com/RoaycL/Surge/tree/04e93ac904d9f7a3005eea3b6f90e29b29073b66/upstreams/yfamilys) 取 422 份模块、从作者的[固定提交](https://github.com/deezertidal/Surge_Module/tree/7c1bb21e3cb86c04278c43bc22947899753c7cf4/files) 取 13 个面板脚本，另取 [BoxJS 脚本](https://github.com/chavyleung/scripts/blob/bfab3c906f3d5d126e9094f15730e025f7f32128/box/chavy.boxjs.js)及其 [0.19.30 页面](https://github.com/chavyleung/scripts/blob/6088379117e7ed224cf1f582f9abfe91b74e7619/box/chavy.boxjs.html)。清单、模块、脚本和页面均校验 SHA-256；不执行目录中的其他脚本。使用快照是因为测试时原站 `/surge` 返回 HTTP 403。
-
-[用例](tools/surge_catalog/catalog_test.go) 分两层：全目录逐份解析并调用应用保存时使用的 `CheckConfig`；其中 **25 份**原模块另有 `StartOrReloadService` 回放，核对请求或脚本输出。代理请求走真实 SOCKS 入站，脚本通过运行服务取资源；仅测试域名可路由到回环 HTTP/TLS 源站，其余拒绝。客户端校验证书、不跟随跳转。CA 仅在进程内受信，不安装到系统；数据是可重复的测试输入，不是实时行情、榜单或第三方应用联调。
-
-| 模块 | 实际观测 | 未覆盖或已知差异 |
-| --- | --- | --- |
-| MultiSearch | 12 个快捷入口全部返回 302 和各自完整的 `Location`，包括带 `#` 的中英翻译；普通搜索透传，关闭改写总开关或禁用模块后相同输入透传，再次启用恢复跳转 | 核对 [Surge URL Rewrite 语义](https://manual.nssurge.com/http/url-rewrite.html)，未在 Surge 客户端执行 |
-| AdBlock | 264 条改写均被识别；同一 `/ad/banner` 在 HTTP 和 HTTPS 下均返回 403，没有 HTTP 请求到达源站；`/news` 透传，禁用后 `/ad/banner` 透传 | 只回放了代表路径，未逐条访问各厂商 App；403 是 B-box 的响应，不作为 Surge 状态码的实测结论 |
-| BoxJS | `http://boxjs.com/` 首次加载并注入页面数据；`POST /api/saveData` 保存测试值，服务重载后的独立 `GET /query/data/…` 读回原值；再次打开首页未重复下载 HTML | 模块的 `[General] force-http-engine-hosts` 仍忽略。原版脚本和页面经本地测试源站提供；未验证 Android 浏览器渲染、外部订阅、通知或 Surge 控制功能 |
-| 13 份信息面板 | 从注册面板执行原版 JS，断言标题及由输入算出的正文。涵盖汇率（`USD=0.125 → 8.00`、`JPY=21 → 21.00`）、加密货币的 9 次连续请求、历史上的今天、热榜、新书、汽车、两次请求的辟谣、电影、天气、电视剧、网易云音乐、QQ 音乐及 Billboard | 另以独立用例验证 [Panel](https://manual.nssurge.com/tools/panel.md) 和 [generic](https://manual.nssurge.com/scripting/generic.md) 规定的 `$input`、`button`、`auto-interval`，以及编辑器上下文隔离、错误绑定与停用；不是 UI 实机证明 |
-| 另 9 份模块的请求规则 | 每次只启用一份：4in1、知乎网页优化、喜马拉雅、知乎去广告、高德、哔哩哔哩、微博轻享版、YouTubeAd、双语字幕。逐份校验命中后的状态/跳转/空正文或 GIF，以及同主机不匹配路径确实到达源站。`REJECT-TINYGIF` 的响应以 GIF 解码器确认为 1×1 透明像素 | 对照[官方拒绝策略](https://manual.nssurge.com/policies/reject.md)；这里验证指定规则，未执行这些模块中的附带脚本，未验证拒绝风暴下的自动丢包行为 |
-
-2026-11-27 在 Termux 运行 `TMPDIR="$HOME/tmp" GOOS=linux GOARCH=arm64 CGO_ENABLED=0 GOFLAGS=-p=3 GOMAXPROCS=4 python3 tools/surge_catalog/run.py`（Go 1.27.4）。应用工作树基于 `0cd16255e306b55a2ec94acb8a60726bcf3a664b`，核心工作树基于 `666e9d8655be47e66ca9613d44a3dbf1941ded40`。修复前 `trc`、`tre` 的响应 `Location` 经客户端请求 URL 校验被丢弃，面板行被忽略，21 条透明 GIF 规则不被识别，4 份配置的主机错误只在保存阶段被发现。目录回放按需在本地启动，不加入 GitHub Actions；没有用旧 APK、发布工作流或其他提交的测试替代当前工作树的结果。
-
-此次配置校验为 **422/422**。逐行结果：**378** 份无忽略行、**42** 份部分识别、**2** 份没有可用行；后两类不能视为完整支持。`max-size=0` 不当作无限制（[文档](https://manual.nssurge.com/scripting/http-response.md) 明确指定 `-1`），URL 层的 `REJECT-DROP` 不以 403 冒充静默丢包。`--report <文件>` 保存每份模块的识别/忽略行数、原因和实际通过的测试名。`--live-rates` 另行用固定脚本、当前公开接口和独立 HTTPS 取数做联网交叉检查；默认回放不依赖行情可用性。
-
-本机带 `--live-rates --report` 的回放通过 78 个测试/子测试，包括哔哩哔哩原模块的 `[Map Local]`：实际获取哈希固定的 `reject-dict.json`，开屏请求得到 `{}`、没有到达原站。联网汇率子测试不开 MITM，原版 `rates.js` 通过服务访问公共汇率 API；面板给出 1 美元兑 **6.67 元人民币**、1 元人民币兑 **23.83 日元**，与独立 HTTPS 请求对照一致（接口数据日期 2026-11-26）。Android 主机限制了 Linux 测试进程的 netlink 接口枚举；这些用例通过明确路由运行，不代表已验证 VPN 自动接口选择。既有 `^Test(MITM|Surge|Rewrite)` 也在本机通过。
-
-2026-11-27 BoxJS 修复在 Termux 本机验证：应用工作树基于 `14948ab30500b032b1420c496f05de53c6d14a12`，核心为 `9b48041d8b4d6b9e86e67cc2d298acb5b59eaacc`。默认目录回放（不含 `--live-rates`）通过 78 个测试/子测试，含 `TestYFamilyCatalog/boxjs`；`go test ./experimental/httpdebug` 全包通过（未启用 race 或 QUIC），`python3 tools/verify_newui.py` 通过。本次未使用 GitHub Actions，也未构建或安装 APK。
-
-要在已安装 Surge 的 Mac 上对照一个原本失败的请求，启用相同快照的 MultiSearch、开启对应主机的 MITM，并使用该测试配置的本地代理端口和**公有** CA 证书。下例不跟随跳转、不需要私钥，只输出状态码与 `Location`（curl 7.84+）。应记录 Surge 版本；另一个翻译入口将 `trc` 换为 `tre`。
-
-```sh
-curl -q --noproxy '' --proxy http://127.0.0.1:6152 --cacert surge-test-ca.pem -sS --max-time 10 -o /dev/null \
-  -w '%{http_code} %header{location}\n' 'https://www.google.com/search?q=trc+sing-box&source=catalog'
-```
+[ui_modules_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules_test.go) 的原生模块回归由统一工作流的 `^TestUI` 步骤运行；旧 Surge 目录转换回放工具已移除，历史结果不能作为 `.bbmd` 模块的验证结论。
 
 #### 脚本解压工具
 
@@ -615,7 +597,7 @@ curl -q --noproxy '' --proxy http://127.0.0.1:6152 --cacert surge-test-ca.pem -s
 
 待执行定时器、累计注册及回调次数不设固定配额。顶层返回后，定时器和 HTTP 回调在同一事件循环运行，可调用 HTTP、存储和 `$done`。重复定时器从回调结束后计下一次，不补跑错过间隔；不延长调用方期限、不跨执行/重启保存、不提供系统唤醒。无待执行事件也须调用 `$done`，它与 Cron 日历调度独立。
 
-上述语义对照 2026-11-05 的 Surge [HTTP Processing](https://manual.nssurge.com/http/overview.html)、[URL Rewrite](https://manual.nssurge.com/http/url-rewrite.html)、[Header Rewrite](https://manual.nssurge.com/http/header-rewrite.html)、[Body Rewrite](https://manual.nssurge.com/http/body-rewrite.html)、[Map Local](https://manual.nssurge.com/http/map-local.html)、[脚本概览](https://manual.nssurge.com/scripting/overview.html)、[请求](https://manual.nssurge.com/scripting/http-request.html)、[响应](https://manual.nssurge.com/scripting/http-response.html)、[Cron](https://manual.nssurge.com/scripting/cron.html)及 [JavaScript API](https://manual.nssurge.com/scripting/api.html)。B-box 使用 JSON 和 Goja，不沿用仅有 iOS/macOS 出处的固定容量配额；用户配置的正文限制及执行期限继续生效。核心不读取 Surge INI，改写列表只接受[单行写法](#surge-行写法)；不提供 Node.js、通知、完整 WebView/Surge API，也不引入 Mihomo 覆写。
+上述语义对照 2026-11-05 的 Surge [HTTP Processing](https://manual.nssurge.com/http/overview.html)、[URL Rewrite](https://manual.nssurge.com/http/url-rewrite.html)、[Header Rewrite](https://manual.nssurge.com/http/header-rewrite.html)、[Body Rewrite](https://manual.nssurge.com/http/body-rewrite.html)、[Map Local](https://manual.nssurge.com/http/map-local.html)、[脚本概览](https://manual.nssurge.com/scripting/overview.html)、[请求](https://manual.nssurge.com/scripting/http-request.html)、[响应](https://manual.nssurge.com/scripting/http-response.html)、[Cron](https://manual.nssurge.com/scripting/cron.html)及 [JavaScript API](https://manual.nssurge.com/scripting/api.html)。B-box 使用 JSON 和 Goja，不沿用仅有 iOS/macOS 出处的固定容量配额；用户配置的正文限制及执行期限继续生效。核心不读取 Surge INI，改写列表保留独立[单行写法](#surge-行写法)；不提供 Node.js、通知、完整 WebView/Surge API，也不引入 Mihomo 覆写。
 
 核心固定 [Goja a177d211bf606f6275674a35bc0d31d8ee0ee396](https://github.com/dop251/goja/tree/a177d211bf606f6275674a35bc0d31d8ee0ee396)、[regexp2/v2 v2.11.0](https://github.com/dlclark/regexp2/tree/v2.11.0)、[gojq v0.12.17](https://github.com/itchyny/gojq/tree/v0.12.17)、[timefmt-go v0.1.6](https://github.com/itchyny/timefmt-go/tree/v0.1.6) 和 [robfig/cron v3.0.1](https://github.com/robfig/cron/tree/v3.0.1)。核心 `go.mod` 的最低 Go 版本为 1.26.11，CI 工具链见[基线与集成方式](#基线与集成方式)；Goja 引入 sourcemap 和 pprof，核心选用 x/text v0.44.0。正文解码复用核心的 [brotli v1.1.0](https://github.com/andybalholm/brotli/tree/v1.1.0) 和 [klauspost/compress v1.20.2](https://github.com/klauspost/compress/tree/v1.20.2)。许可证随 Flutter assets 注册；统一测试和 Release 共用核心准备入口。
 

@@ -522,7 +522,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             "profiles.delete" -> changeProfiles { profiles.delete(args.id()) }
             "profiles.reorder" -> changeProfiles { profiles.reorder((args["ids"] as List<*>).map { (it as Number).toLong() }) }
             "profiles.importFile" -> return importProfile()
-            "profiles.moduleFile", "profiles.moduleFetch", "profiles.moduleDescribe", "profiles.moduleDetails", "profiles.modulePanels" -> return moduleInput(method, args)
+            "profiles.moduleFile", "profiles.moduleFetch", "profiles.moduleDescribe", "profiles.moduleDetails", "profiles.modulePanels", "profiles.moduleCheck" -> return moduleInput(method, args)
             "profiles.importResource" -> return importResource(args)
             "profiles.scan.image" -> return scanImage()
             "profiles.scan" -> return withContext(Dispatchers.Default) { qrScanner.scan(args.string("session"), args.string("text")) }
@@ -570,7 +570,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                         }
                         output.toByteArray()
                     } ?: error("Unable to read document")
-                    val name = activity.documentName(uri, "module.sgmodule").substringAfterLast('/').substringAfterLast('\\')
+                    val name = activity.documentName(uri, "module.bbmd").substringAfterLast('/').substringAfterLast('\\')
                     if (args["attachment"] == true) mapOf("name" to name, "base64" to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
                     else mapOf("name" to name, "content" to bytes.decodeToString(throwOnInvalidSequence = true))
                 }
@@ -579,7 +579,13 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                 val url = BoxProfiles.validateUrl(args.string("url"))
                 HTTPClient.withTask { it.moduleGet(url, HTTPClient.userAgent).unwrap }
             }
-            "profiles.moduleDescribe" -> withContext(Dispatchers.Default) { Libbox.describeSurgeModule(args.string("module")) }
+            "profiles.moduleDescribe" -> withContext(Dispatchers.Default) { Libbox.describeModule(args.string("module")) }
+            "profiles.moduleCheck" -> withContext(Dispatchers.IO) {
+                val checkIds = (args["checkIds"] as? List<*>)?.map { it as? String ?: error("Invalid module ID") }
+                    ?: error("Missing module IDs to validate")
+                profiles.moduleCheck(args.id(), args.string("revision"), args.string("modules"), checkIds)
+                null
+            }
             "profiles.modulePanels" -> withContext(Dispatchers.IO) {
                 val id = args.id()
                 val revision = args.string("revision")

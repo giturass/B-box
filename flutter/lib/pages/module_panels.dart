@@ -4,8 +4,8 @@ import 'dart:convert';
 import '../widgets.dart';
 import 'configuration.dart';
 
-class SurgePanelsPage extends StatelessWidget {
-  const SurgePanelsPage({super.key, this.moduleId, this.profileId});
+class ModulePanelsPage extends StatelessWidget {
+  const ModulePanelsPage({super.key, this.moduleId, this.profileId});
   final String? moduleId;
   final int? profileId;
 
@@ -76,6 +76,7 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       for (final panel in current) {
         if (!mounted || !visible || generation != epoch) return;
+        if (panel['disabled'] == true) continue;
         final interval = panel['updateInterval'] as int? ?? 0, last = json(panel['cached'])['updatedAt'] as int? ?? 0;
         if (interval > 0 && DateTime.now().millisecondsSinceEpoch - last >= interval * 1000) {
           await _refresh(panel, automatic: true);
@@ -87,7 +88,7 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
   Future<void> _refresh(Json panel, {bool automatic = false}) async {
     final index = panel['index'] as int, id = panel['moduleId'] as String, name = panel['name'] as String;
     final key = (id, name), generation = epoch;
-    if (!visible || requests.containsKey(key) || !store.canRunScript('generic', index, moduleRevision: store.revision)) return;
+    if (panel['disabled'] == true || !visible || requests.containsKey(key) || !store.canRunScript('generic', index, moduleRevision: store.revision)) return;
     final request = 'panel-${DateTime.now().microsecondsSinceEpoch}-${++sequence}';
     setState(() { requests[key] = request; errors.remove(key); });
     try {
@@ -105,14 +106,7 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
   Widget? _icon(Json fields) {
     final style = switch (fields['style']) { 'good' => AppGlyphs.checkCircle, 'alert' => AppGlyphs.warning,
       'error' => AppGlyphs.error, 'info' => AppGlyphs.info, _ => null };
-    if (style != null) return GlyphIcon(style);
-    final name = fields['icon']; if (name is! String || name.isEmpty) return null;
-    final hex = fields['icon-color'];
-    final color = hex is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex) ? Color(0xff000000 | int.parse(hex.substring(1), radix: 16)) : null;
-    final symbol = const {'bitcoinsign.circle':'₿', 'yensign.circle':'¥', 'car':'🚗', 'car.fill':'🚗', 'film':'🎞',
-      'music.note.list':'♫', 'headphones':'♫', 'calendar':'▦', 'book.fill':'▤', 'appletv':'▣', 'questionmark':'?'}[name];
-    return symbol != null ? Text(symbol, style: TextStyle(fontSize: 24, color: color)) : GlyphIcon(switch (name) {
-      'sun.max.fill' => AppGlyphs.sun, 'text.badge.star' => AppGlyphs.star, 'bolt.horizontal.circle.fill' => AppGlyphs.bolt, _ => AppGlyphs.info}, color: color);
+    return style == null ? null : GlyphIcon(style);
   }
 
   @override Widget build(BuildContext context) {
@@ -127,13 +121,14 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
   Widget _card(BuildContext context, Json panel) {
     final fields = panel['cached'] == null ? panel : json(panel['cached']);
     final key = (panel['moduleId'] as String, panel['name'] as String), index = panel['index'] as int;
-    final running = requests.containsKey(key), canRun = visible && store.canRunScript('generic', index, moduleRevision: store.revision);
+    final disabled = panel['disabled'] == true;
+    final running = requests.containsKey(key), canRun = !disabled && visible && store.canRunScript('generic', index, moduleRevision: store.revision);
     final title = fields['title'] as String? ?? key.$2;
     return generateSection(title: title == key.$2 ? null : key.$2, items: [ListItem(leading: _icon(fields), title: Text(title),
       subtitle: fields['content'] == null ? null : Text(fields['content'] as String),
-      trailing: index < 0 ? null : running ? const ActivityIndicator(size: 24) : IconButton(tooltip: context.tr('Refresh'),
+      trailing: index < 0 || disabled ? null : running ? const ActivityIndicator(size: 24) : IconButton(tooltip: context.tr('Refresh'),
         icon: const GlyphIcon(AppGlyphs.refresh), onPressed: canRun ? () => _refresh(panel) : null))],
-      footer: errors[key] != null ? context.tr(errors[key]!) : index >= 0 && !canRun && !store.isScriptRunning('generic', index)
+      footer: disabled ? context.tr('This task is disabled.') : errors[key] != null ? context.tr(errors[key]!) : index >= 0 && !canRun && !store.isScriptRunning('generic', index)
         ? context.tr('Start the local service and enable scripts to refresh this panel.') : null);
   }
 }

@@ -15,7 +15,7 @@ class BoxPanelCacheTest {
 
     @Test fun onlySuccessfulFieldsSurviveReopening() {
         val write = BoxPanelCache(directory.root)
-        val result = """{"title":"Rates","content":"8.00\n21.00","icon-color":"#EF8F1C","debug":"private"}"""
+        val result = """{"title":"Rates","content":"8.00\n21.00","style":"info","icon":"legacy","icon-color":"#EF8F1C","debug":"private"}"""
         write.save(1, "a", "first", "Rates", result)
         for (invalid in listOf("{}", "null", "[]", "{\"title\":27}")) {
             assertTrue(runCatching { write.save(1, "a", "first", "Rates", invalid) }.isFailure)
@@ -24,12 +24,15 @@ class BoxPanelCacheTest {
         val matching = JSONArray(read.withCached(1, "a", list))
         val cached = matching.getJSONObject(0).getJSONObject("cached")
         assertEquals("8.00\n21.00", cached.getString("content"))
-        assertEquals("#EF8F1C", cached.getString("icon-color"))
+        assertEquals("info", cached.getString("style"))
         assertTrue(cached.getLong("updatedAt") > 0)
         assertFalse(cached.has("debug"))
+        assertFalse(cached.has("icon"))
+        assertFalse(cached.has("icon-color"))
         assertFalse(matching.getJSONObject(1).has("cached"))
         assertFalse(JSONArray(read.withCached(2, "a", list)).getJSONObject(0).has("cached"))
         assertFalse(JSONArray(read.withCached(1, "b", list)).getJSONObject(0).has("cached"))
+        assertEquals("bbox-panels-1.json", directory.root.listFiles()!!.single().name)
     }
 
     @Test fun olderEntriesAreEvictedWithoutLosingLatestResult() {

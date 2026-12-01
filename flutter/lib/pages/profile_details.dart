@@ -5,7 +5,7 @@ import '../components/profile_card.dart';
 import 'profiles.dart';
 import 'profile_editor.dart';
 import 'configuration.dart';
-import 'surge_modules.dart' show moduleCount;
+import 'modules.dart' show moduleCount;
 import 'subscriptions.dart';
 
 class ProfileDetailsPage extends StatefulWidget {

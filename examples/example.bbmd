@@ -1,0 +1,60 @@
+{
+  "format": "b-box-module",
+  "version": 1,
+  "name": "B-box native example",
+  "description": "Test domains only. Enable HTTP rewriting and scripts separately in the profile.",
+  "dns": {
+    "rules": [
+      {
+        "domain": "local.example.test",
+        "query_type": "A",
+        "action": "predefined",
+        "answer": ["local.example.test. 60 IN A 192.0.2.10"]
+      }
+    ]
+  },
+  "route": {
+    "rule_set": [
+      {
+        "type": "inline",
+        "tag": "bbox-example-blocked",
+        "rules": [{"domain_suffix": "blocked.example.test"}]
+      }
+    ],
+    "rules": [
+      {"rule_set": "bbox-example-blocked", "action": "reject"}
+    ]
+  },
+  "http_rewrite": {
+    "map_local": [
+      {
+        "name": "Local JSON response",
+        "pattern": "^http://api\\.example\\.test/mock$",
+        "status": 200,
+        "headers": [{"name": "Content-Type", "value": "application/json"}],
+        "resource": "mock"
+      }
+    ],
+    "resources": {
+      "mock": {"data_type": "text", "data": "{\"ok\":true}"}
+    }
+  },
+  "scripts": {
+    "generic": [
+      {
+        "name": "example-panel",
+        "source": "$done({title:'B-box',content:'Native module task completed',style:'info'});",
+        "timeout_ms": 5000
+      }
+    ]
+  },
+  "panels": [
+    {
+      "name": "Example",
+      "title": "B-box",
+      "content": "Run the local service and enable scripts to refresh.",
+      "style": "info",
+      "script": "example-panel"
+    }
+  ]
+}

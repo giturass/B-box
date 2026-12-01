@@ -184,19 +184,21 @@ MITM 页面首先提供单一证书入口，再显示 HTTPS、域名、HTTP/2、
 
 脚本页依次显示启用开关、通用（Generic）/ HTTP / 数据流（Stream）/ 事件（Event）/ Cron 五类脚本及其数量，以及资源和配置编辑入口，不显示配置名。HTTP 改写首页依次显示 URL Rewrite、Header Rewrite、Body Rewrite（含 jq）、Map Local / API Mock、Map Remote，下方提供资源及完整 JSON 编辑入口。改写首页、规则表单、上述五类脚本的 JSON 表单及脚本/改写资源页不展示使用说明或匹配示例，保留条目数量、字段标签、事件选择、错误提示和运行结果。条件由原生完整配置校验，不在界面重复实现语义校验。脚本及改写资源页提供“导入本地资源”、已有资源的 JSON 编辑及整个资源字典编辑；导入期间禁用重复提交，取消保留原配置，成功后显示可供规则引用的资源名，失败显示原因。文件位置、修订检查和备份边界见 [Android 导入流程](app.md#配置处理生命周期)。复合匹配、前后查找/反向引用、URL 资源及独立正文限额通过 JSON 表单配置，字段及运行行为见 [libbox.md](libbox.md#json-配置中的-http-改写)。新建规则/任务示例默认禁用。
 
-#### Surge 模块导入
+#### B-box 模块
 
-HTTP 改写的四个列表（URL、Header、Body、Map Local）中，条目可以是 JSON 对象或一行 [Surge 写法](libbox.md#surge-行写法)。列表页保留行条目的原文：标题沿用序号，摘要显示该行，编辑器以 JSON 字符串显示，删除和排序不改动其他条目；Map Remote、脚本及其他列表仍只接受对象。
+配置文件 → 修改 → **脚本**下面的**模块**打开 [modules.dart](flutter/lib/pages/modules.dart)。B-box 模块文件扩展名为 **`.bbmd`**，内容是 JSON，格式和合并规则由 [核心文档](libbox.md#b-box-模块)维护；[example.bbmd](examples/example.bbmd) 可作为本地新建或导入示例。模块独立组织 DNS、路由、MITM 主机、HTTP 改写、HTTP/流消息/Cron/event/generic 脚本及信息面板，直接使用 B-box 现有能力。
 
-配置文件 → 修改 → **脚本**下面是**模块**。该入口打开[模块管理页](flutter/lib/pages/surge_modules.dart)，不在 HTTP 改写页或 MITM 页重复放置。模块页按固定 FlClash v0.9.3 的 `mitm_modules.dart` 适配：Prism 排序列表、脚本空态、“新建 / 通过 URL 导入 / 通过文件导入”菜单、来源和更新时间、附件、参数、规则及忽略原因。长按本地模块可编辑；长按远程模块可更新或编辑 URL，两者均可删除。复制完整 URL 的按钮位于远程模块详情的“来源”一栏。更换来源先下载并检查新内容，成功才同时替换地址和内容。支持粘贴到新建编辑器；不后台轮询模块 URL。取材、文件哈希及编辑器差异见[来源清单](flutter/flclash-manifest.json)。
+页面复用固定 FlClash 的 Prism 列表、排序、空态、添加菜单和来源展示，业务格式由 B-box 实现。支持新建 JSON、HTTP(S) URL 批量导入和文件导入；本地文件先进入未保存编辑器，可补齐、替换或删除附件，JSON 和附件一起通过校验后提交，不接受 `surge://` 安装链接或 Surge 模块文本。未知字段、版本及无效规则报错，不能以忽略部分内容的方式安装。Surge 模块直接废弃，非 B-box 格式按无效模块拒绝，不设置兼容或迁移入口。取材和业务适配差异见 [来源清单](flutter/flclash-manifest.json)。
 
-详情和运行时使用[同一核心解析器](libbox.md#配置内的-surge-模块)。URL 输入支持 HTTP(S) 和 `surge:///install-module?url=…`。批量导入跳过重复来源，所有新内容下载、解析成功后按原修订一次保存；失败不留下半批模块。新导入的脚本模块默认关闭；原文、来源 URL 或附件改变后仍含脚本的，也须手动开启。列表和详情直接标注脚本风险，开关不再弹出二次确认；调节已安装模块的参数不改变其启用状态。详情提示相关的配置总开关是否关闭，但不会替用户打开。仅已在本机生效的配置提供 Cron/event/generic 的“立即运行”。该功能是 Surge [Module](https://manual.nssurge.com/profile/module.html) 的 sing-box 适配，不导入整份 Clash 配置，也不是 Loon、Quantumult X 或 Stash 解析器。
+长按本地模块可编辑，长按远程模块可更新或更换 URL，两者均可删除。复制完整 URL 位于详情的来源一栏。更换来源先下载和校验，成功才同时替换地址及内容；不后台轮询模块 URL。批量导入跳过重复来源，所有内容检查成功后按原修订一次保存，下载、校验或修订失败保留原配置。
 
-详情中的“主机名”按该模块解析出的主机项计数，而不是按 `hostname =` 的行数计数；点开后每个主机项单独一行，不混入基础配置的主机名。启用时检查核心实际识别的条目，不以出现 `[Script]` 等段名作为可用证明。远程更新没有可用条目时保留旧内容；本地模块可先停用保存，再补齐附件。包含忽略行的模块安装后会提示，详情显示首个原因并可逐行查看。
+详情按原生贡献类别显示条数及 JSON 对象，MITM 主机逐项展示；包含 Map Remote、DNS 服务器/规则、规则集和流消息脚本。模块总开关不代替配置中的 MITM、改写和脚本总开关，详情显示其关闭状态。含脚本的新模块及修改正文、来源或附件后的模块默认关闭，需要手动开启；保存前仍以临时启用的候选完整配置预检，不因默认关闭而漏掉无效引用。移除旧参数替换及“忽略行”界面。附件仍可导入，原生 `script_path`、`data_type: "file"` 按模块自己的附件或 URL 解析。
 
-代理组右上菜单 → **信息面板**展示当前本地配置中已启用的模块面板；也可从该模块详情进入。未刷新时显示静态标题和多行正文。刷新调用面板绑定的脚本，不是“立即运行”的调试弹窗；成功后显示结果，失败时原结果与错误同时可见。`update-interval` 只在页面进入或恢复前台时检查，没有间隔的面板仅手动刷新。四种 `style` 与部分 SF Symbol 映射到 Android 字形，其余用通用图标，不保证字形一致。核心侧原模块的实际结果见[回放记录](libbox.md#yfamily-模块回放)。
+代理组菜单 → **信息面板**展示当前本地配置中已启用的模块面板，也可从模块详情进入 [module_panels.dart](flutter/lib/pages/module_panels.dart)。静态标题和多行正文在未刷新时可见，刷新绑定本模块 generic；成功才替换显示结果，失败保留原值并显示错误。`update_interval` 只在进入页面或恢复前台时检查，无间隔时仅手动刷新。状态图标使用 B-box 的 `style`，没有 SF Symbol 映射。手动调试和面板刷新均要求实际本地运行配置、有效修订及已开启脚本，远程会话不读取本机模块结果，禁用任务不提供立即运行或刷新。
 
-[模块回归](flutter/test/surge_module_test.dart) 包含长按来源菜单、详情重试、脚本开关与参数、批量导入、修订冲突和下载失败用例；另使用 SDK Roboto 和固定 FlClash 展示树对照英文 390×844 的双行列表、本地模块详情和单条分流规则。原始截图在 `newui-validation` 产物的 `build/screenshots/surge-modules/`。这些夹具不覆盖所有模块格式、编辑器、深色/中文布局或真机字体。
+[module_test.dart](flutter/test/module_test.dart) 维护原生 JSON 导入、来源操作、脚本开关、批量写入/冲突/失败及面板交互回归。测试使用桥接替身，不能证明新核心绑定、真机字体或完整视觉已验收；实际运行记录单独维护于[验证记录](#当前验证记录)。
+
+HTTP 改写页面的四个列表仍接受原先的对象或独立[行写法](libbox.md#surge-行写法)，该既有配置能力与 `.bbmd` 模块格式分开，模块只接收原生对象。
 
 字段修改通过 ProfileConfigStore.set，本地资源导入通过独立桥接；二者均保留其他字段、修订及原生校验/失败恢复；关闭失败表单前保留草稿。CA 不写入配置，活跃 MITM 或手动记录时禁用重新生成，独立脚本/改写不占用证书。映射请求详情继续把连接出站/规则标为原连接。
 
@@ -303,9 +305,10 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 当前验证记录
 
+2026-12-01 原生 `.bbmd` 模块界面新增附件草稿、完整配置预检及禁用任务门禁回归，尚未运行 Flutter 或实机验证。源码与静态检查记录由[应用验证记录](app.md#当前验证记录)维护，旧 Surge 界面截图不覆盖当前模块。
+
 2026-11-27 代理组按钮、证书说明和模块交互修正基于 `0cd16255e306b55a2ec94acb8a60726bcf3a664b` 的工作树。本机执行 `git diff --check` 和 `python3 tools/verify_newui.py`；[证书页布局用例](flutter/test/requests_test.dart) 新增对两段页脚文字实际边界的检查，含 320 dp 中文大字号。此工作树尚未运行 Actions 或实机验证，旧截图和作业不代表本次通过。
 
-2026-11-26 模块管理功能与测试源码 `ecab7c4c0a791e4718d437efe7128d512f3ca44c`，核心 `a11207f66c42a6335d1f655846d498edf60380b3`。[统一验证 #45840908000](https://github.com/giturass/B-box/actions/runs/45840908000) 全部通过：[Flutter 作业](https://github.com/giturass/B-box/actions/runs/45840908000/job/139982157737) 完成分析（159 项 info）、1021 项测试（另 1 项跳过）及 AAR 构建；另有核心、Root CA、Android JVM/APK 和 API 24、31、36（4 KiB / 16 KiB）四组 smoke。实际下载 `newui-validation`，确认 `surge-modules` 下列表、详情、规则行的三对 PNG 分别逐字节相同，且使用可读的 Roboto 字形。仅限[该节所列夹具](#surge-模块导入)，不是整个 FlClash 应用或 Android 真机全状态的零差异结论。本次未触发 Release。
 
 2026-11-26 Prism 同步基于 B-box `43b07cf6011194302a110c5ba33c6961f02fd88a` 的工作树，组件 SHA 见[来源清单](#参考版本与来源清单)。已在本机核对来源哈希、许可、子模块指针并运行 `git diff --check` 和 `python3 tools/verify_newui.py`。本次工作树未运行 Actions、Flutter 分析/测试、构建或设备验证；下述历史结果不覆盖本次变更。
 

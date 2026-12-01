@@ -11,7 +11,7 @@ internal class BoxPanelCache(private val directory: File) {
         const val maxBytes = 1024 * 1024
     }
 
-    private fun file(id: Long) = File(directory, "surge-panels-$id.json")
+    private fun file(id: Long) = File(directory, "bbox-panels-$id.json")
     private fun key(moduleId: String, name: String) = JSONArray().put(moduleId).put(name).toString()
     private fun entries(id: Long, revision: String): JSONObject = runCatching {
         val source = file(id)
@@ -34,7 +34,7 @@ internal class BoxPanelCache(private val directory: File) {
         val value = runCatching { JSONObject(result) }.getOrNull()
         require(value != null && (value.opt("title") as? String)?.isNotBlank() == true) { "Panel script returned no title" }
         val panel = JSONObject().put("updatedAt", System.currentTimeMillis())
-        for (field in listOf("title", "content", "style", "icon", "icon-color")) {
+        for (field in listOf("title", "content", "style")) {
             (value.opt(field) as? String)?.let { panel.put(field, it) }
         }
         val cached = entries(id, revision)
@@ -55,7 +55,7 @@ internal class BoxPanelCache(private val directory: File) {
         }
         if (data.size <= maxBytes) {
             try {
-                val pending = File.createTempFile(".surge-panel-", ".tmp", directory)
+                val pending = File.createTempFile(".bbox-panel-", ".tmp", directory)
                 try {
                     pending.outputStream().use { it.write(data); it.fd.sync() }
                     pending.renameTo(file(id))

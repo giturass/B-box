@@ -97,7 +97,11 @@ internal class BoxProfiles(
 
     suspend fun moduleDetails(id: Long, expectedRevision: String, moduleId: String? = null): String {
         val content = withRevision(id, expectedRevision) { it }
-        return if (moduleId == null) Libbox.describeProfileSurgePanels(content) else Libbox.describeProfileSurgeModule(content, moduleId)
+        return if (moduleId == null) Libbox.describeProfileModulePanels(content) else Libbox.describeProfileModule(content, moduleId)
+    }
+
+    suspend fun moduleCheck(id: Long, expectedRevision: String, modules: String, checkIds: List<String>) {
+        withRevision(id, expectedRevision) { content -> checkModulesContent(content, modules, checkIds) }
     }
 
     suspend fun writeContent(id: Long, content: String, expectedRevision: String): Map<String, Any?> = mutex.withLock {
@@ -406,6 +410,27 @@ internal class BoxProfiles(
     companion object {
         fun revision(content: String): String = ProfileContent.revision(content)
         fun validate(content: String) = ProfileContent.validate(content)
+
+        /** Validate candidate modules as enabled without changing the saved profile or service. */
+        fun checkModulesContent(content: String, modules: String, checkIds: List<String>) {
+            require(checkIds.isNotEmpty() && checkIds.all(String::isNotBlank) && checkIds.toSet().size == checkIds.size) {
+                "Select unique module IDs to validate"
+            }
+            val candidates = JSONArray(modules)
+            val checked = checkIds.toSet()
+            val seen = mutableSetOf<String>()
+            for (index in 0 until candidates.length()) {
+                val candidate = candidates.getJSONObject(index)
+                val id = candidate.opt("id") as? String
+                require(!id.isNullOrBlank() && seen.add(id)) { "Each module must have a unique non-empty ID" }
+                if (id in checked) candidate.put("enabled", true)
+            }
+            require(seen.containsAll(checked)) { "A module selected for validation no longer exists" }
+            val temporary = JSONObject(Libbox.formatConfig(content).value)
+            val experimental = temporary.optJSONObject("experimental") ?: JSONObject().also { temporary.put("experimental", it) }
+            experimental.put("modules", candidates)
+            Libbox.checkConfig(temporary.toString())
+        }
 
         fun validateUrl(value: String): String {
             val uri = URI(value)

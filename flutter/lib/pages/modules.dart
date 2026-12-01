@@ -8,57 +8,38 @@ import '../components/code_editor.dart';
 import '../components/profile_card.dart';
 import '../widgets.dart';
 import 'configuration.dart';
-import 'surge_panels.dart';
+import 'module_panels.dart';
+import 'profile_editor.dart' show JsonEditorController;
 
 const _path = ['experimental', 'modules'];
-final _scriptSection = RegExp(r'^[^\S\n]*\[[^\S\n]*script[^\S\n]*\][^\S\n]*$', multiLine: true, caseSensitive: false);
-final _supportedSection = RegExp(r'^[^\S\n]*\[[^\S\n]*(?:MITM|Rule|Host|Panel|Script|URL Rewrite|Header Rewrite|Body Rewrite|Map Local)[^\S\n]*\][^\S\n]*$', multiLine: true, caseSensitive: false);
 const _scriptRisk = 'Its scripts can read and change traffic for matching hosts, including cookies and tokens, and send requests. Only enable scripts from a source you trust.';
 const _scriptsOff = 'New or changed module scripts are off. Review the source before enabling the module.';
-const _noLines = 'No module lines can be applied with the current arguments and attachments.';
-const _partial = 'Some module lines were ignored. See Ignored lines in the module details.';
-typedef _PreparedModule = ({Json item, bool scriptsOff, bool ignored});
+const _noLines = 'This module has no configuration entries.';
+const _unsupported = 'Only B-box JSON modules (.bbmd) are supported.';
+const _formatHelp = 'B-box modules use .bbmd files containing JSON (format: b-box-module, version: 1). Modules add DNS, routing, MITM hosts, HTTP rewrites, scripts and panels to this profile.';
+const _attachmentHelp = 'Reference local attachments with script_path or a resource using data_type: file and its file name in data.';
+typedef _PreparedModule = ({Json item, bool scriptsOff});
 const _sections = {
+  'dns servers': 'DNS servers', 'dns rules': 'DNS rules', 'rule sets': 'Rule sets', 'rule': 'Routing rules',
   'mitm': 'Hostname', 'url rewrite': 'URL rewrite', 'header rewrite': 'Header rewrite',
-  'body rewrite': 'Body rewrite', 'map local': 'Map local', 'script': 'Script', 'host': 'Host',
-  'rule': 'Routing rules', 'panel': 'Panel declarations', 'ignored': 'Ignored lines',
+  'body rewrite': 'Body rewrite', 'map local': 'Map local', 'map remote': 'Map Remote',
+  'script': 'Script', 'panel': 'Panel declarations',
 };
 
 extension _ModuleLabels on BuildContext {
   String moduleTr(String value) => Localizations.localeOf(this).languageCode == 'zh' ? const {
     'Source':'来源', 'Enabled':'已开启', 'Routing rules':'分流规则', 'Import from URL':'通过URL导入',
   }[value] ?? tr(value) : value;
-
-  String moduleIssue(String value) {
-    if (Localizations.localeOf(this).languageCode != 'zh') return value;
-    for (final (prefix, label) in const [
-      ('unsupported section ', '不支持此段：'), ('unsupported script type: ', '不支持此类脚本：'),
-      ('unsupported script parameter: ', '不支持此脚本参数：'),
-      ('missing module attachment or unsupported URL: ', '缺少模块附件或链接不受支持：'),
-      ('invalid MITM host ', '无效的 MITM 主机：'), ('missing or ambiguous generic panel script: ', '面板脚本不存在或重名：'),
-      ('duplicate panel name: ', '面板名称重复：'), ('unsupported panel field: ', '不支持的面板字段：'),
-    ]) {
-      if (value.startsWith(prefix)) return '$label${value.substring(prefix.length)}';
-    }
-    return const {'unsupported route condition or modifier':'不支持此规则条件或修饰符', 'unsupported MITM setting':'不支持此设置',
-      'Conditional block':'不支持条件块', 'unsupported URL-REGEX policy':'不支持此 URL-REGEX 策略', 'invalid URL-REGEX rule':'无效的 URL-REGEX 规则',
-      'not an IP address':'不是 IP 地址', 'expected an exact hostname and IP addresses':'需要确切的主机名和 IP 地址',
-      'Module argument expansion is too large':'模块参数展开后过大'}[value] ?? value;
-  }
 }
 
 String moduleCount(BuildContext context, int count) => context.tr(count == 1 ? '1 item' : '{count} items').replaceAll('{count}', '$count');
 
-bool _hasApplicableLines(Json lines) => lines.entries.any((entry) => entry.key != 'ignored' && entry.value is List && (entry.value as List).isNotEmpty);
+bool _hasApplicableLines(Json lines) => lines.values.any((value) => value is List && value.isNotEmpty);
 
-List<String> surgeModuleUrls(String text) {
+List<String> moduleUrls(String text) {
   final urls = <String>{};
   for (final token in text.trim().split(RegExp(r'\s+'))) {
-    var uri = Uri.tryParse(token);
-    if (uri != null && uri.scheme == 'surge' && ((uri.host.isEmpty && const {'install-module', '/install-module', '/install-module/'}.contains(uri.path)) ||
-        (uri.host == 'install-module' && (uri.path.isEmpty || uri.path == '/')))) {
-      uri = Uri.tryParse(uri.queryParameters['url'] ?? '');
-    }
+    final uri = Uri.tryParse(token);
     if (uri == null || !{'http','https'}.contains(uri.scheme) || uri.host.isEmpty) throw const FormatException('Enter an HTTP or HTTPS URL');
     urls.add(uri.toString());
   }
@@ -71,6 +52,7 @@ class ModuleActions extends ChangeNotifier {
   final int session;
   String? working;
   bool _disposed = false;
+  final _descriptions = <String, ({String content, Future<Json> info})>{};
   List<Json> get modules => store.entries(_path);
   bool get local => !_disposed && !store.box.remote && store.box.sessionRevision == session;
   Json? find(String id) => modules.where((item) => item['id'] == id).firstOrNull;
@@ -87,19 +69,32 @@ class ModuleActions extends ChangeNotifier {
     finally { working = null; if (!_disposed) notifyListeners(); }
   }
 
-  Future<void> write(List<Json> next, String revision) async {
+  Future<void> write(List<Json> next, String revision, {List<String> checkIds = const []}) async {
     check(revision);
+    if (checkIds.isNotEmpty) {
+      await store.box.call('profiles.moduleCheck', {'id': store.profile['id'], 'revision': revision,
+        'modules': jsonEncode(next), 'checkIds': checkIds});
+      check(revision);
+    }
     if (!await store.set(_path, next, remove: next.isEmpty, expectedRevision: revision, rethrowFailure: true)) {
       throw StateError('Configuration changed; reload it before saving');
     }
   }
 
-  Future<void> put(Json next, String revision) => write([
+  Future<void> put(Json next, String revision, {bool validate = false}) => write([
     for (final item in modules) item['id'] == next['id'] ? next : item,
     if (find(next['id'] as String) == null) next,
-  ], revision);
+  ], revision, checkIds: validate ? [next['id'] as String] : const []);
 
   Future<Json> describe(Json item) async => json(jsonDecode(await store.box.call('profiles.moduleDescribe', {'module': jsonEncode(item)}) as String));
+  Future<Json> description(Json item) {
+    final id = item['id'] as String, content = jsonEncode(item);
+    final cached = _descriptions[id];
+    if (cached != null && cached.content == content) return cached.info;
+    final info = describe(item);
+    _descriptions[id] = (content: content, info: info);
+    return info;
+  }
   Future<Json> details(String id, String revision) async => json(jsonDecode(await store.box.call('profiles.moduleDetails', {
     'id': store.profile['id'], 'revision': revision, 'moduleId': id,
   }) as String));
@@ -111,33 +106,28 @@ class ModuleActions extends ChangeNotifier {
     check(revision);
     final content = candidate['content'] as String;
     if (!context.mounted) throw StateError('Module editor closed');
-    final lines = json(info['lines']), ignored = rows(lines['ignored']);
-    final applicable = _hasApplicableLines(lines);
-    final canRepair = (candidate['url'] as String? ?? '').isEmpty || (previous == null && rows(info['arguments']).isNotEmpty);
-    if (!applicable && (!canRepair || !_supportedSection.hasMatch(content.trimLeft()))) {
-      final issue = ignored.firstOrNull?['issue'] as String?;
-      throw FormatException([context.tr(_noLines), if (issue != null) context.moduleIssue(issue)].join(' '));
-    }
+    if (info['supported'] != true) throw FormatException(context.tr(_unsupported));
+    if (info['error'] case final String error when error.isNotEmpty) throw FormatException(error);
+    if (!_hasApplicableLines(json(info['lines']))) throw FormatException(context.tr(_noLines));
     final enabled = previous == null || previous['enabled'] == true;
     final changed = previous == null || previous['content'] != content || previous['url'] != candidate['url'] ||
       !mapEquals(json(previous['attachments']), json(candidate['attachments']));
     final name = info['name'] as String? ?? '', hasScripts = info['hasScripts'] as bool;
     final scriptsOff = enabled && changed && hasScripts;
     return (item: <String, dynamic>{...candidate, 'id': candidate['id'] ?? _newId(),
-      'name': name.isNotEmpty ? name : (fallback ?? candidate['name'] ?? context.tr('Module')), 'enabled': applicable && enabled && !scriptsOff,
-      'updated_at': DateTime.now().millisecondsSinceEpoch}, scriptsOff: scriptsOff, ignored: ignored.isNotEmpty);
+      'name': name.isNotEmpty ? name : (fallback ?? candidate['name'] ?? context.tr('Module')), 'enabled': enabled && !scriptsOff,
+      'updated_at': DateTime.now().millisecondsSinceEpoch}, scriptsOff: scriptsOff);
   }
 
   Future<void> save(BuildContext context, Json candidate, String revision, {String? fallback}) async {
     final next = await _prepare(context, candidate, revision, fallback: fallback);
-    await put(next.item, revision);
+    await put(next.item, revision, validate: true);
     if (context.mounted) _reportImport(context, [next]);
   }
 
   void _reportImport(BuildContext context, List<_PreparedModule> imported) {
     if (!local) return;
-    final notices = [if (imported.any((entry) => entry.scriptsOff)) context.tr(_scriptsOff),
-      if (imported.any((entry) => entry.ignored)) context.tr(_partial)];
+    final notices = [if (imported.any((entry) => entry.scriptsOff)) context.tr(_scriptsOff)];
     if (notices.isNotEmpty) store.box.messages.add(notices.join('\n'));
   }
 
@@ -149,8 +139,10 @@ class ModuleActions extends ChangeNotifier {
   Future<bool> toggle(BuildContext context, Json item, bool enabled, String revision) => action(item['id'] as String, () async {
     check(revision);
     if (enabled) {
-      final warning = context.tr(_noLines);
-      if (!_hasApplicableLines(json((await describe(item))['lines']))) throw FormatException(warning);
+      final info = await describe(item);
+      if (info['supported'] != true) throw FormatException(context.tr(_unsupported));
+      if (info['error'] case final String error when error.isNotEmpty) throw FormatException(error);
+      if (!_hasApplicableLines(json(info['lines']))) throw FormatException(context.tr(_noLines));
     }
     await put({...item, 'enabled': enabled}, revision);
   });
@@ -170,14 +162,14 @@ class ModuleActions extends ChangeNotifier {
       final value = await showBoxDialog<String>(context: context, builder: (context) => InputDialog(
         title: context.tr('Edit URL'), value: url, keyboardType: TextInputType.url, validator: (value) {
           try {
-            final urls = surgeModuleUrls(value ?? '');
+            final urls = moduleUrls(value ?? '');
             if (urls.length != 1) return context.tr('Enter an HTTP or HTTPS URL');
             if (modules.any((other) => other['id'] != item['id'] && other['url'] == urls.single)) return context.tr('Module already exists');
             return null;
           } on FormatException { return context.tr('Enter an HTTP or HTTPS URL'); }
         }));
       if (!context.mounted || value == null) return;
-      final next = surgeModuleUrls(value).single;
+      final next = moduleUrls(value).single;
       if (next == url) return;
       url = next;
     }
@@ -191,7 +183,7 @@ class ModuleActions extends ChangeNotifier {
   Future<void> importUrls(BuildContext context, String text, String revision) async {
     check(revision);
     final known = modules.map((item) => item['url']).toSet();
-    final urls = surgeModuleUrls(text).where((url) => !known.contains(url));
+    final urls = moduleUrls(text).where((url) => !known.contains(url));
     final added = <_PreparedModule>[];
     for (final url in urls) {
       check(revision);
@@ -204,23 +196,24 @@ class ModuleActions extends ChangeNotifier {
     }
     if (added.isEmpty) throw const FormatException('Module already exists');
     if (!context.mounted) return;
-    await write([...modules, ...added.map((entry) => entry.item)], revision);
+    await write([...modules, ...added.map((entry) => entry.item)], revision,
+      checkIds: [for (final entry in added) entry.item['id'] as String]);
     if (context.mounted) _reportImport(context, added);
   }
 
-  Future<void> edit(BuildContext context, Json? item, String revision) => BaseNavigator.push<void>(context,
-    _ModuleEditor(actions: this, item: item, revision: revision));
+  Future<void> edit(BuildContext context, Json? item, String revision, {String? fallback}) => BaseNavigator.push<void>(context,
+    _ModuleEditor(actions: this, item: item, revision: revision, fallback: fallback));
 
   @override void dispose() { _disposed = true; super.dispose(); }
 }
 
-class SurgeModulesPage extends StatefulWidget {
-  const SurgeModulesPage({super.key, required this.store});
+class BBoxModulesPage extends StatefulWidget {
+  const BBoxModulesPage({super.key, required this.store});
   final ProfileConfigStore store;
-  @override State<SurgeModulesPage> createState() => _SurgeModulesPageState();
+  @override State<BBoxModulesPage> createState() => _BBoxModulesPageState();
 }
 
-class _SurgeModulesPageState extends State<SurgeModulesPage> {
+class _BBoxModulesPageState extends State<BBoxModulesPage> {
   late final actions = ModuleActions(widget.store);
   @override void dispose() { actions.dispose(); super.dispose(); }
 
@@ -229,18 +222,26 @@ class _SurgeModulesPageState extends State<SurgeModulesPage> {
     if (remote) {
       final text = await showBoxDialog<String>(context: context, builder: (context) => InputDialog(
         title: context.moduleTr('Import from URL'), value: '', keyboardType: TextInputType.url, validator: (value) {
-          try { surgeModuleUrls(value ?? ''); return null; } on FormatException { return context.tr('Enter an HTTP or HTTPS URL'); }
+          try { moduleUrls(value ?? ''); return null; } on FormatException { return context.tr('Enter an HTTP or HTTPS URL'); }
         }));
       if (!mounted || text == null) return;
       await actions.action('import', () => actions.importUrls(context, text, revision));
       return;
     }
-    await actions.action('import', () async {
+    Json? draft;
+    String? fallback;
+    final loaded = await actions.action('import', () async {
+      actions.check(revision);
       final file = await widget.store.box.call('profiles.moduleFile');
       if (!mounted || file == null) return;
+      actions.check(revision);
       final data = json(file);
-      await actions.save(context, {'content': data['content']}, revision, fallback: data['name'] as String?);
+      draft = {'content': data['content']};
+      fallback = data['name'] as String?;
     });
+    if (loaded && mounted && draft != null && actions.local) {
+      await actions.edit(context, draft, revision, fallback: fallback);
+    }
   }
 
   @override Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge([actions, widget.store, widget.store.box.stateChanges]), builder: (context, _) {
@@ -254,21 +255,30 @@ class _SurgeModulesPageState extends State<SurgeModulesPage> {
         if (remote) ...[
           PopupMenuItem(glyph: AppGlyphs.sync, label: context.tr('Update'), onPressed: () => actions.update(context, item, revision)),
           PopupMenuItem(glyph: AppGlyphs.edit, label: context.tr('Edit URL'), onPressed: () => actions.update(context, item, revision, editUrl: true)),
-        ] else PopupMenuItem(glyph: AppGlyphs.edit, label: context.tr('Edit'), onPressed: () => actions.edit(context, item, revision)),
+        ],
+        PopupMenuItem(glyph: AppGlyphs.compose, label: context.tr('Edit'), onPressed: () => actions.edit(context, item, revision)),
         PopupMenuItem(danger: true, glyph: AppGlyphs.delete, label: context.tr('Delete'), onPressed: () async {
           if (await confirm(context, 'Tip', message: 'Delete this module?') && context.mounted) {
             await actions.action(id, () => actions.write(actions.modules.where((entry) => entry['id'] != id).toList(), revision));
           }
         }),
-      ], child: ItemPositionProvider(position: ItemPosition.get(index, modules.length), child: DecorationListItem(
-        contentPadding: const EdgeInsets.only(left: 16), title: Text(item['name'] as String? ?? context.tr('Module'), maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(_scriptSection.hasMatch(item['content'] as String? ?? '')
-          ? '$source · ${context.tr('Only enable scripts you trust')}' : source, style: context.listCaptionStyle),
-        trailing: Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: actions.working == id
-          ? const Padding(padding: EdgeInsetsDirectional.only(end: 8), child: ActivityIndicator(size: 24))
-          : Switch(value: item['enabled'] == true, onChanged: available ? (value) => actions.toggle(context, item, value, revision) : null)),
-        onPressed: () => BaseNavigator.push(context, _ModuleDetail(actions: actions, id: id)),
-      ))));
+      ], child: ItemPositionProvider(position: ItemPosition.get(index, modules.length), child: FutureBuilder<Json>(
+        future: actions.description(item), builder: (context, snapshot) {
+          final info = snapshot.data;
+          final supported = info?['supported'] == true;
+          final valid = supported && (info?['error'] as String? ?? '').isEmpty && !snapshot.hasError;
+          final note = snapshot.hasError || (info != null && !valid) ? context.tr('Invalid module')
+            : info?['hasScripts'] == true ? context.tr('Only enable scripts you trust') : '';
+          return DecorationListItem(
+            contentPadding: const EdgeInsets.only(left: 16), title: Text(item['name'] as String? ?? context.tr('Module'), maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(note.isEmpty ? source : '$source · $note', style: context.listCaptionStyle),
+            trailing: Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: actions.working == id || snapshot.connectionState != ConnectionState.done
+              ? const Padding(padding: EdgeInsetsDirectional.only(end: 8), child: ActivityIndicator(size: 24))
+              : Switch(value: valid && item['enabled'] == true,
+                onChanged: available && valid ? (value) => actions.toggle(context, item, value, revision) : null)),
+            onPressed: () => BaseNavigator.push(context, _ModuleDetail(actions: actions, id: id)),
+          );
+        }))));
     }
     return Scaffold(title: context.tr('Modules'), canSort: modules.length > 1, isLoading: actions.working == 'import' || widget.store.saving || widget.store.loading,
       actions: [if (widget.store.error != null) IconButton(tooltip: context.tr('Reload'), onPressed: available ? widget.store.load : null, icon: const GlyphIcon(AppGlyphs.refresh)),
@@ -286,10 +296,11 @@ class _SurgeModulesPageState extends State<SurgeModulesPage> {
 }
 
 class _ModuleEditor extends StatefulWidget {
-  const _ModuleEditor({required this.actions, required this.item, required this.revision});
+  const _ModuleEditor({required this.actions, required this.item, required this.revision, this.fallback});
   final ModuleActions actions;
   final Json? item;
   final String revision;
+  final String? fallback;
   @override State<_ModuleEditor> createState() => _ModuleEditorState();
 }
 
@@ -298,11 +309,20 @@ class _ModuleEditorState extends State<_ModuleEditor> {
   final query = TextEditingController();
   late final String initial;
   late final TextEditingController text;
-  bool saving = false, searching = false, initialized = false;
+  late final Json initialAttachments;
+  late final Json attachments;
+  bool saving = false, loadingAttachment = false, searching = false, initialized = false;
+  bool get busy => saving || loadingAttachment;
+  bool get dirty => text.text != initial || !mapEquals(initialAttachments, attachments);
   @override void didChangeDependencies() {
     super.didChangeDependencies(); if (initialized) return; initialized = true;
-    initial = widget.item?['content'] as String? ?? '#!name=${context.tr('Module')}\n#!desc=\n\n[URL Rewrite]\n\n[MITM]\nhostname = %APPEND%\n';
-    text = TextEditingController(text: initial);
+    initial = widget.item?['content'] as String? ?? configEncoder.convert({
+      'format': 'b-box-module', 'version': 1, 'name': context.tr('Module'), 'description': '',
+      'panels': [{'name': 'status', 'title': 'B-box', 'content': context.tr('Module is ready.'), 'style': 'info'}],
+    });
+    text = JsonEditorController()..text = initial;
+    attachments = json(widget.item?['attachments']);
+    initialAttachments = Map<String, dynamic>.of(attachments);
   }
   @override void dispose() { text.dispose(); undo.dispose(); query.dispose(); super.dispose(); }
   void _nextMatch() {
@@ -312,22 +332,59 @@ class _ModuleEditorState extends State<_ModuleEditor> {
     if (offset >= 0) text.selection = TextSelection(baseOffset: offset, extentOffset: offset + query.text.length);
   }
   Future<void> _save() async {
+    if (busy) return;
     setState(() => saving = true);
-    final ok = await widget.actions.action('editor', () => widget.actions.save(context, {...?widget.item, 'content': text.text}, widget.revision));
+    final ok = await widget.actions.action('editor', () => widget.actions.save(context,
+      {...?widget.item, 'content': text.text, 'attachments': Map<String, dynamic>.of(attachments)}, widget.revision, fallback: widget.fallback));
     if (!mounted) return;
     if (ok) { Navigator.pop(context); } else { setState(() => saving = false); }
   }
-  @override Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge([text, undo]), builder: (context, _) => BoxEditGuard(dirty: text.text != initial, busy: saving,
-    child: Scaffold(title: widget.item?['name'] as String? ?? context.tr('New module'), isLoading: saving,
-      confirmationAction: IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'), onPressed: saving || text.text == initial ? null : _save),
+  Future<void> _attachment({String? remove}) async {
+    if (busy || widget.actions.working != null) return;
+    setState(() => loadingAttachment = true);
+    try {
+      widget.actions.check(widget.revision);
+      if (remove != null) {
+        attachments.remove(remove);
+        return;
+      }
+      final data = await widget.actions.store.box.call('profiles.moduleFile', {'attachment': true});
+      if (!mounted || data == null) return;
+      widget.actions.check(widget.revision);
+      final file = json(data), name = file['name'] as String;
+      if (name.isEmpty || name == '.' || name == '..') throw const FormatException('Invalid attachment name');
+      if (attachments.containsKey(name) && !await confirm(context, 'Replace attachment?', message: name, action: 'Replace')) return;
+      if (!mounted) return;
+      widget.actions.check(widget.revision);
+      attachments[name] = file['base64'] as String;
+    } catch (failure) {
+      if (mounted && widget.actions.local) widget.actions.store.box.report(failure);
+    } finally {
+      if (mounted) setState(() => loadingAttachment = false);
+    }
+  }
+  @override Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge([text, undo]), builder: (context, _) => BoxEditGuard(dirty: dirty, busy: busy,
+    child: Scaffold(title: widget.item?['name'] as String? ?? widget.fallback ?? context.tr('New module'), isLoading: busy,
+      confirmationAction: IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'),
+        onPressed: busy || (widget.item?['id'] != null && !dirty) ? null : _save),
       iconActions: [IconButtonData(glyph: AppGlyphs.search, tooltip: context.tr('Search'), onPressed: () => setState(() => searching = !searching))],
-      menuItems: [PopupMenuItem(glyph: AppGlyphs.undo, label: context.tr('Undo'), onPressed: !saving && undo.value.canUndo ? undo.undo : null),
-        PopupMenuItem(glyph: AppGlyphs.redo, label: context.tr('Redo'), onPressed: !saving && undo.value.canRedo ? undo.redo : null)],
-      body: Surface(child: Padding(padding: EdgeInsets.only(top: context.appBarInset, bottom: context.bottomInset), child: Column(children: [
-        if (searching) Padding(padding: const EdgeInsets.all(12), child: TextField(controller: query, autofocus: true, onSubmitted: (_) => _nextMatch(),
-          decoration: InputDecoration(hintText: context.tr('Search'), suffixIcon: IconButton(icon: const GlyphIcon(AppGlyphs.arrowDown), onPressed: _nextMatch)))),
-        Expanded(child: CodeEditor(controller: text, undoController: undo, readOnly: saving)),
-      ]))))));
+      menuItems: [PopupMenuItem(glyph: AppGlyphs.undo, label: context.tr('Undo'), onPressed: !busy && undo.value.canUndo ? undo.undo : null),
+        PopupMenuItem(glyph: AppGlyphs.redo, label: context.tr('Redo'), onPressed: !busy && undo.value.canRedo ? undo.redo : null)],
+      body: Surface(child: Padding(padding: EdgeInsets.only(top: context.appBarInset, bottom: context.bottomInset), child: LayoutBuilder(builder: (context, constraints) => Column(children: [
+        ConstrainedBox(constraints: BoxConstraints(maxHeight: constraints.maxHeight * .25), child: SingleChildScrollView(
+          child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Text(context.tr(_formatHelp), style: context.listCaptionStyle)))),
+        if (searching) SizedBox(height: min(72.0, constraints.maxHeight * .2), child: Padding(padding: const EdgeInsets.all(12),
+          child: TextField(controller: query, autofocus: true, onSubmitted: (_) => _nextMatch(),
+            decoration: InputDecoration(hintText: context.tr('Search'), suffixIcon: IconButton(icon: const GlyphIcon(AppGlyphs.arrowDown), onPressed: _nextMatch))))),
+        Expanded(child: CodeEditor(controller: text, undoController: undo, readOnly: busy)),
+        if ((widget.item?['url'] as String? ?? '').isEmpty) SizedBox(height: min(attachments.isEmpty ? 128.0 : 180.0, constraints.maxHeight * .3), child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12), children: [generateSection(title: context.tr('Attachments'), footer: context.tr(_attachmentHelp), items: [
+            for (final name in attachments.keys) ContextMenuRegion(menuItems: busy ? null : [PopupMenuItem(danger: true,
+              glyph: AppGlyphs.delete, label: context.tr('Delete'), onPressed: () => _attachment(remove: name))], child: ListItem(title: Text(name))),
+            ListItem(key: const ValueKey('module-draft-add-attachment'), title: Text(context.tr('Add local file')),
+              trailing: loadingAttachment ? const ActivityIndicator(size: 24) : null, onTap: busy ? null : _attachment),
+          ])])),
+      ])))))));
 }
 
 class _ModuleDetail extends StatefulWidget {
@@ -360,17 +417,6 @@ class _ModuleDetailState extends State<_ModuleDetail> {
     });
   }
 
-  Widget _argument(Json item, Json arg, String revision, bool busy) {
-    final key = arg['name'] as String, fallback = arg['default'] as String;
-    final value = json(item['arguments'])[key] as String? ?? fallback;
-    void save(String? next) {
-      if (next != null && next != value) actions.action(widget.id, () => actions.put({...item, 'arguments': {...json(item['arguments']), key: next}}, revision));
-    }
-    if (fallback == 'true' || fallback == 'false') return ListItem.toggle(title: Text(key), value: value == 'true', onChanged: busy ? null : (enabled) => save('$enabled'));
-    if (busy) return ListItem(title: Text(key), subtitle: value.isEmpty ? null : Text(value));
-    return ListItem.input(title: Text(key), subtitle: value.isEmpty ? null : Text(value), dialogTitle: key, value: value, onChanged: save);
-  }
-
   @override Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge([actions, actions.store, actions.store.box.stateChanges]), builder: (context, _) {
     final item = actions.find(widget.id), revision = actions.store.revision;
     if (!actions.local || item == null) return Scaffold(title: context.tr('Module'), body: NullStatus(label: context.tr('No module yet'), illustration: NullStatusIllustration.scripts));
@@ -381,22 +427,25 @@ class _ModuleDetailState extends State<_ModuleDetail> {
         if (mounted && actions.local && loaded == revision && actions.store.revision == revision) setState(() => loaded = null);
       }));
       final refreshing = snapshot.connectionState != ConnectionState.done, info = snapshot.data;
-      final system = info?['system'] as String? ?? '';
+      final supported = info?['supported'] == true;
+      final validationError = info?['error'] as String? ?? '';
+      final valid = supported && validationError.isEmpty;
       final lines = json(info?['lines']);
       bool hasLines(String section) => lines[section] is List && (lines[section] as List).isNotEmpty;
-      final about = [if (info?['hasScripts'] == true) context.tr(_scriptRisk),
-        if (hasLines('ignored')) ...[context.tr(_partial), context.moduleIssue(rows(lines['ignored']).first['issue'] as String)],
+      final about = [if (validationError.isNotEmpty) validationError,
+        if (info != null && !supported && validationError.isEmpty) context.tr(_unsupported),
+        if (info?['hasScripts'] == true) context.tr(_scriptRisk),
         if (hasLines('script') && actions.store.value([...ScriptsConfigPage.path, 'enabled']) != true) context.tr('Scripts are off in this profile.'),
         if (hasLines('mitm') && actions.store.value([...MitmConfigPage.path, 'enabled']) != true) context.tr('HTTPS decryption is off in this profile.'),
-        if (const ['url rewrite','header rewrite','body rewrite','map local'].any(hasLines) && actions.store.value([...HttpRewriteConfigPage.path, 'enabled']) != true) context.tr('HTTP rewriting is off in this profile.'),
+        if (const ['url rewrite','header rewrite','body rewrite','map local','map remote'].any(hasLines) && actions.store.value([...HttpRewriteConfigPage.path, 'enabled']) != true) context.tr('HTTP rewriting is off in this profile.'),
         if ((info?['description'] as String? ?? '').isNotEmpty) info!['description'],
-        if (system.isNotEmpty && !system.toLowerCase().contains('android')) context.tr('Written for {system}; some lines may not match apps on this device.').replaceAll('{system}', system)].join('\n\n');
+      ].join('\n\n');
       final url = item['url'] as String? ?? '';
       final remote = url.isNotEmpty, busy = refreshing || actions.working != null || actions.store.saving || actions.store.loading;
       return Scaffold(title: item['name'] as String? ?? context.tr('Module'), body: NullStatusSwitcher(isLoading: info == null, child: IgnorePointer(ignoring: refreshing, child: ListView(
         padding: EdgeInsets.fromLTRB(16, context.sectionsTopPadding, 16, 16 + context.bottomInset), children: [
-          generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: item['enabled'] == true,
-            onChanged: busy ? null : (enabled) => actions.toggle(context, item, enabled, revision))], footer: about.isEmpty ? null : about),
+          generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: valid && item['enabled'] == true,
+            onChanged: busy || !valid ? null : (enabled) => actions.toggle(context, item, enabled, revision))], footer: about.isEmpty ? null : about),
           generateSection(title: context.moduleTr('Source'), items: [
             ListItem(title: Text(context.moduleTr('Source')), subtitle: Text(remote ? url : context.tr('Local')),
               trailing: remote ? IconButton(tooltip: context.tr('Copy URL'), icon: const GlyphIcon(AppGlyphs.copy), onPressed: () => actions.copyUrl(context, item, revision)) : null),
@@ -404,18 +453,17 @@ class _ModuleDetailState extends State<_ModuleDetail> {
               : ProfileUpdateTime(milliseconds: item['updated_at'] as int, style: context.listCaptionStyle, compact: false)),
             ListItem(title: Text(context.tr(remote ? 'Update' : 'Edit')), trailing: remote && actions.working == widget.id ? const ActivityIndicator(size: 24) : null,
               onTap: busy ? null : () => remote ? actions.update(context, item, revision) : actions.edit(context, item, revision)),
+            if (remote) ListItem(title: Text(context.tr('Edit module content')), onTap: busy ? null : () => actions.edit(context, item, revision)),
           ]),
-          if (!remote) generateSection(title: context.tr('Attachments'), footer: context.tr('Lines refer to attachments by file name, as in script-path=a.js.'), items: [
-            for (final name in json(item['attachments']).keys) ContextMenuRegion(menuItems: [PopupMenuItem(danger: true, glyph: AppGlyphs.delete,
+          if (!remote) generateSection(title: context.tr('Attachments'),
+            footer: context.tr(_attachmentHelp), items: [
+            for (final name in json(item['attachments']).keys) ContextMenuRegion(menuItems: busy || !valid ? null : [PopupMenuItem(danger: true, glyph: AppGlyphs.delete,
               label: context.tr('Delete'), onPressed: () => _attachment(item, revision, remove: name))], child: ListItem(title: Text(name))),
-            ListItem(title: Text(context.tr('Add local file')), onTap: busy ? null : () => _attachment(item, revision)),
+            ListItem(title: Text(context.tr('Add local file')), onTap: busy || !valid ? null : () => _attachment(item, revision)),
           ]),
-          if (rows(info?['arguments']).isNotEmpty) generateSection(title: context.tr('Arguments'),
-            footer: (info?['argumentHelp'] as String? ?? '').isEmpty ? null : info!['argumentHelp'] as String,
-            items: [for (final arg in rows(info?['arguments'])) _argument(item, arg, revision, busy)]),
-          if (info != null) generateSection(title: context.tr('Rules'), items: [
+          if (valid) generateSection(title: context.tr('Configuration entries'), items: [
             if (hasLines('panel') && item['enabled'] == true && actions.store.box.selectedProfileId == actions.store.profile['id'])
-              ListItem.open(title: Text(context.tr('Information panels')), widget: SurgePanelsPage(moduleId: widget.id, profileId: actions.store.box.selectedProfileId)),
+              ListItem.open(title: Text(context.tr('Information panels')), widget: ModulePanelsPage(moduleId: widget.id, profileId: actions.store.box.selectedProfileId)),
             for (final entry in _sections.entries) if (lines[entry.key] case final List section when section.isNotEmpty)
               ListItem.open(title: Text(context.moduleTr(entry.value)), subtitle: Text(moduleCount(context, section.length)),
                 widget: _ModuleLines(actions: actions, id: widget.id, revision: revision, title: entry.value, lines: section.cast<Json>())),
@@ -463,7 +511,7 @@ class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver 
 
   Future<void> _run(Json line, String kind, int index, int epoch) async {
     bool valid() => mounted && visible && current && invalidation.value == epoch;
-    if (!valid() || !store.canRunScript(kind, index, moduleRevision: widget.revision)) return;
+    if (line['disabled'] == true || !valid() || !store.canRunScript(kind, index, moduleRevision: widget.revision)) return;
     final request = 'module-${DateTime.now().microsecondsSinceEpoch}-${++sequence}'; requests.add(request);
     Json? output;
     try { output = await store.runScript(kind, index, requestId: request, moduleRevision: widget.revision); }
@@ -475,11 +523,13 @@ class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver 
 
   @override Widget build(BuildContext context) => Scaffold(title: context.moduleTr(widget.title), body: !current ? EmptyState('Configuration changed; reload it before saving') : PrismListView(
     padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 16 + context.bottomInset), itemCount: widget.lines.length, itemBuilder: (_, position) {
-      final line = widget.lines[position], kind = line['kind'] as String? ?? '', index = line['index'] as int? ?? 0, epoch = invalidation.value;
-      final running = store.isScriptRunning(kind, index), canRun = visible && widget.actions.find(widget.id)?['enabled'] == true && store.canRunScript(kind, index, moduleRevision: widget.revision);
+      final line = widget.lines[position], kind = line['kind'] as String? ?? '', index = line['index'] as int? ?? -1, epoch = invalidation.value;
+      final running = store.isScriptRunning(kind, index), canRun = line['disabled'] != true && visible &&
+        widget.actions.find(widget.id)?['enabled'] == true && store.canRunScript(kind, index, moduleRevision: widget.revision);
       return ItemPositionProvider(position: ItemPosition.get(position, widget.lines.length), child: ContextMenuRegion(menuItems: canRun ? [
         PopupMenuItem(glyph: AppGlyphs.playPause(0), label: context.tr('Run now'), onPressed: () => _run(line, kind, index, epoch)),
-      ] : null, child: DecorationListItem(title: Text(line['text'] as String), subtitle: line['issue'] == null ? null : Text(context.moduleIssue(line['issue'] as String), style: context.listCaptionStyle),
+      ] : null, child: DecorationListItem(title: Text(line['text'] as String),
+        subtitle: line['disabled'] == true ? Text(context.tr('This task is disabled.'), style: context.listCaptionStyle) : null,
         trailing: running ? const ActivityIndicator(size: 24) : null)));
     }));
 }

@@ -85,6 +85,8 @@ for path in (native / "flutter").glob("*.kt"):
     if "NavController" in source or "navController.navigate" in source:
         errors.append(f"{path.name}: legacy navigation is not allowed")
 for retired in ("flutter/lib/pages/capture_rules.dart", "core/option/httpdebug.go", "tools/ebpf",
+                "flutter/lib/pages/surge_modules.dart", "flutter/lib/pages/surge_panels.dart",
+                "core/experimental/libbox/ui_module_rules.go", "tools/surge_catalog",
                 "core/experimental/httpdebug/wire.go", "flutter/lib/pages/tls_offsets.dart",
                 "app/src/main/java/io/nekohasekai/sfa/bg/RootCaptureSession.kt",
                 "flutter/lib/pages/privilege.dart", "third_party/libxposed-api",
@@ -94,6 +96,13 @@ for retired in ("flutter/lib/pages/capture_rules.dart", "core/option/httpdebug.g
     path = ROOT / retired
     if path.is_file() or path.is_dir() and any(item.is_file() for item in path.rglob("*")):
         errors.append(f"{retired}: retired implementation remains")
+for path in (native / "flutter/BoxBridge.kt", native / "flutter/BoxProfiles.kt",
+             ROOT / "core/experimental/libbox/ui_modules.go", ROOT / "core/experimental/libbox/ui_module_panels.go"):
+    if re.search(r"(?:describe|Describe)(?:Profile)?Surge(?:Module|Panels)", path.read_text()):
+        errors.append(f"{path.relative_to(ROOT)}: retired Surge module binding")
+module_example = json.loads((ROOT / "examples/example.bbmd").read_text())
+if module_example.get("format") != "b-box-module" or module_example.get("version") != 1:
+    errors.append("The .bbmd example must use the current B-box JSON module format")
 manifest = json.loads((ROOT / "flutter/flclash-manifest.json").read_text())
 flutter = ROOT / "flutter"
 
