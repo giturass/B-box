@@ -91,13 +91,13 @@ class _ModuleDetailReference extends StatelessWidget {
   const _ModuleDetailReference();
   @override Widget build(BuildContext context) => Scaffold(title: 'First', body: NullStatusSwitcher(child: ListView(
     padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(top: context.sectionsTopPadding, bottom: 16 + context.bottomInset), children: [
-      generateSection(items: [ListItem.toggle(title: const Text('Enabled'), value: false, onChanged: (_) {})], footer: 'Test module'),
-      generateSection(title: 'Source', items: [const ListItem(title: Text('Source'), subtitle: Text('Local')),
+      generateSection(items: [ListItem.toggle(title: const Text('Enabled'), value: false, onChanged: (_) {}),
+        const ListItem(title: SelectableText('Test module'), minVerticalPadding: 12)]),
+      generateSection(items: [const ListItem(title: Text('Source'), subtitle: Text('Local')),
         ListItem(title: const Text('Last updated'), trailing: Text('', style: context.listCaptionStyle)), ListItem(title: const Text('Edit'), onTap: () {})]),
       generateSection(title: 'Attachments', items: [ListItem(title: const Text('Add local file'), onTap: () {})],
         footer: _attachmentHelp),
-      generateSection(title: 'Configuration entries', items: [ListItem.open(title: const Text('Routing rules'), subtitle: const Text('1 item'), widget: const _ModuleLinesReference())],
-        footer: 'Routing rules go in front of the profile’s own.'),
+      generateSection(title: 'Configuration entries', items: [ListItem.open(title: const Text('Routing rules'), subtitle: const Text('1 item'), widget: const _ModuleLinesReference())]),
     ])));
 }
 
@@ -510,7 +510,7 @@ void main() {
       await tester.enterText(input, value); await tap('Submit');
     }
     await menu('Local rules');
-    expect(find.text('Edit').hitTestable(), findsOneWidget); expect(find.text('Copy URL'), findsNothing);
+    expect(find.text('Edit').hitTestable(), findsNothing); expect(find.text('Copy URL'), findsNothing);
     await tap('Delete'); await tap('Cancel'); expect(writes, 0);
     await editUrl('https://example.test/missing.bbmd'); expect(remote()['url'], original); expect(writes, 0);
     await tester.pump(const Duration(seconds: 5)); await tester.pumpAndSettle();

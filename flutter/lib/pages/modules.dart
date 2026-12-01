@@ -16,7 +16,6 @@ const _scriptRisk = 'Its scripts can read and change traffic for matching hosts,
 const _scriptsOff = 'New or changed module scripts are off. Review the source before enabling the module.';
 const _noLines = 'This module has no configuration entries.';
 const _unsupported = 'Only B-box JSON modules (.bbmd) are supported.';
-const _formatHelp = 'B-box modules use .bbmd files containing JSON (format: b-box-module, version: 1). Modules add DNS, routing, MITM hosts, HTTP rewrites, scripts and panels to this profile.';
 const _attachmentHelp = 'Reference local attachments with script_path or a resource using data_type: file and its file name in data.';
 typedef _PreparedModule = ({Json item, bool scriptsOff});
 const _sections = {
@@ -256,7 +255,6 @@ class _BBoxModulesPageState extends State<BBoxModulesPage> {
           PopupMenuItem(glyph: AppGlyphs.sync, label: context.tr('Update'), onPressed: () => actions.update(context, item, revision)),
           PopupMenuItem(glyph: AppGlyphs.edit, label: context.tr('Edit URL'), onPressed: () => actions.update(context, item, revision, editUrl: true)),
         ],
-        PopupMenuItem(glyph: AppGlyphs.compose, label: context.tr('Edit'), onPressed: () => actions.edit(context, item, revision)),
         PopupMenuItem(danger: true, glyph: AppGlyphs.delete, label: context.tr('Delete'), onPressed: () async {
           if (await confirm(context, 'Tip', message: 'Delete this module?') && context.mounted) {
             await actions.action(id, () => actions.write(actions.modules.where((entry) => entry['id'] != id).toList(), revision));
@@ -371,8 +369,6 @@ class _ModuleEditorState extends State<_ModuleEditor> {
       menuItems: [PopupMenuItem(glyph: AppGlyphs.undo, label: context.tr('Undo'), onPressed: !busy && undo.value.canUndo ? undo.undo : null),
         PopupMenuItem(glyph: AppGlyphs.redo, label: context.tr('Redo'), onPressed: !busy && undo.value.canRedo ? undo.redo : null)],
       body: Surface(child: Padding(padding: EdgeInsets.only(top: context.appBarInset, bottom: context.bottomInset), child: LayoutBuilder(builder: (context, constraints) => Column(children: [
-        ConstrainedBox(constraints: BoxConstraints(maxHeight: constraints.maxHeight * .25), child: SingleChildScrollView(
-          child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Text(context.tr(_formatHelp), style: context.listCaptionStyle)))),
         if (searching) SizedBox(height: min(72.0, constraints.maxHeight * .2), child: Padding(padding: const EdgeInsets.all(12),
           child: TextField(controller: query, autofocus: true, onSubmitted: (_) => _nextMatch(),
             decoration: InputDecoration(hintText: context.tr('Search'), suffixIcon: IconButton(icon: const GlyphIcon(AppGlyphs.arrowDown), onPressed: _nextMatch))))),
@@ -430,6 +426,7 @@ class _ModuleDetailState extends State<_ModuleDetail> {
       final supported = info?['supported'] == true;
       final validationError = info?['error'] as String? ?? '';
       final valid = supported && validationError.isEmpty;
+      final description = info?['description'] as String? ?? '';
       final lines = json(info?['lines']);
       bool hasLines(String section) => lines[section] is List && (lines[section] as List).isNotEmpty;
       final about = [if (validationError.isNotEmpty) validationError,
@@ -438,15 +435,16 @@ class _ModuleDetailState extends State<_ModuleDetail> {
         if (hasLines('script') && actions.store.value([...ScriptsConfigPage.path, 'enabled']) != true) context.tr('Scripts are off in this profile.'),
         if (hasLines('mitm') && actions.store.value([...MitmConfigPage.path, 'enabled']) != true) context.tr('HTTPS decryption is off in this profile.'),
         if (const ['url rewrite','header rewrite','body rewrite','map local','map remote'].any(hasLines) && actions.store.value([...HttpRewriteConfigPage.path, 'enabled']) != true) context.tr('HTTP rewriting is off in this profile.'),
-        if ((info?['description'] as String? ?? '').isNotEmpty) info!['description'],
       ].join('\n\n');
       final url = item['url'] as String? ?? '';
       final remote = url.isNotEmpty, busy = refreshing || actions.working != null || actions.store.saving || actions.store.loading;
       return Scaffold(title: item['name'] as String? ?? context.tr('Module'), body: NullStatusSwitcher(isLoading: info == null, child: IgnorePointer(ignoring: refreshing, child: ListView(
         padding: EdgeInsets.fromLTRB(16, context.sectionsTopPadding, 16, 16 + context.bottomInset), children: [
           generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: valid && item['enabled'] == true,
-            onChanged: busy || !valid ? null : (enabled) => actions.toggle(context, item, enabled, revision))], footer: about.isEmpty ? null : about),
-          generateSection(title: context.moduleTr('Source'), items: [
+            onChanged: busy || !valid ? null : (enabled) => actions.toggle(context, item, enabled, revision)),
+            if (description.isNotEmpty) ListItem(title: SelectableText(description), minVerticalPadding: 12),
+          ], footer: about.isEmpty ? null : about),
+          generateSection(items: [
             ListItem(title: Text(context.moduleTr('Source')), subtitle: Text(remote ? url : context.tr('Local')),
               trailing: remote ? IconButton(tooltip: context.tr('Copy URL'), icon: const GlyphIcon(AppGlyphs.copy), onPressed: () => actions.copyUrl(context, item, revision)) : null),
             ListItem(title: Text(context.tr('Last updated')), trailing: item['updated_at'] == null ? Text('', style: context.listCaptionStyle)
@@ -467,7 +465,7 @@ class _ModuleDetailState extends State<_ModuleDetail> {
             for (final entry in _sections.entries) if (lines[entry.key] case final List section when section.isNotEmpty)
               ListItem.open(title: Text(context.moduleTr(entry.value)), subtitle: Text(moduleCount(context, section.length)),
                 widget: _ModuleLines(actions: actions, id: widget.id, revision: revision, title: entry.value, lines: section.cast<Json>())),
-          ], footer: context.tr('Routing rules go in front of the profile’s own.')),
+          ]),
         ]))));
     });
   });
