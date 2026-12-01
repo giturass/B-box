@@ -324,14 +324,18 @@ void main() {
       await tester.scrollUntilVisible(find.text(title).last, 140, scrollable:scroll);
       expect(find.text(title), findsOneWidget);
     }
-    await tester.scrollUntilVisible(find.text('Script'), -140, scrollable:scroll);
+    // The detail toolbar overlays the viewport's leading edge.
+    await Scrollable.ensureVisible(tester.element(find.text('Script')), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Script').hitTestable()); await tester.pumpAndSettle();
     for (final title in ['HTTP task', 'Stream task', 'Cron task']) {
-      await tester.ensureVisible(find.text(title));
+      await Scrollable.ensureVisible(tester.element(find.text(title)), alignment: 0.5);
+      await tester.pumpAndSettle();
       await tester.longPress(find.text(title).hitTestable()); await tester.pumpAndSettle();
       expect(find.text('Run now'), findsNothing);
     }
-    await tester.ensureVisible(find.text('Generic task'));
+    await Scrollable.ensureVisible(tester.element(find.text('Generic task')), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.longPress(find.text('Generic task').hitTestable()); await tester.pumpAndSettle();
     await tester.tap(find.text('Run now').hitTestable()); await tester.pumpAndSettle();
     expect(runs.single['type'], 'generic'); expect(runs.single['index'], 3); expect(runs.single['revision'], revision);
@@ -362,7 +366,8 @@ void main() {
     await store.load(); await tester.pumpWidget(BoxApp(controller:box)); await tester.pumpAndSettle();
     openPage(tester.element(find.byType(HomePage)), BBoxModulesPage(store:store)); await tester.pumpAndSettle();
     await tester.tap(find.text('Zero index').hitTestable()); await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Script'));
+    await Scrollable.ensureVisible(tester.element(find.text('Script')), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Script').hitTestable()); await tester.pumpAndSettle();
     await tester.longPress(find.text('Missing index').hitTestable()); await tester.pumpAndSettle();
     expect(find.text('Run now'), findsNothing);
