@@ -530,7 +530,7 @@ Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`ti
 
 B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块直接声明当前 sing-box/B-box 已有选项，不解析或转换 Surge 分节文本、策略名称、参数占位符或行规则。完整示例见 [example.bbmd](examples/example.bbmd)。
 
-文档根对象必须包含 `"format": "b-box-module"`、`"version": 1`，可填写 `name`、`description`。当前贡献范围如下；数组中的规则使用对应原生 JSON 对象，未知字段、非法类型、未知版本或任一无效条目使整个模块校验失败。
+文档根对象必须包含 `"format": "b-box-module"`、`"version": 1`，可填写 `name`、`description`。当前贡献范围如下；数组中的规则使用对应原生 JSON 对象，未知字段、重复键、非法类型、未知版本或任一无效条目使整个模块校验失败。完整文档先经标准 `encoding/json` 语法检查，再保留数字并检查重复键，深度边界沿用原生 JSON 解码器。
 
 | 模块字段 | 当前能力及合并方式 |
 | --- | --- |
@@ -547,7 +547,7 @@ B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块�
 
 模块中的 `script_path` 及资源/Map Local 的 `data_type: "file"`、`data` 使用现有资源模型：HTTP(S) 地址直接使用，远程相对地址相对于模块来源 URL 解析，本地相对地址仅取该模块的附件，脚本附件还须为 UTF-8。本地附件内嵌为 base64 或脚本源码，不读取配置目录里的同名脚本/数据文件。资源字典按模块 ID 隔离，并只改写显式 `resource` 引用；同名资源不会替换基础配置或其他模块的资源。校验不下载资源或执行脚本，运行中资源的缓存、取消及失败恢复沿用[既有加载器](#文件和-url-资源加载)。
 
-面板字段为 `name`、`title`、`content`、`style`、`script`、`update_interval`；`style` 可为 `good`、`info`、`alert`、`error`，不接收 SF Symbol 或 Surge 面板字段。脚本绑定缺失、重名或面板名重复时报错。面板和模块详情的 generic/Cron/event 下标包含基础任务、前面已启用模块及禁用任务占位；描述中的脚本及绑定面板还带有原生 `disabled` 标记，界面据此控制运行入口；执行继续复用真实服务的互斥、取消和生命周期检查。
+面板字段为 `name`、`title`、`content`、`style`、`script`、`update_interval`；`style` 可为 `good`、`info`、`alert`、`error`，不接收 SF Symbol 或 Surge 面板字段。脚本绑定缺失、重名或面板名重复时报错。面板和模块详情的 generic/Cron/event 下标包含基础任务、前面已启用模块及禁用任务占位；首项下标 `0` 同样显式序列化，界面不猜测缺失下标。描述中的脚本及绑定面板还带有原生 `disabled` 标记，界面据此控制运行入口；执行继续复用真实服务的互斥、取消和生命周期检查。
 
 新描述绑定为 `DescribeModule`、`DescribeProfileModule`、`DescribeProfileModulePanels`；返回原生贡献项、脚本种类/下标和面板。Surge 模块及旧 `arguments` 字段直接废弃，不提供兼容解析、迁移或转换。非 B-box 格式和无效内容返回错误诊断，导入、更新和启用均须拒绝；有效配置展开遇到启用的无效模块同样报错，不能静默跳过或只应用部分内容。界面与平台事务见 [模块管理](flclash.md#b-box-模块)和 [Android 桥接](app.md#模块导入与面板)。
 
