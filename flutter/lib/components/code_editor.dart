@@ -58,11 +58,11 @@ class _CodeEditorState extends State<CodeEditor> {
     editable.selectionOverlay?.updateForScroll();
   }
 
-  int _lineAt(int offset) {
+  int _lineAtY(double y, double Function(int) lineTop) {
     var low = 0, high = _lineStarts.length;
     while (low < high) {
       final middle = (low + high) ~/ 2;
-      if (_lineStarts[middle] <= offset) { low = middle + 1; }
+      if (lineTop(middle) <= y) { low = middle + 1; }
       else { high = middle; }
     }
     return math.max(0, low - 1);
@@ -89,14 +89,18 @@ class _CodeEditorState extends State<CodeEditor> {
             final editable = _scroll.hasClients ? _editableForScroll(_scroll.position.context.notificationContext) : null;
             if (editable == null || !editable.renderEditable.hasSize) return const SizedBox.shrink();
             final render = editable.renderEditable;
-            final first = _lineAt(render.getPositionForPoint(render.localToGlobal(Offset.zero)).offset);
-            final last = _lineAt(render.getPositionForPoint(render.localToGlobal(render.size.bottomRight(Offset.zero))).offset);
             // Reuse the field's paragraph, including its actual wrapping and
             // font fallback. Collapsed endpoints expose unsnapped line offsets;
             // getLocalRectForCaret would round each row to physical pixels.
+            // Endpoints are local and already include the field's scroll offset.
+            // Avoid global transforms while the enclosing page is still laying out.
+            double lineTop(int index) => render.getEndpointsForSelection(
+              TextSelection.collapsed(offset: _lineStarts[index])).single.point.dy - render.preferredLineHeight;
+            final first = _lineAtY(0, lineTop);
+            final last = _lineAtY(render.size.height, lineTop);
             return Stack(fit: StackFit.expand, children: [
               for (var index = first; index <= last; index++)
-                Positioned(top: 16 + render.getEndpointsForSelection(TextSelection.collapsed(offset: _lineStarts[index])).single.point.dy - render.preferredLineHeight,
+                Positioned(top: 16 + lineTop(index),
                   left: 0, right: 12,
                   child: Text('${index + 1}', key: ValueKey('code-line-${index + 1}'),
                     textAlign: TextAlign.right, textDirection: TextDirection.ltr,

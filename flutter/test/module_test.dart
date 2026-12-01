@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/errors.dart';
 
 const _rulesSource = r'{"format":"b-box-module","version":1,"name":"One","route":{"rules":[{"domain":["example.test"],"action":"reject"}]}}';
 const _scriptsSource = r'{"format":"b-box-module","version":1,"name":"One","scripts":{"generic":[{"name":"helper","source":"$done();"}]}}';
@@ -168,7 +169,7 @@ void main() {
           });
         case 'profiles.moduleCheck':
           final args = json(call.arguments); checks.add(args);
-          expect(args['revision'], revision);
+          expectSync(args['revision'], revision);
           if (rejectCheck) throw PlatformException(code:'config',message:'Outbound missing does not exist');
           return true;
         case 'profiles.write':
@@ -286,16 +287,16 @@ void main() {
           'profiles':[{'id':7, 'name':'Local'}], 'dashboard':{'status':'Started', 'selectedProfileId':7, 'processingGeneration':1}};
         case 'profiles.config': return wire();
         case 'profiles.moduleDescribe':
-          expect(json(jsonDecode(args['module'] as String))['content'], _fullSource);
+          expectSync(json(jsonDecode(args['module'] as String))['content'], _fullSource);
           return jsonEncode(_fullInfo);
         case 'profiles.moduleDetails': return jsonEncode(_fullInfo);
         case 'profiles.moduleCheck':
-          expect(args['revision'], revision);
-          expect(args['checkIds'], [rows(jsonDecode(args['modules'] as String)).single['id']]);
-          expect(rows(jsonDecode(args['modules'] as String)).single['enabled'], false);
+          expectSync(args['revision'], revision);
+          expectSync(args['checkIds'], [rows(jsonDecode(args['modules'] as String)).single['id']]);
+          expectSync(rows(jsonDecode(args['modules'] as String)).single['enabled'], false);
           return true;
         case 'profiles.write':
-          expect(args['revision'], revision);
+          expectSync(args['revision'], revision);
           content = args['content'] as String; revision = 'write-${++writes}'; return wire();
         case 'scripts.run': runs.add(args); return {'result':'"Ready"', 'logs':[]};
       }
@@ -313,7 +314,9 @@ void main() {
     expect(store.value(['route']), {'final':'direct'});
     expect(await actions.toggle(tester.element(find.byType(HomePage)), actions.modules.single, true, revision), true);
     expect(writes, 2);
+    await tester.pump(const Duration(seconds: 5)); await tester.pumpAndSettle();
     openPage(tester.element(find.byType(HomePage)), BBoxModulesPage(store:store)); await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('All capabilities'));
     await tester.tap(find.text('All capabilities').hitTestable()); await tester.pumpAndSettle();
     final scroll = find.byType(Scrollable).last;
     for (final title in ['DNS servers', 'DNS rules', 'Rule sets', 'Routing rules', 'Hostname', 'URL rewrite',
@@ -324,13 +327,49 @@ void main() {
     await tester.scrollUntilVisible(find.text('Script'), -140, scrollable:scroll);
     await tester.tap(find.text('Script').hitTestable()); await tester.pumpAndSettle();
     for (final title in ['HTTP task', 'Stream task', 'Cron task']) {
+      await tester.ensureVisible(find.text(title));
       await tester.longPress(find.text(title).hitTestable()); await tester.pumpAndSettle();
       expect(find.text('Run now'), findsNothing);
     }
+    await tester.ensureVisible(find.text('Generic task'));
     await tester.longPress(find.text('Generic task').hitTestable()); await tester.pumpAndSettle();
     await tester.tap(find.text('Run now').hitTestable()); await tester.pumpAndSettle();
     expect(runs.single['type'], 'generic'); expect(runs.single['index'], 3); expect(runs.single['revision'], revision);
     expect(find.byType(ScriptOutputDialog), findsOneWidget); expect(find.text('Ready'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('module details run generic index zero and never infer a missing core index', (tester) async {
+    const channel = MethodChannel('test.module-index-zero');
+    const info = {'supported':true, 'hasScripts':true, 'lines':{'script':[
+      {'text':'Zero task', 'kind':'generic', 'index':0}, {'text':'Missing index', 'kind':'generic'},
+    ]}};
+    final runs = <Json>[], messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'ready': return {'version':'test', 'coreVersion':'test', 'preferences':{'locale':'en'},
+          'profiles':[{'id':7, 'name':'Local'}], 'dashboard':{'status':'Started', 'selectedProfileId':7, 'processingGeneration':1}};
+        case 'profiles.config': return {'revision':'zero', 'formatted':jsonEncode({'experimental':{
+          'scripts':{'enabled':true}, 'modules':[{'id':'m', 'name':'Zero index', 'content':_scriptsSource, 'enabled':true}],
+        }})};
+        case 'profiles.moduleDescribe': case 'profiles.moduleDetails': return jsonEncode(info);
+        case 'scripts.run': runs.add(json(call.arguments)); return {'result':'"Zero"', 'logs':[]};
+      }
+      return null;
+    });
+    final box = BoxController(channel:channel, events:const Stream.empty()), store = ProfileConfigStore(box, {'id':7});
+    addTearDown(() async { await tester.pumpWidget(const SizedBox()); store.dispose(); messenger.setMockMethodCallHandler(channel, null); });
+    await store.load(); await tester.pumpWidget(BoxApp(controller:box)); await tester.pumpAndSettle();
+    openPage(tester.element(find.byType(HomePage)), BBoxModulesPage(store:store)); await tester.pumpAndSettle();
+    await tester.tap(find.text('Zero index').hitTestable()); await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Script'));
+    await tester.tap(find.text('Script').hitTestable()); await tester.pumpAndSettle();
+    await tester.longPress(find.text('Missing index').hitTestable()); await tester.pumpAndSettle();
+    expect(find.text('Run now'), findsNothing);
+    await tester.longPress(find.text('Zero task').hitTestable()); await tester.pumpAndSettle();
+    await tester.tap(find.text('Run now').hitTestable()); await tester.pumpAndSettle();
+    expect(runs.single['type'], 'generic'); expect(runs.single['index'], 0); expect(runs.single['revision'], 'zero');
+    expect(find.byType(ScriptOutputDialog), findsOneWidget); expect(find.text('Zero'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -354,20 +393,20 @@ void main() {
           return {'name':'local.js', 'base64':encoded};
         case 'profiles.moduleDescribe':
           final candidate = json(jsonDecode(args['module'] as String));
-          expect(candidate['content'], _attachmentSource);
+          expectSync(candidate['content'], _attachmentSource);
           if (json(candidate['attachments']).isEmpty) {
             return jsonEncode({'supported':true, 'hasScripts':true, 'error':'Missing module attachment: local.js', 'lines':{}});
           }
-          expect(candidate['attachments'], {'local.js':encoded});
+          expectSync(candidate['attachments'], {'local.js':encoded});
           return jsonEncode({'supported':true, 'name':'', 'hasScripts':true,
             'lines':{'script':[{'text':'helper', 'kind':'generic', 'index':0}]}});
         case 'profiles.moduleCheck':
           final candidate = rows(jsonDecode(args['modules'] as String)).single;
-          expect(args['revision'], revision); expect(args['checkIds'], [candidate['id']]);
-          expect(candidate['enabled'], false); expect(candidate['attachments'], {'local.js':encoded}); checks++;
+          expectSync(args['revision'], revision); expectSync(args['checkIds'], [candidate['id']]);
+          expectSync(candidate['enabled'], false); expectSync(candidate['attachments'], {'local.js':encoded}); checks++;
           return true;
         case 'profiles.write':
-          expect(args['revision'], revision);
+          expectSync(args['revision'], revision);
           content = args['content'] as String; revision = 'write-${++writes}'; return wire();
       }
       return null;
@@ -402,6 +441,7 @@ void main() {
   });
 
   testWidgets('remote module sources support URL edits, copying and retries; file modules can be sorted and deleted', (tester) async {
+    reportFlutterErrors();
     const channel = MethodChannel('test.module-source');
     const original = 'https://example.test/original.bbmd?version=1', replacement = 'https://example.test/new.bbmd?version=2';
     const source = r'{"format":"b-box-module","version":1,"name":"Remote tools","scripts":{"generic":[{"name":"helper","source":"$done();"}]}}';
@@ -435,9 +475,9 @@ void main() {
         case 'profiles.moduleDetails':
           if (++reads == 1) throw PlatformException(code:'read', message:'Unavailable');
           return jsonEncode({'supported':true, 'hasScripts':true, 'lines':{'script':[{'text':'helper', 'kind':'generic', 'index':0}]}});
-        case 'profiles.moduleCheck': expect(args['revision'], revision); return true;
+        case 'profiles.moduleCheck': expectSync(args['revision'], revision); return true;
         case 'profiles.write':
-          expect(args['revision'], revision);
+          expectSync(args['revision'], revision);
           content = args['content'] as String; revision = 'write-${++writes}'; return wire();
       }
       return null;
@@ -452,6 +492,7 @@ void main() {
     });
     await store.load(); await tester.pumpWidget(BoxApp(controller:box)); await tester.pumpAndSettle();
     openPage(tester.element(find.byType(HomePage)), BBoxModulesPage(store:store)); await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason:'Opening the phone module list');
     Future<void> menu(String name) async { await tester.longPress(find.text(name).hitTestable()); await tester.pumpAndSettle(); }
     Future<void> tap(String label) async { await tester.tap(find.text(label).hitTestable().last); await tester.pumpAndSettle(); }
     Future<void> editUrl(String value) async {
@@ -472,6 +513,7 @@ void main() {
     expect(writes, 1); expect(remote()['url'], replacement); expect(remote()['enabled'], false);
     await tester.pump(const Duration(seconds: 5)); await tester.pumpAndSettle();
     await tap('Remote tools'); await tap('Retry'); expect(reads, 2);
+    expect(tester.takeException(), isNull, reason:'Opening and retrying remote module details');
     expect(find.textContaining('Scripts are off in this profile.'), findsOneWidget);
     expect(find.text('Arguments'), findsNothing); expect(find.text('Ignored lines'), findsNothing);
     await tap('Enabled'); expect(writes, 2); expect(remote()['enabled'], true); expect(find.byType(AlertDialog), findsNothing);
@@ -481,11 +523,14 @@ void main() {
     await tester.pump(const Duration(seconds: 5)); await tester.pumpAndSettle();
     Navigator.of(tester.element(copyUrl)).pop(); await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add').hitTestable()); await tester.pumpAndSettle(); await tap('Import from file');
+    expect(tester.takeException(), isNull, reason:'First layout of the phone .bbmd editor');
     await tester.tap(find.byTooltip('Save').hitTestable()); await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason:'Saving and closing the phone .bbmd editor');
     final files = store.entries(['experimental','modules']);
     expect(writes, 3); expect(files.last['name'], 'file.bbmd'); expect(files.last['enabled'], true);
     tester.widget<PrismReorderableListView>(find.byType(PrismReorderableListView)).onReorderItem(2, 0);
     await tester.pumpAndSettle(); expect(store.entries(['experimental','modules']).first['id'], files.last['id']);
+    expect(tester.takeException(), isNull, reason:'Reordering phone module rows');
     await menu('file.bbmd'); await tap('Delete'); await tap('Delete');
     expect(writes, 5); expect(store.entries(['experimental','modules']).map((item) => item['id']), ['remote','local']);
     expect(remote()['enabled'], true); expect(tester.takeException(), isNull);

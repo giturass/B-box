@@ -6,6 +6,7 @@ void reportFlutterErrors() {
   final previous = FlutterError.onError;
   FlutterError.onError = (details) {
     debugPrint(details.toString());
+    if (details.stack != null) debugPrintStack(stackTrace: details.stack);
     previous?.call(details);
   };
   addTearDown(() => FlutterError.onError = previous);

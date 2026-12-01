@@ -37,7 +37,10 @@ class ModuleConfigBindingTest {
             .put("mitm", JSONObject().put("hosts", JSONArray().put("native.test")))
             .put("http_rewrite", JSONObject().put("map_local", JSONArray().put(
                 JSONObject().put("pattern", "^http://native.test/body$").put("data", "native body"))))
-            .put("scripts", JSONObject().put("generic", JSONArray().put(generic("helper"))))
+            .put("scripts", JSONObject()
+                .put("cron", JSONArray().put(JSONObject().put("name", "cron").put("cron", "* * * * *").put("source", "${'$'}done();")))
+                .put("event", JSONArray().put(JSONObject().put("name", "event").put("event", "engine-started").put("source", "${'$'}done();")))
+                .put("generic", JSONArray().put(generic("helper"))))
             .put("panels", JSONArray()
                 .put(JSONObject().put("name", "Static").put("title", "Native panel").put("content", "One\nTwo").put("style", "info"))
                 .put(JSONObject().put("name", "Dynamic").put("script", "helper").put("update_interval", 60)))
@@ -50,10 +53,17 @@ class ModuleConfigBindingTest {
         val lines = described.getJSONObject("lines")
         assertEquals("native.test", lines.getJSONArray("mitm").getJSONObject(0).getString("text"))
         for (kind in listOf("dns rules", "rule", "map local")) assertEquals(1, lines.getJSONArray(kind).length())
-        assertEquals("generic", lines.getJSONArray("script").getJSONObject(0).getString("kind"))
-        assertEquals(0, lines.getJSONArray("script").getJSONObject(0).optInt("index", 0))
 
         val content = profile(source)
+        for (description in listOf(described, JSONObject(Libbox.describeProfileModule(content, "native")))) {
+            val scripts = description.getJSONObject("lines").getJSONArray("script")
+            assertEquals(3, scripts.length())
+            for (kind in listOf("cron", "event", "generic")) {
+                val line = (0 until scripts.length()).map(scripts::getJSONObject).single { it.getString("kind") == kind }
+                assertTrue("The first $kind task omitted its original index", line.has("index"))
+                assertEquals(0, line.getInt("index"))
+            }
+        }
         Libbox.checkConfig(content)
         assertFalse(Libbox.needsUIMITMCA(content))
         val formatted = Libbox.formatConfig(content).value

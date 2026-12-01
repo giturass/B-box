@@ -352,7 +352,7 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
-2026-12-01 原生 `.bbmd` 模块重构基于应用 `9c981117f751b932276c4f9c136510093f97e786` 的工作树，核心固定为 `1301ff950de3c76321c9384aa9cae64a70ea2552`。本机仅执行 `git diff --check`、`python3 tools/verify_newui.py`、文档链接及原生 JSON 示例静态检查；核心执行 `gofmt` 和差异检查。本次未在本机分析、测试或构建，新增回归等待统一 Actions；旧模块结果不覆盖本次源码。
+2026-12-01 原生 `.bbmd` 模块重构基于应用 `9c981117f751b932276c4f9c136510093f97e786`，核心固定为 `7aba09fdf515f5e2141c5e6cf9bf3f89cd68ef4c`。本机仅执行 `git diff --check`、`python3 tools/verify_newui.py`、文档链接及原生 JSON 示例静态检查；核心执行 `gofmt` 和差异检查。本次未在本机分析、测试或构建，当前修正等待统一 Actions；旧模块结果不覆盖本次源码。
 
 2026-11-30 远程规则集手动更新的主仓源码 `df129d3ddf5bd32e5115af6982cd964dc680d38c`、核心 `89f07f1cba0a0fb9fb745a0633e309af24e2c1bc` 已通过[统一工作流](https://github.com/giturass/B-box/actions/runs/46333815062)的全部 8 个作业。核心扩展及规则集串行/缓存失败 race 回归通过；Flutter 分析成功（171 项 info、0 warning/error），交互/布局测试 1055 项通过、1 项跳过，ARM64 Flutter AAR 构建成功。Android 重新生成包含 `UIRuleSetUpdateTask` 的 x86_64 libbox，完成 other/play Kotlin 编译和 Debug 应用/测试 APK 构建；JVM 26 个套件、166 项全部通过，其中 `BoxRuleSetsTest` 的 3 项均通过。API 24、31、36 的 4 KiB 页及 API 36 的 16 KiB 页四组原生测试各 `OK (123 tests)`，均包含实际规则集更新绑定用例，UI smoke 最终均通过。
 

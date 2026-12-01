@@ -5,6 +5,7 @@ import 'package:b_box_ui/pages/profile_editor.dart';
 import 'package:b_box_ui/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/errors.dart';
 
 Finder _line(int number) => find.byKey(ValueKey('code-line-$number'));
 
@@ -56,6 +57,36 @@ void main() {
   setUpAll(() async {
     final mono = await File('assets/fonts/JetBrainsMono-Regular.ttf').readAsBytes();
     await (FontLoader('JetBrainsMono')..addFont(Future.value(ByteData.sublistView(mono)))).load();
+  });
+
+  testWidgets('phone editor lays out its gutter during the first card route frame', (tester) async {
+    reportFlutterErrors();
+    final text = JsonEditorController()..text = '{\n  "url": "https://example.org/${'segment/' * 12}"\n}\n';
+    final undo = UndoHistoryController();
+    tester.view.physicalSize = const Size(390, 844); tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(() async { await tester.pumpWidget(const SizedBox()); text.dispose(); undo.dispose(); });
+    await tester.pumpWidget(PrismApp(
+      localizationsDelegates: const [BoxUiDelegate(), GlobalWidgetsLocalizations.delegate],
+      builder: (context, child) => ViewScope(size: MediaQuery.sizeOf(context), isMobile: true, child: child!),
+      home: Builder(builder: (context) => Surface(child: Center(child: GestureDetector(
+        onTap: () => BaseNavigator.push<void>(context, Scaffold(title: 'Module',
+          body: CodeEditor(controller: text, undoController: undo))),
+        child: const Text('Open editor'),
+      )))),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open editor'));
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason:'The gutter must measure without page transforms on its first layout');
+    final editor = find.byType(CodeEditor, skipOffstage: false);
+    expect(ModalRoute.of(tester.element(editor)), isA<CardPageRoute<void>>());
+    expect(find.byKey(const ValueKey('code-line-1'), skipOffstage: false), findsOneWidget);
+    expect(find.byKey(const ValueKey('code-line-4'), skipOffstage: false), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getTopLeft(_line(3)).dy - tester.getTopLeft(_line(1)).dy,
+      closeTo(_textY(tester, text.text.indexOf('}')) - _textY(tester, 0), 0.1));
   });
 
   for (final scale in [0.8, 1.0, 1.4]) {
