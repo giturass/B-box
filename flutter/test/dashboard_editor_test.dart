@@ -75,7 +75,8 @@ void main() {
         await advance();
         expect(control.hitTestable(), findsOneWidget);
       }
-      expect(find.byTooltip('Edit dashboard').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Edit dashboard'), findsNothing);
+      expect(find.byTooltip('Information panels').hitTestable(), findsOneWidget);
       expect(find.descendant(of: find.byType(DashboardPage), matching: find.byTooltip('Settings')), findsNothing);
       expect(find.byTooltip('Dashboard cards'), findsNothing);
       final editTarget = switch (scenario) {
@@ -83,13 +84,10 @@ void main() {
         'failed-save' => find.text(ip),
         _ => find.text('Status'),
       };
-      if (scenario == 'add-remove') {
-        await tester.tap(find.byTooltip('Edit dashboard'));
-      } else {
-        await tester.longPress(editTarget);
-      }
+      await tester.longPress(editTarget);
       await advance();
       expect(find.byType(DashboardEditor), findsOneWidget);
+      expect(find.byTooltip('Information panels'), findsNothing);
       expect(find.byType(EgressDetails), findsNothing);
       expect(calls.where((call) => ['service.start', 'service.stop', 'systemProxy.set'].contains(call.method)), isEmpty,
         reason: 'Entering the editor with a long press must not activate the card or its controls.');

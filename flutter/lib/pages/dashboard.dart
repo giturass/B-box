@@ -10,6 +10,7 @@ import '../components/intranet_panel.dart';
 import '../components/profile_panel.dart';
 import '../components/proxy_groups_panel.dart';
 import '../components/system_proxy_panel.dart';
+import 'module_panels.dart';
 
 export '../components/dashboard_editor.dart' show DashboardEditor;
 
@@ -79,8 +80,8 @@ class _DashboardPageState extends State<DashboardPage> {
       isLoading: _saving, backgroundColor: SurfaceLevel.page.colorOf(context.colorScheme),
       confirmationAction: _editing ? IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Done'),
         onPressed: _saving ? null : () { _editor.currentState?.finish(); }) : null,
-      iconActions: [if (!_editing) IconButtonData(glyph: AppGlyphs.edit, tooltip: context.tr('Edit dashboard'),
-        onPressed: () => setState(() => _editing = true))],
+      iconActions: [if (!_editing && !box.remote && box.selectedProfile != null) IconButtonData(glyph: AppGlyphs.info,
+        tooltip: context.tr('Information panels'), onPressed: () => openPage(context, const ModulePanelsPage()))],
       body: LayoutBuilder(builder: (context, constraints) {
         final side = math.max(16.0, (constraints.maxWidth - 560) / 2), gap = context.isMobileView ? 8.0 : 12.0;
         final padding = EdgeInsets.fromLTRB(side, context.contentTopPadding, side, 16 + context.bottomInset);

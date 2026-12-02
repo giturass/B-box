@@ -340,7 +340,8 @@ void main() {
       }
       await selectTab('Dashboard');
       expect(find.byType(SettingsPage), findsNothing);
-      expect(find.byTooltip('Edit dashboard').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Information panels').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Edit dashboard'), findsNothing);
       expect(find.descendant(of: find.byType(DashboardPage), matching: find.byTooltip('Settings')), findsNothing);
       for (final (label, page) in <(String, Widget)>[
         ('Profile-edit', const ProfileForm(initial: {'id': 1, 'name': 'Primary sing-box profile',

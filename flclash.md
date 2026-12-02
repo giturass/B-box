@@ -52,7 +52,7 @@ v0.9.3 使用 `PrismApp`、Prism 主题、表面、按压反馈、输入、弹�
 | 配置卡与分组概览 | [profile_panel.dart](flutter/lib/components/profile_panel.dart)、[proxy_groups_panel.dart](flutter/lib/components/proxy_groups_panel.dart) | 使用真实配置元数据和内核分组；配置切换按钮固定在右侧，与进入配置的箭头同列居中对齐，按钮名称位于其独立 32 dp 点击语义中。代理组、出站、路由规则数字及加载占位与对应标签逐列居中对齐，远端未知数量保持未知 |
 | 配置页代理区域 | [proxies.dart](flutter/lib/pages/proxies.dart)、[proxy_card.dart](flutter/lib/components/proxy_card.dart)、[proxy_list.dart](flutter/lib/components/proxy_list.dart) | 在配置文件下方显示 libbox 分组，保留卡片/列表、搜索、测速与节点定位；只有可选择的组显示选择操作。本机停服时由 libbox 读取所选配置的 selector/urltest 并允许选择手动组，启停前后复用同一分组界面；编辑从节点菜单进入 |
 | 配置文件管理 | [profiles.dart](flutter/lib/pages/profiles.dart)、[profile_card.dart](flutter/lib/components/profile_card.dart)、[profile_details.dart](flutter/lib/pages/profile_details.dart)、[subscriptions.dart](flutter/lib/pages/subscriptions.dart) | 顶部横向配置卡片复用行高、对号选中态与相对更新时间，卡片外边框与代理区域使用相同的 16 dp 左右间距；默认文件显示为“配置文件”并与已有配置一同显示，保留添加、更新、排序、编辑和导入 sing-box JSON；URL 节点导入当前文件并保留独立来源，编辑页可管理来源，切换弹层使用自适应网格 |
-| 首页编辑 | [dashboard_editor.dart](flutter/lib/components/dashboard_editor.dart) | 右上角 FlClash 铅笔按钮或长按卡片进入原地编辑，保留摇摆、长按排序、移除徽章及添加列表 |
+| 首页编辑 | [dashboard_editor.dart](flutter/lib/components/dashboard_editor.dart) | 长按卡片进入原地编辑，保留摇摆、长按排序、移除徽章及添加列表 |
 | 内存与局域网 | [memory_panel.dart](flutter/lib/components/memory_panel.dart)、[intranet_panel.dart](flutter/lib/components/intranet_panel.dart) | 分别使用 Go/进程内存和 sing-box 监听配置，不虚构 Mihomo 内存或全局代理端口 |
 | 系统 HTTP 代理 | [system_proxy_panel.dart](flutter/lib/components/system_proxy_panel.dart) | 采用参考版 VPN 卡片的布局、状态徽章和紧凑开关，使用 B-box 自有的大陆轮廓地球字形；开关接入内核上报状态及既有 Android 桥接 |
 | 外观与关于 | [appearance.dart](flutter/lib/pages/appearance.dart)、[about.dart](flutter/lib/pages/about.dart) | 复用主题预览、调色和版本/许可布局，保持 B-box 品牌及其 Release 来源；关于页使用与 Android 启动器同源的[品牌图标](app.md#比较基线与应用身份) |
@@ -76,7 +76,7 @@ Android UI 生命周期、后台退出及原生状态恢复的约定见 [UI 与�
 - 外观页提供主题、纯黑模式、主题色、导航栏样式、标签页动画及液态玻璃，不提供字体选择或自定义字体缩放。应用正文使用默认字体，字号随系统变化并沿用 0.8～1.4 倍的缩放范围；旧偏好的兼容处理见 [app.md](app.md#配置服务应用与备份)。
 - 出站模式只显示内核提供的值。规则、全局、直连使用参考版字形，名称和选中态忽略大小写，排列和切换参数保留内核原值。系统 HTTP 代理卡片按内核能力显示，支持首页编辑中的排序、移除和重新添加；能力暂不可用时保留顺序和隐藏偏好。卡片沿用参考版 VPN 卡片的 48 像素徽章、加粗标题、启用/禁用副标题及紧凑开关；启用时徽章为主题色六瓣形，禁用时为低强调圆形。卡片和首页编辑列表共用 [system_proxy_glyph.dart](flutter/lib/components/system_proxy_glyph.dart) 中的大陆轮廓地球字形，使用共享 Glyph 的线宽与圆角；全局出站模式保留参考版经纬线球体字形。
 - 服务按钮的暂停图形表示停止服务，不新增暂停核心能力。远程会话、启停过渡和不可用操作必须反映真实状态。
-- 仪表盘右上角恢复 FlClash 的 `AppGlyphs.edit` 铅笔，点击进入现有卡片编辑模式，完成后返回仪表盘。设置从底栏的 [设置页](flutter/lib/pages/settings.dart) 进入，依次显示外观、服务、内核、访问控制、备份与恢复和关于。服务与内核的具体选项各自保留在二级页面，不再经过“常规”；内核页不显示电量报告开关。“关闭弃用警告”在设置快照缺少该键时显示开启，收到明确关闭值后显示关闭，持久化默认值见 [Android 设置处理](app.md#配置服务应用与备份)。
+- 仪表盘右上角移除铅笔编辑入口，本地存在已选配置且非编辑态时仅显示 `AppGlyphs.info` 图标按钮打开信息面板；首页卡片编辑通过长按卡片进入，完成后返回仪表盘。设置从底栏的 [设置页](flutter/lib/pages/settings.dart) 进入，依次显示外观、服务、内核、访问控制、备份与恢复和关于。服务与内核的具体选项各自保留在二级页面，不再经过“常规”；内核页不显示电量报告开关。“关闭弃用警告”在设置快照缺少该键时显示开启，收到明确关闭值后显示关闭，持久化默认值见 [Android 设置处理](app.md#配置服务应用与备份)。
 - 工具页依次显示连接与请求、日志、终端、WARP 注册、网络诊断、远程控制及按能力显示的端点；网络诊断二级页显示网络质量与 STUN 测试，终端设置仍在终端内。工具页不再展示设置、关于或崩溃/内存/电量报告入口。配置相关入口统一在配置的“编辑”页，具体排列见 [配置页与内核差异](#配置页与内核差异)。
 - 工具页以“连接与请求”作为连接和抓取记录的唯一入口，入口只显示标题，页面标题与入口一致，默认显示全部网络活动。顶部可筛选全部、活动、抓取记录及已结束；活动 HTTP 请求按记录是否完成判断，已结束包括完成的请求和关闭的连接。已完成请求不会把仍存活的 keep-alive 连接标为关闭：活动筛选中没有进行中请求代表它时，仍显示连接行。远程会话展示远端连接及管理操作，隐藏抓取筛选和本机操作，说明 HTTP 调试仅支持本地。
 - 未开启 raw TCP 记录的普通 TCP/UDP、未解密 HTTPS 以连接信息展示；已记录 HTTP 请求、TCP/TLS 流、WebSocket 消息及仅域名记录分别成行。同一连接的 HTTP/1.1 请求、HTTP/2/3 流、TCP 数据块和 WebSocket 消息保留独立行，以精确 `connectionId` 关联；当前筛选结果已有记录代表该连接时省略连接行，不以目标地址或旧抓包 ID 猜测关联。缺少父连接和旧版无关联记录仍可搜索、查看；HTTP 导出范围由 [核心文档](libbox.md#httphttps-请求调试) 维护。
@@ -196,7 +196,7 @@ MITM 页面首先提供单一证书入口，再显示 HTTPS、域名、HTTP/2、
 
 详情按原生贡献类别显示条数及 JSON 对象，MITM 主机逐项展示；包含 Map Remote、DNS 服务器/规则、规则集和流消息脚本。模块描述在开关下以独立正文行完整换行显示，可选择和复制；来源分组不显示重复标题，配置条目下不显示规则顺序说明，模块编辑页不显示格式说明。模块总开关不代替配置中的 MITM、改写和脚本总开关，详情显示其关闭状态。含脚本的新模块及修改正文、来源或附件后的模块默认关闭，需要手动开启；保存前仍以临时启用的候选完整配置预检，不因默认关闭而漏掉无效引用。移除旧参数替换及“忽略行”界面。附件仍可导入，原生 `script_path`、`data_type: "file"` 按模块自己的附件或 URL 解析。
 
-代理组菜单 → **信息面板**展示当前本地配置中已启用的模块面板，也可从模块详情进入 [module_panels.dart](flutter/lib/pages/module_panels.dart)。静态标题和多行正文在未刷新时可见，刷新绑定本模块 generic；成功才替换显示结果，失败保留原值并显示错误。`update_interval` 只在进入页面或恢复前台时检查，无间隔时仅手动刷新。状态图标使用 B-box 的 `style`，没有 SF Symbol 映射。手动调试和面板刷新均要求实际本地运行配置、有效修订及已开启脚本，远程会话不读取本机模块结果，禁用任务不提供立即运行或刷新。
+仪表盘右上角仅图标入口打开**信息面板**，展示当前本地配置中已启用的模块面板，也可从模块详情进入 [module_panels.dart](flutter/lib/pages/module_panels.dart)。静态标题和多行正文在未刷新时可见，刷新绑定本模块 generic；成功才替换显示结果，失败保留原值并显示错误。`update_interval` 只在进入页面或恢复前台时检查，无间隔时仅手动刷新。状态图标使用 B-box 的 `style`，没有 SF Symbol 映射。手动调试和面板刷新均要求实际本地运行配置、有效修订及已开启脚本，远程会话不读取本机模块结果，禁用任务不提供立即运行或刷新。
 
 [module_test.dart](flutter/test/module_test.dart) 维护原生 JSON 导入、来源操作、脚本开关、批量写入/冲突/失败及面板交互回归。测试使用桥接替身，不能证明新核心绑定、真机字体或完整视觉已验收；实际运行记录单独维护于[验证记录](#当前验证记录)。
 
@@ -260,7 +260,7 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 - [licenses_test.dart](flutter/test/licenses_test.dart)：异步加载、共享许可按包分组、搜索及完整可选中正文。
 - [about_test.dart](flutter/test/about_test.dart)：应用与核心版本分别展示，版本检查完整/未完成/无元数据、等待时禁止重复请求、下载条件及发布页面入口；应用内进度、取消/重新下载、未知来源授权返回后的明确安装点击、保留 APK 的安装错误重试，以及中英文窄屏/大字体布局。
 - [warp_test.dart](flutter/test/warp_test.dart)：工具入口顺序、HTTP/2 与 WireGuard 注册保存、默认 HTTP/3 和协议切换时的传输保留、重复提交/返回保护与取消、读取修订时目标/会话变化、MASQUE / WireGuard 待保存协议重进与原配置重试、放弃确认，以及远程/启停/无配置禁用和中文 320 宽/1.4 倍字号下两种协议、按钮说明及底部条款的几何布局。导航测试另生成 WARP 页布局截图；桥接替身不验证真实注册网络及内核节点写入。
-- [dashboard_editor_test.dart](flutter/test/dashboard_editor_test.dart)、[outbound_mode_test.dart](flutter/test/outbound_mode_test.dart) 和 [terminal_settings_test.dart](flutter/test/terminal_settings_test.dart)：铅笔点击及卡片长按进入首页原位编辑，保留卡片状态并检查排序、移除、添加及保存失败；出站模式图形与 Android 一致并保留内核顺序和当前选择；停服时从终端页打开 Ghostty 设置并保存原生配置。
+- [dashboard_editor_test.dart](flutter/test/dashboard_editor_test.dart)、[outbound_mode_test.dart](flutter/test/outbound_mode_test.dart) 和 [terminal_settings_test.dart](flutter/test/terminal_settings_test.dart)：卡片长按进入首页原位编辑、移除铅笔按钮并在编辑态隐藏信息面板入口，保留卡片状态并检查排序、移除、添加及保存失败；出站模式图形与 Android 一致并保留内核顺序和当前选择；停服时从终端页打开 Ghostty 设置并保存原生配置。
 
 **配置、编辑与备份**
 

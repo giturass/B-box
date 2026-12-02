@@ -254,11 +254,30 @@ void main() {
       }
       return null;
     });
-    final box = BoxController(channel:channel,events:const Stream.empty());
+    final events = StreamController<dynamic>.broadcast();
+    final box = BoxController(channel:channel, events:events.stream);
     await tester.pumpWidget(BoxApp(controller:box)); await tester.pumpAndSettle();
-    addTearDown(() async { await tester.pumpWidget(const SizedBox()); messenger.setMockMethodCallHandler(channel,null); });
-    void open() { openPage<void>(tester.element(find.byType(HomePage)), const ModulePanelsPage()); }
-    open(); await tester.pumpAndSettle();
+    addTearDown(() async { await tester.pumpWidget(const SizedBox()); await events.close(); messenger.setMockMethodCallHandler(channel,null); });
+    final panelButton = find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == 'Information panels');
+    expect(panelButton.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Edit dashboard'), findsNothing);
+    expect(find.text('Information panels'), findsNothing);
+    expect(find.descendant(of: panelButton, matching: find.byType(Text)), findsNothing);
+    expect(find.descendant(of: panelButton, matching: find.byWidgetPredicate((widget) =>
+      widget is GlyphIcon && widget.glyph == AppGlyphs.info)), findsOneWidget);
+    events.add({'type':'dashboard', 'value':{'status':'Started', 'selectedProfileId':7, 'remote':'Remote box', 'processingGeneration':1}});
+    await tester.pumpAndSettle();
+    expect(panelButton, findsNothing);
+    events.add({'type':'dashboard', 'value':{'status':'Started', 'selectedProfileId':7, 'processingGeneration':1}});
+    events.add({'type':'profiles', 'value':[]});
+    await tester.pumpAndSettle();
+    expect(panelButton, findsNothing);
+    events.add({'type':'profiles', 'value':[{'id':7, 'name':'Local'}]});
+    await tester.pumpAndSettle();
+    expect(panelButton.hitTestable(), findsOneWidget);
+    Future<void> open() async { await tester.tap(panelButton.hitTestable()); await tester.pumpAndSettle(); }
+    await open();
+    expect(find.byType(ModulePanelsPage), findsOneWidget);
     expect(calls.map((entry) => (entry['panelName'], entry['automatic'])), [('Interval', true)]);
     expect(find.text('Static Manual'), findsOneWidget); expect(find.text('Updated Interval'), findsOneWidget);
     expect(find.text('Static Disabled'), findsOneWidget); expect(find.text('This task is disabled.'), findsOneWidget);
@@ -269,8 +288,16 @@ void main() {
     await tester.tap(refresh); await tester.pumpAndSettle();
     expect(find.text('Fixture unavailable'),findsOneWidget); expect(find.text('Updated Manual'),findsOneWidget);
     Navigator.of(tester.element(find.text('Updated Manual'))).pop(); await tester.pumpAndSettle();
-    open(); await tester.pumpAndSettle(); expect(calls,hasLength(3)); expect(find.text('Updated Manual'),findsOneWidget);
+    await open(); expect(calls,hasLength(3)); expect(find.text('Updated Manual'),findsOneWidget);
     expect(find.text('Fixture unavailable'),findsNothing);
+    Navigator.of(tester.element(find.text('Updated Manual'))).pop(); await tester.pumpAndSettle();
+    final sidebar = find.byType(NavigationSidebar);
+    await tester.tap(sidebar.evaluate().isEmpty ? find.text('Profiles').last
+      : find.descendant(of: sidebar, matching: find.byKey(const ValueKey('Profiles'))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More').last); await tester.pumpAndSettle();
+    expect(find.text('Node sort'), findsOneWidget);
+    expect(find.text('Information panels'), findsNothing);
   });
 
   testWidgets('native module entries preserve JSON resources and expose all capabilities with core script indexes', (tester) async {
