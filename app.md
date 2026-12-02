@@ -353,6 +353,18 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
+2026-12-02 [核心同步](libbox.md#基线与集成方式)的最终功能及测试源码 `441fa949fec687c758066c7fa56fa67e0a697602`，核心固定为 [`648ce0109c9ba3dd813506e3fdfb415f78512591`](https://github.com/giturass/sing-box/commit/648ce0109c9ba3dd813506e3fdfb415f78512591)，基于官方 `v1.15.0-alpha.16` / `21ce047e1941eddc15f3bb99e77f99f3163a1f05`。旧核心 `a5648629042cba118dfecbc3abadf7ffffc84558` 已保存在 fork 的 `b-box-1.15.0-alpha.15` 分支；37 个既有提交在变基后的净差异一致，62 个 UI 扩展文件全部保留，再同步 sing-tun/sing-vmess 副本、XHTTP QUIC 接口和显式绑定接口的脚本事件。Android 对接新流判断 socket，保留已退役 Binder 编号及现有 Root 生命周期。
+
+最终源码的[统一工作流](https://github.com/giturass/B-box/actions/runs/46791140750)已通过全部 8 个作业，包括核心、Flutter、Android、Root CA 和四组模拟器检查。核心实际执行 17 次 Go 测试，其中 13 次启用 race，20 次包运行均成功；新增上游 DNS/config 回归及绑定接口事件在普通/race 检查中执行，HTTP 调试/路由的 JSON 日志记录 497 个顶层用例与 1130 个子用例通过，无跳过、失败或竞态诊断。Flutter 分析为 173 项 info、0 warning/error，交互/布局 1059 项通过、1 项跳过，ARM64 Debug/Release Flutter AAR 均构建成功。Android 重新生成 x86_64 libbox 与 Flutter Debug AAR，other/play Kotlin 编译、Debug 应用和仪器测试 APK 构建成功；[JVM 报告](https://github.com/giturass/B-box/actions/runs/46791140750/artifacts/15562740526)为 otherDebug 的 26 套件、166 项唯一用例全部通过，无失败、错误或跳过，未运行 Play JVM 测试。
+
+四组 smoke 覆盖 API 24、31、36 的 4 KiB 页及 API 36 的 16 KiB 页，每组 UI/native 均通过，实际执行 130 个原生用例，0 失败、跳过、重复执行或重试，合计 520 次成功执行。四份 `results.json` 的源码 SHA、镜像及实际页大小均已核对；[16 KiB 报告](https://github.com/giturass/B-box/actions/runs/46791140750/artifacts/15562417579)确认 `google_apis_ps16k/x86_64` 和实际页大小 16384。新增 `AutoRedirectHandlerIpcTest` 在四组中均实际执行并通过，验证旧事务号退役、新 socket 方法、跨进程双向数据及描述符交接/关闭；该 fixture 不启动真实 Root 重定向。
+
+同一最终源码的[ARM64 Release](https://github.com/giturass/B-box/actions/runs/46791281399)独立完成核心、Flutter 与签名 APK 构建及身份、API 24、架构、签名和更新元数据校验；`publish_release=false`，发布步骤跳过，[APK 与元数据 Artifact](https://github.com/giturass/B-box/actions/runs/46791281399/artifacts/15562401250)已上传。实际 APK 为 49,909,727 字节，SHA-256 与元数据一致。[本轮 AAR](https://github.com/giturass/B-box/actions/runs/46791281399/artifacts/15562077110)经 `javap` 核对，29 份非测试 UI 源码的 15 类型、53 函数、36 方法与 19 字段访问器均匹配；平台、命令、Tailscale/Taildrop/Shell 的导出签名保留。实际 APK 的 DEX 中 121 个 libbox 目标类、657 个唯一方法签名及 875 个调用位置全部与该 AAR 匹配。
+
+[首轮统一工作流](https://github.com/giturass/B-box/actions/runs/46789643337)的源码 `d610d02ca183eb92557317d4de607417d28f5192` 核心检查通过，但 Debug fixture 的 AIDL getter 遮蔽外部字段导致 Kotlin 编译失败，Flutter AAR 同时遇到 Kotlin 依赖下载缺项。随后显式限定 fixture 字段作用域，最终源码重新运行上述检查与 Release 构建；Flutter 下载问题未复现。两轮结果分别记录，不将首轮或此前 alpha.15 的通过结果当作最终源码验收。
+
+本机只执行差异、源码约束、依赖模块哈希、Go 格式/语法、文档链接及 AAR/DEX 静态核对，没有编译或运行动态测试。未覆盖 ARM64 实机、真实 Root 自动重定向及 BPF map 启停恢复、Cloudflare WARP/XHTTP 网络互通、真实流量的抓取/脚本行为与人工视觉验收。
+
 2026-12-01 原生 `.bbmd` 模块的功能及测试源码 `4d3a0e3e5bab48f6088fa5f07a38758c56696054`、核心 `7aba09fdf515f5e2141c5e6cf9bf3f89cd68ef4c` 已通过[统一工作流](https://github.com/giturass/B-box/actions/runs/46637694651)的全部 8 个作业。核心实际检出上述指针，原生模块 `^TestUI` 回归及 HTTP/MITM、路由、脚本和规则集 race 检查通过；Flutter 分析、交互/布局和 ARM64 Flutter AAR 的结果见[界面记录](flclash.md#当前验证记录)。Android 重新构建匹配的 x86_64 libbox 与 Flutter Debug AAR，完成 other/play Kotlin 编译及模拟器应用/测试 APK 构建；[JVM 报告](https://github.com/giturass/B-box/actions/runs/46637694651/artifacts/15484870119)的 26 个套件、166 个唯一用例全部通过，无失败、错误或跳过。
 
 四组 smoke 覆盖 API 24、31、36 的 4 KiB 页及 API 36 的 16 KiB 页，UI/native 均通过。每组 129 个原生用例实际执行一次并成功，其中六项 `ModuleConfigBindingTest` 验证原生贡献、配置回读、附件、完整配置预检、禁用任务和数组下标、旧 Surge 内容及无效字段拒绝；`DescribeModule` 与 `DescribeProfileModule` 的 Cron/event/generic 首项明确检查 `index` 字段存在且为 `0`。报告的源码 SHA、系统镜像和实际页大小均已核对。本机仅执行差异、源码约束、Go 格式、原生 JSON 示例及文档链接静态检查，未在本机编译或运行动态测试；本轮未触发签名 Release，ARM64 实机与第三方流量处理未验收。后续验证记录提交仅更新文档。
