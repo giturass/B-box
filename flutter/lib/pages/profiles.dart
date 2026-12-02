@@ -4,6 +4,7 @@ import '../widgets.dart';
 import '../components/form.dart';
 import '../components/profile_card.dart';
 import 'profile_details.dart';
+import 'profile_editor.dart';
 import 'nodes.dart';
 import 'proxies.dart';
 import 'subscriptions.dart';
@@ -262,6 +263,12 @@ Future<void> openImport(BuildContext context, Json data, {bool restoreInterrupte
   } else { await openForm(context, ProfileForm(initial: data)); }
 }
 
+Future<void> _createProfile(BuildContext context) async {
+  if (!context.mounted) return;
+  final profile = await openForm<Json>(context, const ProfileForm(initial: {}));
+  if (profile != null && context.mounted) await openPage(context, ProfileEditor(profile: profile));
+}
+
 class AddProfileMenu extends StatefulWidget {
   const AddProfileMenu({super.key, required this.builder});
   final Widget Function(PopupOpen open) builder;
@@ -286,9 +293,8 @@ class _AddProfileMenuState extends State<AddProfileMenu> {
       PopupMenuItem(section: PopupMenuSection(title: context.tr('Profile')), glyph: AppGlyphs.cloudDownload,
         label: context.tr('Import from URL'),
         onPressed: () => openSubscriptionImport(context)),
-      // Without content the profile starts from the default configuration of libbox.
       PopupMenuItem(glyph: AppGlyphs.customize, label: context.tr('New profile'),
-        onPressed: () => openForm(context, const ProfileForm(initial: {}))),
+        onPressed: () => _createProfile(context)),
       PopupMenuItem(section: PopupMenuSection(title: context.tr('Nodes')), glyph: AppGlyphs.add, label: context.tr('New node'),
         onPressed: () => openForm(context, const NodeEditorPage(tag: ''))),
     ]),
@@ -315,8 +321,8 @@ class _AddProfilePageState extends State<AddProfilePage> {
           onTap: _loading ? null : () => openSubscriptionImport(context)),
         for (final item in [('File', AppGlyphs.profiles), ('Clipboard', AppGlyphs.copy), ('Scan QR code', AppGlyphs.qrCode)])
           ListItem(leading: GlyphIcon(item.$2), title: Text(context.tr(item.$1)), onTap: _loading ? null : () => _import(item.$1)),
-        ListItem.open(leading: const GlyphIcon(AppGlyphs.add), title: Text(context.tr('New profile')),
-          widget: const ProfileForm(initial: {}), forceFull: false),
+        ListItem(leading: const GlyphIcon(AppGlyphs.add), title: Text(context.tr('New profile')),
+          onTap: _loading ? null : () => _createProfile(context)),
       ], footer: context.tr('Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.')),
     ],
   );
@@ -345,6 +351,7 @@ class _ProfileFormState extends State<ProfileForm> {
   late bool _remote = widget.initial['remote'] == true || _url.text.isNotEmpty;
   late bool _auto = widget.initial['autoUpdate'] != false;
   bool _saving = false, _attempted = false;
+  bool get _creating => widget.initial.isEmpty;
 
   ({String field, String message})? get _issue {
     if (_name.text.trim().isEmpty) return (field: 'name', message: context.tr('Name') + ': ' + context.tr('Required'));
@@ -369,18 +376,21 @@ class _ProfileFormState extends State<ProfileForm> {
     try {
       final interval = int.tryParse(_interval.text);
       final previousInterval = (widget.initial['interval'] as num?)?.toInt() ?? 60;
-      await box.call('profiles.save', {
+      final saved = await box.call('profiles.save', {
         ...widget.initial, 'name': _name.text.trim(), 'url': _remote ? _url.text.trim() : '',
+        if (_creating) 'content': '{}',
         'autoUpdate': _remote && _auto,
         'interval': interval != null && interval >= 15 ? interval : previousInterval >= 15 ? previousInterval : 60,
       });
-      if (mounted) context.safeNestedPop();
+      if (mounted) context.safeNestedPop(_creating ? {
+        'id': (saved as num).toInt(), 'name': _name.text.trim(), 'remote': false,
+      } : null);
     } catch (error) { box.report(error); }
     if (mounted) setState(() => _saving = false);
   }
   @override Widget build(BuildContext context) {
     final issue = _attempted ? _issue : null;
-    return FormPage(
+    final form = FormPage(
       title: widget.initial['id'] == null ? 'Add profile' : 'Edit',
       saving: _saving, onSave: _save, error: issue?.message,
       children: [
@@ -413,6 +423,7 @@ class _ProfileFormState extends State<ProfileForm> {
         ]),
       ],
     );
+    return _creating ? BoxEditGuard(dirty: false, busy: _saving, child: form) : form;
   }
 }
 

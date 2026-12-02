@@ -9,6 +9,7 @@ import 'package:b_box_ui/components/page_switcher.dart';
 import 'package:b_box_ui/pages/nodes.dart';
 import 'package:b_box_ui/pages/profiles.dart';
 import 'package:b_box_ui/pages/profile_details.dart';
+import 'package:b_box_ui/pages/profile_editor.dart';
 import 'package:b_box_ui/pages/subscriptions.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -135,6 +136,196 @@ void main() {
     expect(calls.where((method) => method == 'profiles.importFile'), hasLength(1));
     expect(find.byType(ProfileForm), findsNothing);
     expect(calls, isNot(contains('profiles.save')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('new profile requires a name and opens its blank file for revisioned editing', (tester) async {
+    final calls = <MethodCall>[];
+    final box = await _mount(tester, handler: (call) async {
+      calls.add(call);
+      return switch (call.method) {
+        'profiles.save' => 41,
+        'profiles.config' => {'content': '{}', 'revision': 'created-r'},
+        'profiles.write' => {'revision': 'edited-r'},
+        _ => null,
+      };
+    });
+    await _profiles(tester);
+    await tester.tap(find.byTooltip('Add profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New profile'));
+    await tester.pumpAndSettle();
+    final form = find.byType(ProfileForm);
+    final name = find.descendant(of: form, matching: find.byType(TextFormField));
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Name: Required'), findsOneWidget);
+    await tester.enterText(name, '   ');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.method == 'profiles.save'), isEmpty);
+    expect(find.byType(ProfileEditor), findsNothing);
+    await tester.enterText(name, '  Blank profile  ');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(json(calls.singleWhere((call) => call.method == 'profiles.save').arguments), {
+      'name': 'Blank profile', 'url': '', 'content': '{}', 'autoUpdate': false, 'interval': 60,
+    });
+    expect(json(calls.singleWhere((call) => call.method == 'profiles.config').arguments), {'id': 41});
+    expect(tester.widget<ProfileEditor>(find.byType(ProfileEditor)).profile, {
+      'id': 41, 'name': 'Blank profile', 'remote': false,
+    });
+    // Creation uses the returned ID even before any profile-list or selection event arrives.
+    expect(box.selectedProfileId, 1);
+    expect(box.profiles.map((profile) => profile['id']), [1, 2]);
+    expect(form, findsNothing);
+    final editor = find.descendant(of: find.byType(ProfileEditor), matching: find.byType(TextField));
+    expect(tester.widget<TextField>(editor).controller!.text, '{}');
+    const content = '{"log":{"level":"debug"}}';
+    await tester.enterText(editor, content);
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(json(calls.singleWhere((call) => call.method == 'profiles.write').arguments), {
+      'id': 41, 'content': content, 'revision': 'created-r',
+    });
+    await tester.tap(find.byTooltip('Back').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileEditor), findsNothing);
+    expect(form, findsNothing);
+    expect(tester.widget<PageSwitcher>(find.byType(PageSwitcher)).index, 1);
+    expect(calls.where((call) => call.method == 'profiles.save'), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('add profile page opens a created blank file and returns without the name form', (tester) async {
+    final calls = <MethodCall>[];
+    await _mount(tester, handler: (call) async {
+      calls.add(call);
+      return switch (call.method) {
+        'profiles.save' => 42,
+        'profiles.config' => {'content': '{}', 'revision': 'fallback-r'},
+        _ => null,
+      };
+    });
+    openPage(tester.element(find.byType(HomePage)), const AddProfilePage());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New profile'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.descendant(of: find.byType(ProfileForm), matching: find.byType(TextFormField)), 'Another file');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(json(calls.singleWhere((call) => call.method == 'profiles.save').arguments), {
+      'name': 'Another file', 'url': '', 'content': '{}', 'autoUpdate': false, 'interval': 60,
+    });
+    expect(json(calls.singleWhere((call) => call.method == 'profiles.config').arguments), {'id': 42});
+    expect(find.byType(ProfileEditor), findsOneWidget);
+    expect(find.byType(ProfileForm), findsNothing);
+    await tester.tap(find.byTooltip('Back').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(AddProfilePage), findsOneWidget);
+    expect(find.byType(ProfileEditor), findsNothing);
+    expect(find.byType(ProfileForm), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('failed new profile creation retains the name for retry and opens no editor', (tester) async {
+    final saves = <Json>[], reads = <Json>[];
+    var fail = true;
+    final box = await _mount(tester, handler: (call) async {
+      if (call.method == 'profiles.save') {
+        saves.add(json(call.arguments));
+        if (fail) throw PlatformException(code: 'save', message: 'Could not create profile');
+        return 43;
+      }
+      if (call.method == 'profiles.config') {
+        reads.add(json(call.arguments));
+        return {'content': '{}', 'revision': 'retry-r'};
+      }
+      return null;
+    });
+    final messages = <String>[];
+    final listener = box.messages.stream.listen(messages.add);
+    addTearDown(listener.cancel);
+    await _profiles(tester);
+    await tester.tap(find.byTooltip('Add profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New profile'));
+    await tester.pumpAndSettle();
+    final name = find.descendant(of: find.byType(ProfileForm), matching: find.byType(TextFormField));
+    await tester.enterText(name, 'Retry draft');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(messages, ['Could not create profile']);
+    expect(tester.widget<TextFormField>(name).controller!.text, 'Retry draft');
+    expect(find.byType(ProfileEditor), findsNothing);
+    expect(reads, isEmpty);
+    fail = false;
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(saves, List.filled(2, {
+      'name': 'Retry draft', 'url': '', 'content': '{}', 'autoUpdate': false, 'interval': 60,
+    }));
+    expect(reads, [{'id': 43}]);
+    expect(find.byType(ProfileForm), findsNothing);
+    expect(find.byType(ProfileEditor), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('new profile creation blocks repeated confirmation and dismissal while saving', (tester) async {
+    final pending = Completer<int>();
+    final saves = <Json>[];
+    await _mount(tester, handler: (call) async {
+      if (call.method == 'profiles.save') {
+        saves.add(json(call.arguments));
+        return pending.future;
+      }
+      if (call.method == 'profiles.config') return {'content': '{}', 'revision': 'pending-r'};
+      return null;
+    });
+    await _profiles(tester);
+    await tester.tap(find.byTooltip('Add profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New profile'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.descendant(of: find.byType(ProfileForm), matching: find.byType(TextFormField)), 'One file');
+    final save = find.byTooltip('Save').last;
+    await tester.tap(save);
+    await tester.tap(save);
+    await tester.pump();
+    expect(saves, hasLength(1));
+    expect(tester.widget<FormPage>(find.descendant(of: find.byType(ProfileForm), matching: find.byType(FormPage))).saving, isTrue);
+    expect(find.byType(ProfileEditor), findsNothing);
+    await tester.tap(find.byTooltip('Close').last);
+    await tester.pump();
+    expect(find.byType(ProfileForm), findsOneWidget);
+    await SheetDismissScope.of(tester.element(find.byType(ProfileForm)))!.value!();
+    await tester.pump();
+    expect(find.byType(ProfileForm), findsOneWidget);
+    expect(find.text('Discard changes?'), findsNothing);
+    pending.complete(44);
+    await tester.pumpAndSettle();
+    expect(saves, hasLength(1));
+    expect(tester.widget<ProfileEditor>(find.byType(ProfileEditor)).profile['id'], 44);
+    expect(find.byType(ProfileForm), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('canceling the new profile name form creates no file or editor', (tester) async {
+    final calls = <String>[];
+    await _mount(tester, handler: (call) async { calls.add(call.method); return null; });
+    await _profiles(tester);
+    await tester.tap(find.byTooltip('Add profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New profile'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.descendant(of: find.byType(ProfileForm), matching: find.byType(TextFormField)), 'Canceled draft');
+    await tester.tap(find.byTooltip('Close').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileForm), findsNothing);
+    expect(find.byType(ProfileEditor), findsNothing);
+    expect(calls, isNot(contains('profiles.save')));
+    expect(calls, isNot(contains('profiles.config')));
+    expect(tester.widget<PageSwitcher>(find.byType(PageSwitcher)).index, 1);
     expect(tester.takeException(), isNull);
   });
 
@@ -320,6 +511,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(saved, {..._remote, 'autoUpdate': false});
     expect(find.byType(ProfileForm), findsNothing);
+    expect(find.byType(ProfileEditor), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -975,7 +1167,7 @@ void main() {
     expect(link.queryParameters, {'url': url});
   });
 
-  testWidgets('new profiles save the entered name and original sing-box content', (tester) async {
+  testWidgets('imported profiles save the entered name and original sing-box content', (tester) async {
     Json? saved;
     await _mount(tester, handler: (call) async {
       if (call.method == 'profiles.save') saved = json(call.arguments);
@@ -990,6 +1182,7 @@ void main() {
     expect(saved?['name'], 'My profile');
     expect(saved?['content'], '{"log":{"level":"info"}}');
     expect(find.byType(ProfileForm), findsNothing);
+    expect(find.byType(ProfileEditor), findsNothing);
   });
 
   testWidgets('URL imports keep a source in the selected file without creating a profile', (tester) async {
