@@ -307,6 +307,8 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 当前验证记录
 
+2026-12-02 新建配置输入名称并确认后保存空 JSON `{}`，按后端返回 ID 打开原始 JSON 编辑器；功能及测试源码 `7b4c79461dd0d0b14db4467158317ea186d648d6` 已通过[统一测试运行](https://github.com/giturass/B-box/actions/runs/46798650651)中的 [Flutter 作业](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066688)。分析为 174 项 info、0 warning/error；应用与 Prism 的交互/布局测试 1064 项通过、1 项 Prism 条件测试跳过、0 失败，包含 [profiles_test.dart](flutter/test/profiles_test.dart) 新增的 5 项创建、修订保存、返回、失败重试、在途防重复与取消回归。ARM64 Debug/Release Flutter AAR 均构建成功，[产物](https://github.com/giturass/B-box/actions/runs/46798650651/artifacts/15565322506)关联的源码 SHA 已核对。本次新增用例使用 Android 桥接替身及手机导航，未新增截图或完成桌面、ARM64 实机验收；核心、JVM 与 Android smoke 的实际结果及边界由[应用验证记录](app.md#当前验证记录)维护。本机仅执行静态检查并读取 Actions 元数据和日志；下列既有记录只适用于各自列出的此前源码 SHA。
+
 2026-12-01 原生 `.bbmd` 模块的功能及测试源码 `4d3a0e3e5bab48f6088fa5f07a38758c56696054` 已通过[统一工作流的 Flutter 作业](https://github.com/giturass/B-box/actions/runs/46637694651/job/142608526871)：分析为 173 项 info、0 warning/error；应用与 Prism 的交互/布局测试 1059 项通过、1 项跳过、0 失败。附件草稿、完整配置预检、禁用任务门禁、首项 generic 下标 `0`、手机编辑器首次转场布局及导入/排序/删除回归实际通过；测试保留逐阶段异常断言，日志没有 Flutter exception banner。ARM64 Debug/Release Flutter AAR 构建成功并上传[产物](https://github.com/giturass/B-box/actions/runs/46637694651/artifacts/15483312006)。模块列表、详情和规则项的像素比较用例通过，本轮[截图产物](https://github.com/giturass/B-box/actions/runs/46637694651/artifacts/15483302057)中的三对 390×844 PNG 已核对逐字节一致；这些结果不代替 ARM64 实机验收。核心及 Android 的验证由[应用记录](app.md#当前验证记录)维护。
 
 2026-11-27 代理组按钮、证书说明和模块交互修正基于 `0cd16255e306b55a2ec94acb8a60726bcf3a664b` 的工作树。本机执行 `git diff --check` 和 `python3 tools/verify_newui.py`；[证书页布局用例](flutter/test/requests_test.dart) 新增对两段页脚文字实际边界的检查，含 320 dp 中文大字号。此工作树尚未运行 Actions 或实机验证，旧截图和作业不代表本次通过。

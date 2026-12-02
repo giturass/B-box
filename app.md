@@ -354,6 +354,12 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
+2026-12-02 新建空白配置并直接打开原始 JSON 编辑器的功能及测试源码 `7b4c79461dd0d0b14db4467158317ea186d648d6`，已通过[统一测试工作流](https://github.com/giturass/B-box/actions/runs/46798650651)的全部 8 个作业。[核心](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066866)的 Go 扩展及协议、配置、抓取和路由 race 步骤与 [Root CA](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066919) 回归全部成功；Flutter 分析、新增 5 项创建流程回归、整套交互/布局及 ARM64 Debug/Release AAR 结果见[界面验证记录](flclash.md#当前验证记录)。
+
+[Android 作业](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066293)重新生成匹配的 x86_64 libbox 与 Flutter Debug AAR，other/play Kotlin 编译及 Debug 应用、仪器测试 APK 构建成功；[JVM 报告](https://github.com/giturass/B-box/actions/runs/46798650651/artifacts/15566082234)为 otherDebug 的 26 个套件、166 项全部通过，无失败、错误或跳过，未运行 Play JVM 测试。四组 smoke 覆盖 API 24、31、36 的 4 KiB 页及 API 36 的 16 KiB 页，每组 UI/native 均通过，130 项原生用例成功，合计 520 次执行；四份 `results.json` 的源码 SHA、SDK、系统镜像及实际页大小均已核对，[16 KiB 产物](https://github.com/giturass/B-box/actions/runs/46798650651/artifacts/15566725380)确认实际页大小 16384。
+
+本机仅执行 `git diff --check`、`python3 tools/verify_newui.py`、文档链接和产物报告静态核对，没有编译或运行动态测试。本次未触发签名 Release；新增创建流程的 Flutter 回归使用桥接替身，尚未完成该流程的桌面导航、Android 专项实机和人工视觉验收。后续验证记录提交仅更新文档；下列既有记录只适用于各自列出的此前源码 SHA。
+
 2026-12-02 [核心同步](libbox.md#基线与集成方式)的最终功能及测试源码 `441fa949fec687c758066c7fa56fa67e0a697602`，核心固定为 [`648ce0109c9ba3dd813506e3fdfb415f78512591`](https://github.com/giturass/sing-box/commit/648ce0109c9ba3dd813506e3fdfb415f78512591)，基于官方 `v1.15.0-alpha.16` / `21ce047e1941eddc15f3bb99e77f99f3163a1f05`。旧核心 `a5648629042cba118dfecbc3abadf7ffffc84558` 已保存在 fork 的 `b-box-1.15.0-alpha.15` 分支；37 个既有提交在变基后的净差异一致，62 个 UI 扩展文件全部保留，再同步 sing-tun/sing-vmess 副本、XHTTP QUIC 接口和显式绑定接口的脚本事件。Android 对接新流判断 socket，保留已退役 Binder 编号及现有 Root 生命周期。
 
 最终源码的[统一工作流](https://github.com/giturass/B-box/actions/runs/46791140750)已通过全部 8 个作业，包括核心、Flutter、Android、Root CA 和四组模拟器检查。核心实际执行 17 次 Go 测试，其中 13 次启用 race，20 次包运行均成功；新增上游 DNS/config 回归及绑定接口事件在普通/race 检查中执行，HTTP 调试/路由的 JSON 日志记录 497 个顶层用例与 1130 个子用例通过，无跳过、失败或竞态诊断。Flutter 分析为 173 项 info、0 warning/error，交互/布局 1059 项通过、1 项跳过，ARM64 Debug/Release Flutter AAR 均构建成功。Android 重新生成 x86_64 libbox 与 Flutter Debug AAR，other/play Kotlin 编译、Debug 应用和仪器测试 APK 构建成功；[JVM 报告](https://github.com/giturass/B-box/actions/runs/46791140750/artifacts/15562740526)为 otherDebug 的 26 套件、166 项唯一用例全部通过，无失败、错误或跳过，未运行 Play JVM 测试。
