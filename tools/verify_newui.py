@@ -85,6 +85,8 @@ for path in (native / "flutter").glob("*.kt"):
     if "NavController" in source or "navController.navigate" in source:
         errors.append(f"{path.name}: legacy navigation is not allowed")
 for retired in ("flutter/lib/pages/capture_rules.dart", "core/option/httpdebug.go", "tools/ebpf",
+                "core/option/provider.go", "core/experimental/libbox/ui_provider.go",
+                "core/experimental/libbox/ui_provider_test.go",
                 "flutter/lib/pages/surge_modules.dart", "flutter/lib/pages/surge_panels.dart",
                 "core/experimental/libbox/ui_module_rules.go", "tools/surge_catalog",
                 "core/experimental/httpdebug/wire.go", "flutter/lib/pages/tls_offsets.dart",
@@ -96,6 +98,10 @@ for retired in ("flutter/lib/pages/capture_rules.dart", "core/option/httpdebug.g
     path = ROOT / retired
     if path.is_file() or path.is_dir() and any(item.is_file() for item in path.rglob("*")):
         errors.append(f"{retired}: retired implementation remains")
+for name in ("options.go", "group.go"):
+    path = ROOT / "core/option" / name
+    if re.search(r'json:"(?:providers|use)(?:,|")', path.read_text()):
+        errors.append(f"{path.relative_to(ROOT)}: retired subscription provider schema")
 for path in (native / "flutter/BoxBridge.kt", native / "flutter/BoxProfiles.kt",
              ROOT / "core/experimental/libbox/ui_modules.go", ROOT / "core/experimental/libbox/ui_module_panels.go"):
     if re.search(r"(?:describe|Describe)(?:Profile)?Surge(?:Module|Panels)", path.read_text()):
