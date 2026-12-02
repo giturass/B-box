@@ -32,11 +32,11 @@ class AutoRedirectHandlerFixture : Service() {
 
     private val binder = object : IAutoRedirectHandlerFixture.Stub() {
         override fun getPid(): Int = Process.myPid()
-        override fun getHandler(): IAutoRedirectHandler = handler
-        override fun getLastLog(): String = lastLog
+        override fun getHandler(): IAutoRedirectHandler = this@AutoRedirectHandlerFixture.handler
+        override fun getLastLog(): String = this@AutoRedirectHandlerFixture.lastLog
         override fun transferredDescriptorsClosed(): Boolean = sockets.all { !it[1].fileDescriptor.valid() }
         override fun closedSockets(): Int = ended.get()
-        override fun getFailure(): String? = failure.get()
+        override fun getFailure(): String? = this@AutoRedirectHandlerFixture.failure.get()
         override fun close() = closeSockets()
     }
 
