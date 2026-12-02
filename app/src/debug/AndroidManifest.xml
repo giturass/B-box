@@ -8,5 +8,9 @@
             android:name=".terminal.fixture.TerminalRendererFixture"
             android:exported="false"
             android:process=":ui" />
+        <service
+            android:name=".bg.fixture.AutoRedirectHandlerFixture"
+            android:exported="false"
+            android:process=":ui" />
     </application>
 </manifest>

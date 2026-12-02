@@ -222,22 +222,10 @@ class RootServer : RootService() {
             val session = Libbox.newAutoRedirectService(
                 options,
                 object : AutoRedirectHandler {
-                    override fun judgeFlow(
-                        ipProtocol: Int,
-                        sourceAddress: String?,
-                        sourcePort: Int,
-                        destinationAddress: String?,
-                        destinationPort: Int,
-                        firstPacket: ByteArray?,
-                    ): Int = try {
-                        handler.judgeFlow(
-                            ipProtocol,
-                            sourceAddress,
-                            sourcePort,
-                            destinationAddress,
-                            destinationPort,
-                            firstPacket,
-                        )
+                    override fun judgeFlowFileDescriptor(): Int = try {
+                        val judgeSocket = handler.judgeFlowSocket
+                            ?: throw IOException("no judge flow socket")
+                        judgeSocket.detachFd()
                     } catch (e: RemoteException) {
                         throw IOException(e)
                     }
