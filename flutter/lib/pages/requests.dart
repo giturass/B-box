@@ -129,6 +129,27 @@ class _RequestsPageState extends State<RequestsPage> {
     }});
   }
 
+  Future<void> _importHar(_Activity view) async {
+    final box = view.box;
+    if (box.remote || view.session != box.sessionRevision) return;
+    setState(() => _busy = true);
+    try {
+      final raw = await box.call('capture.import.har');
+      if (raw == null || !mounted || box.remote || view.session != box.sessionRevision) return;
+      final result = json(raw);
+      final imported = (result['imported'] as num?)?.toInt() ?? 0;
+      final skipped = (result['skipped'] as num?)?.toInt() ?? 0;
+      final template = skipped > 0
+          ? context.tr('Imported {count} requests ({skipped} skipped)')
+          : context.tr('Imported {count} requests');
+      box.messages.add(template.replaceAll('{count}', '$imported').replaceAll('{skipped}', '$skipped'));
+    } catch (error) {
+      if (mounted) box.messages.add(BoxController.describe(error));
+    } finally {
+      if (mounted) setState(() { _busy = false; _revision++; });
+    }
+  }
+
   Future<void> _clearCaptures(_Activity view) async {
     if (await confirm(context, 'Clear captured requests?', action: 'Clear') &&
         mounted && !view.box.remote && view.session == view.box.sessionRevision) await _act('capture.clear');
@@ -219,7 +240,11 @@ class _RequestsPageState extends State<RequestsPage> {
       PopupMenuItem(glyph: AppGlyphs.sliders, label: context.tr('Capture settings'),
         onPressed: _busy || view.capturing || !view.loaded ? null : _settings),
       PopupMenuItem(glyph: AppGlyphs.playPause(1), label: context.tr('Breakpoints'), onPressed: _breakpoints),
-      PopupMenuItem(glyph: AppGlyphs.speed, label: context.tr('Network throttling'), onPressed: _throttle),
+      PopupMenuItem(glyph: AppGlyphs.tools, label: context.tr('Tools'), subItems: [
+        PopupMenuItem(glyph: AppGlyphs.speed, label: context.tr('Network throttling'), onPressed: _throttle),
+        PopupMenuItem(glyph: AppGlyphs.importFile, label: context.tr('Import HAR'),
+          onPressed: _busy ? null : () => _importHar(view)),
+      ]),
       PopupMenuItem(glyph: AppGlyphs.arrowDown, label: context.tr('Export HAR'),
         onPressed: _busy || (view.page['harCount'] as num? ?? 0) == 0 ? null : () => _exportHar(view)),
       PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Clear captured requests'),

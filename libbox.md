@@ -253,6 +253,8 @@ HTTP/3 入站和上游 UDP 由独立生命周期管理；停服先尝试发送 Q
 
 `SelectUICaptureHAR(optionsJSON)` 使用相同搜索及状态条件，返回全历史匹配 HTTP ID，不受分页范围影响，也不创建完整摘要。Android 在文件选择器打开前固定该选择，调用约定见 [应用桥接](app.md#请求抓取与-mitm)。两项新绑定与既有 `ListUICapture` 分别保留，原版上游 AAR 不包含这些扩展。
 
+[import_har.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/import_har.go) 与 `ImportUICaptureHAR(path)` 支持将标准 HAR 1.2 文件（Chrome DevTools、Charles、Proxyman 及 B-box 导出）导入当前抓取存储，返回 `{"imported": N, "skipped": M}`。导入限定单文件 64 MiB、5000 条记录与单方向 4 MiB 正文上限；优先还原 B-box 导出的 `_bBox.timings`、`_bBox.metadata`（剥离在线连接 ID）及 `_rawBody` 原始压缩正文；对外部 HAR 中已解压的 `content.text` / `postData.text` 自动剥离 `Content-Encoding` 头避免二次解压错误，并支持 `postData.params` 表单重构、Base64 二进制正文与标准 `timings`（按 HAR 1.2 拆分 `connect` 中的 `ssl` 耗时）。
+
 资源与完整性边界：
 
 - 不设固定的接管连接、HTTP/2 并发流、每主机连接、HTTP 头或正文容量配额，也不增加固定读头、空闲、正文读取、MITM 探测和 TLS 握手期限。[tls_selection.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/tls_selection.go) 跟踪探测、待交接与正式处理的生命周期，调用取消及服务停止会回收连接。ClientHello 使用当前 Go `crypto/tls` 的解析边界；路由入口保留上游协议嗅探的回退期限，缓冲区按需增长并完整回放，不以初始容量拒绝大请求头。

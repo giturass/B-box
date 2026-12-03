@@ -778,6 +778,9 @@ const _zh = <String, String>{
   "Copy as Python requests": "复制为 Python requests",
   "Copy as HTTP raw": "复制为原始 HTTP",
   "Copied (body omitted)": "已复制（已省略正文）",
+  "Import HAR": "导入 HAR",
+  "Imported {count} requests": "已导入 {count} 条请求",
+  "Imported {count} requests ({skipped} skipped)": "已导入 {count} 条请求（跳过 {skipped} 条）",
 };
 
 extension BoxLocalization on BuildContext {

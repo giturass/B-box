@@ -36,6 +36,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
     private val replayTasks = CaptureReplayTasks()
     private val breakpointBridge = CaptureBreakpointBridge(store = CaptureBreakpointStore(directory))
     private val throttleBridge = CaptureThrottleBridge(store = CaptureThrottleStore(directory))
+    private val harImportBridge = CaptureHarImportBridge()
     private val captureTasks = CaptureTasks(bodyReaders, injectTasks, replayTasks)
 
     private companion object {
@@ -78,6 +79,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         if (method in setOf("capture.body", "capture.body.view", "capture.body.view.page")) return readBody(method, args)
         if (method in setOf("capture.snapshot", "capture.query", "capture.detail", "capture.domains")) return readCapture(method, args)
         if (method == "capture.export") return export(args)
+        if (method == "capture.import.har") return importHar()
         if (method == "capture.ca.export" || method == "capture.ca.module") return exportCertificate(method, args)
         if (method == "capture.ca.install") return installCertificate(args)
         return mutex.withLock {
@@ -351,5 +353,16 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
                 true
             } finally { file.delete() }
         } }
+    }
+
+    private suspend fun importHar(): Map<String, Any?>? {
+        val source = activity.pickDocument(mimeType = "*/*") ?: return null
+        requireLocal()
+        return mutex.withLock {
+            val resultJson = harImportBridge.importStream(directory, captures) {
+                activity.contentResolver.openInputStream(source)
+            }
+            jsonObject(JSONObject(resultJson))
+        }
     }
 }

@@ -16,6 +16,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.Closeable
+import java.io.File
+import java.io.InputStream
 
 /** One blocking native call per request ID; cancellation reaches JNI without holding recording locks. */
 internal open class CaptureCallTasks<N : Closeable>(
@@ -350,5 +352,53 @@ internal class CaptureThrottleBridge(
         restored = true
         store?.saveConfig(normalized)
         normalized
+    }
+}
+
+internal interface CaptureHarImportNative {
+    fun openStore(capturesDir: String)
+    fun importHar(path: String): String
+}
+
+internal object LibboxCaptureHarImport : CaptureHarImportNative {
+    override fun openStore(capturesDir: String) = Libbox.openUICapture(capturesDir)
+    override fun importHar(path: String): String = Libbox.importUICaptureHAR(path)
+}
+
+internal class CaptureHarImportBridge(
+    private val localSession: () -> Long = CommandTarget::localSession,
+    private val checkSession: (Long) -> Unit = CommandTarget::requireLocalSession,
+    private val native: CaptureHarImportNative = LibboxCaptureHarImport,
+    private val maxBytes: Long = 64L * 1024L * 1024L,
+) {
+    suspend fun importStream(tempDir: File, capturesDir: File, openStream: () -> InputStream?): String {
+        val session = localSession()
+        return withContext(Dispatchers.IO) {
+            checkSession(session)
+            check(tempDir.isDirectory || tempDir.mkdirs()) { "Unable to create capture directory" }
+            val temp = File.createTempFile("import-har-", ".tmp", tempDir)
+            try {
+                openStream()?.use { input ->
+                    temp.outputStream().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            copied += n
+                            require(copied <= maxBytes) { "HAR file exceeds the 64 MiB import limit" }
+                            output.write(buffer, 0, n)
+                        }
+                    }
+                } ?: error("Unable to open HAR file")
+                checkSession(session)
+                native.openStore(capturesDir.absolutePath)
+                val result = native.importHar(temp.absolutePath)
+                checkSession(session)
+                result
+            } finally {
+                temp.delete()
+            }
+        }
     }
 }
