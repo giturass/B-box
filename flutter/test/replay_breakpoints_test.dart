@@ -81,17 +81,30 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> reveal(WidgetTester tester, Finder target) async {
+    if (target.evaluate().isEmpty) {
+      final list = find.byWidgetPredicate((widget) => widget is ListView && widget.scrollDirection == Axis.vertical).last;
+      final scrollable = find.descendant(of: list, matching: find.byType(Scrollable)).first;
+      tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      if (target.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(target, 150, scrollable: scrollable);
+      }
+    }
+    await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> enter(WidgetTester tester, String key, String text) async {
     final field = find.byKey(ValueKey(key));
-    await tester.ensureVisible(field);
+    await reveal(tester, field);
     await tester.enterText(field, text);
     await tester.pumpAndSettle();
   }
 
   Future<void> choose(WidgetTester tester, String key, String option) async {
     final row = find.byKey(ValueKey(key));
-    await Scrollable.ensureVisible(tester.element(row), alignment: .5);
-    await tester.pumpAndSettle();
+    await reveal(tester, row);
     await tester.tap(row.hitTestable());
     await tester.pumpAndSettle();
     await tester.tap(find.text(option).last.hitTestable());
@@ -104,8 +117,9 @@ void main() {
   }
 
   Future<void> flip(WidgetTester tester, String key) async {
-    final target = find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Switch));
-    await tester.ensureVisible(target);
+    final row = find.byKey(ValueKey(key));
+    await reveal(tester, row);
+    final target = find.descendant(of: row, matching: find.byType(Switch));
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
@@ -344,8 +358,7 @@ void main() {
     await tester.pumpAndSettle();
     // The last row starts below the edge of the sheet.
     final delete = find.byKey(const ValueKey('breakpoint-delete'));
-    await tester.dragUntilVisible(delete, find.byKey(const ValueKey('breakpoint-rule-enabled')), const Offset(0, -100));
-    await tester.pumpAndSettle();
+    await reveal(tester, delete);
     await tester.tap(delete);
     await tester.pumpAndSettle();
     expect(arguments('capture.breakpoints.set'), {'config': {'enabled': false, 'rules': []}});

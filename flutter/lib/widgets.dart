@@ -21,13 +21,14 @@ class BoxMenu extends StatelessWidget {
 }
 
 class BoxPage extends StatelessWidget {
-  const BoxPage({super.key, required this.title, required this.children, this.actions = const [], this.menuItems = const [], this.primaryAction, this.confirmationAction, this.loading = false});
+  const BoxPage({super.key, required this.title, required this.children, this.actions = const [], this.menuItems = const [], this.primaryAction, this.confirmationAction, this.loading = false, this.error});
   final String title;
   final List<Widget> children;
   final List<IconButtonData> actions;
   final List<PopupMenuItem> menuItems;
   final IconButtonData? primaryAction, confirmationAction;
   final bool loading;
+  final String? error;
   @override
   Widget build(BuildContext context) => Scaffold(
     title: context.tr(title),
@@ -36,9 +37,18 @@ class BoxPage extends StatelessWidget {
     primaryAction: primaryAction,
     confirmationAction: confirmationAction,
     isLoading: loading,
-    body: ListView(
-      padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 24 + context.bottomInset),
-      children: children,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (error != null) Padding(
+          padding: EdgeInsets.fromLTRB(28, context.contentTopPadding + 4, 28, 12),
+          child: Text(error!, style: TextStyle(color: context.colorScheme.error)),
+        ) else const SizedBox.shrink(),
+        Expanded(child: ListView(
+          padding: EdgeInsets.fromLTRB(16, error == null ? context.contentTopPadding : 0, 16, 24 + context.bottomInset),
+          children: children,
+        )),
+      ],
     ),
   );
 }

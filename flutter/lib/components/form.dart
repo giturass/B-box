@@ -21,14 +21,18 @@ class FormPage extends StatelessWidget {
       title: context.tr(title), iconActions: actions,
       confirmationAction: IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'),
         isLoading: saving, onPressed: saving ? null : onSave),
-      body: Padding(padding: EdgeInsets.only(top: inset), child: AbsorbPointer(absorbing: saving, child: ListView(shrinkWrap: true, controller: controller,
-        padding: EdgeInsets.fromLTRB(16, gap > 0 ? gap : 0, 16, 20 + context.bottomInset),
+      body: Padding(padding: EdgeInsets.only(top: inset), child: AbsorbPointer(absorbing: saving, child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Keep form children at stable indices when the validation message changes.
-          if (error != null) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          // Keep the validation message pinned above the scroll view so scrolling never hides it.
+          if (error != null) Padding(padding: const EdgeInsets.fromLTRB(32, 8, 32, 4),
             child: Text(error!, style: context.listCaptionStyle.copyWith(color: context.colorScheme.error)))
           else const SizedBox.shrink(),
-          ...children,
+          Flexible(child: ListView(shrinkWrap: true, controller: controller,
+            padding: EdgeInsets.fromLTRB(16, gap > 0 ? gap : 0, 16, 20 + context.bottomInset),
+            children: children,
+          )),
         ],
       ))),
     );

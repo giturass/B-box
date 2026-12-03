@@ -382,14 +382,12 @@ class _PausedMessagePageState extends State<PausedMessagePage> {
       if (_loadError != null) ErrorState(_loadError!, retry: () { setState(() => _loadError = null); _load(box); })
       else const Center(child: ActivityIndicator()),
     ]);
-    return BoxEditGuard(dirty: _dirty, busy: _busy, child: BoxPage(title: title, loading: _busy,
+    return BoxEditGuard(dirty: _dirty, busy: _busy, child: BoxPage(title: title, loading: _busy, error: _error,
       actions: [IconButtonData(glyph: AppGlyphs.block, tooltip: context.tr('Abort'), onPressed: _busy ? null : () => _resolve(abort: true))],
       confirmationAction: IconButtonData(
         glyph: !_response && _respondLocally ? AppGlyphs.send : AppGlyphs.playPause(0),
         tooltip: context.tr(!_response && _respondLocally ? 'Send response' : 'Continue'),
         isLoading: _busy, onPressed: _busy ? null : () => _resolve(abort: false)), children: [
-        if (_error != null) Padding(padding: const EdgeInsets.all(12),
-          child: Text(_error!, style: TextStyle(color: context.colorScheme.error))),
         generateSection(items: [
           DetailRow.text(title: context.tr('Paused at'), value: '${context.tr(_phaseLabel(message))} · ${localDate(message['pausedAt'])}'),
           if (_response || _respondLocally) DetailRow.text(title: context.tr('Request'), value: '${message['method']} ${message['url']}', stacked: true),

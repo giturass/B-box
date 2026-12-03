@@ -189,13 +189,11 @@ class _RequestReplayPageState extends State<RequestReplayPage> {
     final box = context.watchBox(BoxAspect.connections);
     if (box.remote) return const BoxPage(title: 'Replay request', children: [EmptyState('HTTP debugging is only available for the local service')]);
     if (_session != box.sessionRevision) return const BoxPage(title: 'Replay request', children: [EmptyState('Session changed; reopen this activity from the current list')]);
-    return BoxEditGuard(dirty: _dirty, busy: _busy, child: BoxPage(title: 'Replay request', loading: _busy,
+    return BoxEditGuard(dirty: _dirty, busy: _busy, child: BoxPage(title: 'Replay request', loading: _busy, error: _error,
       actions: [if (_busy) IconButtonData(glyph: AppGlyphs.close, tooltip: context.tr('Cancel replay'),
         isLoading: _canceling, onPressed: _canceling ? null : _cancel)],
       confirmationAction: IconButtonData(glyph: AppGlyphs.send, tooltip: context.tr('Send'), isLoading: _busy,
         onPressed: _busy || !box.running || box.transitioning ? null : _send), children: [
-        if (_error != null) Padding(padding: const EdgeInsets.all(12),
-          child: Text(_error!, style: TextStyle(color: context.colorScheme.error))),
         if (!box.running) Padding(padding: const EdgeInsets.all(12),
           child: Text(context.tr('Start the local service before replaying a request'))),
         _field('Method', 'replay-method', _method),
