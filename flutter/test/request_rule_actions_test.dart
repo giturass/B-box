@@ -161,6 +161,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  String fieldText(WidgetTester tester, String key) => tester
+      .widget<EditableText>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(EditableText)))
+      .controller
+      .text;
+
   Future<void> tapSave(WidgetTester tester) async {
     await tester.tap(find.byTooltip('Save').last);
     await tester.pumpAndSettle();
@@ -233,9 +238,8 @@ void main() {
     await chooseRuleAction(tester, 'Add breakpoint');
 
     expect(find.byType(BreakpointRulePage), findsOneWidget);
-    expect(tester.widget<TextField>(find.byKey(const ValueKey('breakpoint-url'))).controller!.text,
-        'https://api.example.com:8443/v1/users/42');
-    expect(tester.widget<TextField>(find.byKey(const ValueKey('breakpoint-method'))).controller!.text, 'POST');
+    expect(fieldText(tester, 'breakpoint-url'), 'https://api.example.com:8443/v1/users/42');
+    expect(fieldText(tester, 'breakpoint-method'), 'POST');
     expect(find.byKey(const ValueKey('breakpoint-delete')), findsNothing);
 
     await tapSave(tester);
@@ -260,10 +264,9 @@ void main() {
     // Map Local
     await chooseRuleAction(tester, 'Map Local');
     expect(find.byType(QuickMapLocalPage), findsOneWidget);
-    expect(tester.widget<TextField>(find.byKey(const ValueKey('quick-map-local-status'))).controller!.text, '201');
-    expect(tester.widget<TextField>(find.byKey(const ValueKey('quick-map-local-content-type'))).controller!.text,
-        'application/json; charset=utf-8');
-    expect(tester.widget<TextField>(find.byKey(const ValueKey('quick-map-local-body'))).controller!.text, '{"ok":true}');
+    expect(fieldText(tester, 'quick-map-local-status'), '201');
+    expect(fieldText(tester, 'quick-map-local-content-type'), 'application/json; charset=utf-8');
+    expect(fieldText(tester, 'quick-map-local-body'), '{"ok":true}');
 
     // Invalid status blocks save
     await enter(tester, 'quick-map-local-status', '999');
