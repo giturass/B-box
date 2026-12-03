@@ -55,6 +55,14 @@ class CaptureInjectTasksTest {
             return "{\"id\":\"next\",\"status\":200}"
         }
 
+        override fun compose(optionsJSON: String): String {
+            arguments = listOf("compose", optionsJSON)
+            entered.complete(Unit)
+            check(gate.await(5, TimeUnit.SECONDS)) { "Native compose was not released" }
+            afterSend()
+            return "{\"id\":\"composed\",\"status\":201}"
+        }
+
         override fun close() {
             closes.incrementAndGet()
             gate.countDown()
@@ -245,5 +253,29 @@ class CaptureInjectTasksTest {
         assertEquals("Local command session changed", failure?.message)
         assertEquals(1, replay.closes.get())
         tasks.close()
+    }
+
+    @Test fun composeReturnsTheNativeResultAndClosesItsTaskOnce() = runBlocking {
+        val replay = Replay()
+        val tasks = replays(replay)
+        assertEquals("{\"id\":\"composed\",\"status\":201}", tasks.compose("compose-1", "{\"url\":\"https://example.test\"}"))
+        assertEquals(listOf("compose", "{\"url\":\"https://example.test\"}"), replay.arguments)
+        assertEquals(1, replay.closes.get())
+        assertFalse(tasks.cancel("compose-1"))
+        tasks.close()
+        assertTrue(runCatching { tasks.compose("closed", "{\"url\":\"https://example.test\"}") }.exceptionOrNull() is IllegalStateException)
+    }
+
+    @Test fun cancellingAComposeClosesTheBlockedNativeSend() = runBlocking {
+        val replay = Replay(CountDownLatch(1))
+        val tasks = replays(replay)
+        try {
+            val running = async(Dispatchers.Default) { tasks.compose("slow-compose", "{\"url\":\"https://example.test\"}") }
+            withTimeout(5_000) { replay.entered.await() }
+            assertTrue(tasks.cancel("slow-compose"))
+            withTimeout(5_000) { running.join() }
+            assertTrue(running.isCancelled)
+            assertEquals(1, replay.closes.get())
+        } finally { tasks.close() }
     }
 }

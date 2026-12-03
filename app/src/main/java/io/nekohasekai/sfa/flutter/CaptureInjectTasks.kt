@@ -134,6 +134,7 @@ internal class CaptureInjectTasks(
 
 internal interface CaptureReplayNative : Closeable {
     fun replay(id: String, optionsJSON: String): String
+    fun compose(optionsJSON: String): String
 }
 
 /** A replay lasts until its response ends; it is bound to the service instance that created it. */
@@ -145,6 +146,7 @@ internal class CaptureReplayTasks(
         val task = server.newUICaptureReplayTask()
         object : CaptureReplayNative {
             override fun replay(id: String, optionsJSON: String): String = task.replay(id, optionsJSON)
+            override fun compose(optionsJSON: String): String = task.compose(optionsJSON)
             override fun close() = task.close()
         }
     },
@@ -152,6 +154,10 @@ internal class CaptureReplayTasks(
     suspend fun replay(requestId: String, id: String, optionsJSON: String): String {
         require(id.isNotBlank()) { "Missing request ID" }
         return perform(requestId) { it.replay(id, optionsJSON) }
+    }
+
+    suspend fun compose(requestId: String, optionsJSON: String): String {
+        return perform(requestId) { it.compose(optionsJSON) }
     }
 }
 

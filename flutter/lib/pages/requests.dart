@@ -11,6 +11,8 @@ import '../components/data_subscription.dart';
 import '../components/form.dart';
 import '../components/record.dart';
 import 'breakpoints.dart';
+import 'request_composer.dart';
+import 'request_diff.dart';
 import 'request_replay.dart';
 import 'request_rule_actions.dart';
 import 'request_settings.dart';
@@ -122,6 +124,17 @@ class _RequestsPageState extends State<RequestsPage> {
         mounted && !view.box.remote && view.session == view.box.sessionRevision) await _act('capture.clear');
   }
 
+  Future<void> _compose() async {
+    final box = context.box;
+    if (box.remote) return;
+    final session = box.sessionRevision;
+    final id = await openPage<String>(context, const RequestComposerPage());
+    if (id != null && mounted && !box.remote && session == box.sessionRevision) {
+      setState(() => _revision++);
+      openPage(context, RequestDetailPage(id: id));
+    }
+  }
+
   @override Widget build(BuildContext context) {
     final box = context.watchBox(BoxAspect.connections);
     final query = _effectiveQuery(box);
@@ -150,6 +163,7 @@ class _RequestsPageState extends State<RequestsPage> {
       title: context.tr('Connections and requests'), isLoading: _busy, keywords: _keywords,
       searchState: AppBarSearchState(onSearch: (query) => _restart(() => _query = query)),
       iconActions: [
+        if (!view.box.remote) IconButtonData(glyph: AppGlyphs.compose, tooltip: context.tr('Compose request'), onPressed: _compose),
         if (refresh != null) IconButtonData(glyph: AppGlyphs.refresh, tooltip: context.tr('Refresh'), onPressed: refresh),
       ],
       menuItems: _menuItems(context, view),
@@ -647,6 +661,16 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     if (id != null && mounted && !box.remote && _session == box.sessionRevision) openPage(context, RequestDetailPage(id: id));
   }
 
+  Future<void> _compare() async {
+    final box = context.box;
+    final currentId = widget.id;
+    if (currentId == null || _busy || box.remote || _session != box.sessionRevision) return;
+    final otherId = await openPage<String>(context, RequestComparePickerPage(excludeId: currentId));
+    if (otherId != null && otherId.isNotEmpty && mounted && !box.remote && _session == box.sessionRevision) {
+      openPage(context, RequestDiffPage(leftId: currentId, rightId: otherId));
+    }
+  }
+
   bool _ruleActionOpen = false;
 
   Future<void> _runBusy(Future<void> Function() action) async {
@@ -711,6 +735,8 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
             direction: capture.direction == 'server' ? 'server' : 'client', opcode: (capture.metadata['opcode'] as num?)?.toInt() ?? 1)) : null),
       if (ruleActions.length == 1) ruleActions.single
       else if (ruleActions.length > 1) PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Create rule'), subItems: ruleActions),
+      if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.split, label: context.tr('Compare with...'),
+        onPressed: !_busy ? _compare : null),
       if (linked) PopupMenuItem(glyph: AppGlyphs.block, label: context.tr('Close underlying connection'),
         onPressed: _canClose(box, connection, present) ? () => _closeConnection(connectionId, shared: true) : null),
     ], children: [

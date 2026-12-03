@@ -52,9 +52,12 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
             bodyReaders.closeReader(args["readerId"] as? String ?: error("Missing body reader ID"))
         }
         if (method == "capture.inject.cancel") return injectTasks.cancel(args["requestId"] as? String ?: error("Missing injection request ID"))
-        if (method == "capture.replay.cancel") return replayTasks.cancel(args["requestId"] as? String ?: error("Missing replay request ID"))
+        if (method == "capture.replay.cancel" || method == "capture.compose.cancel") {
+            return replayTasks.cancel(args["requestId"] as? String ?: error("Missing replay request ID"))
+        }
         requireLocal()
         if (method == "capture.replay") return replay(args)
+        if (method == "capture.compose") return compose(args)
         if (method.startsWith("capture.breakpoint")) return breakpoints(method, args)
         if (method == "capture.inject") {
             val opcode = args["opcode"]?.let { raw ->
@@ -194,6 +197,20 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         }
         return jsonObject(JSONObject(replayTasks.replay(
             args["requestId"] as? String ?: UUID.randomUUID().toString(), id, JSONObject(options).toString())))
+    }
+
+    /** Sends a standalone composed request through the running service instance. */
+    private suspend fun compose(args: Map<String, Any?>): Any? {
+        val options = args["options"]?.let { it as? Map<*, *> ?: error("Invalid compose options") } ?: emptyMap<Any?, Any?>()
+        require(activity.serviceStatus.value == Status.Started) { "Start the local service before sending a request" }
+        val session = CommandTarget.localSession()
+        withContext(Dispatchers.IO) {
+            CommandTarget.requireLocalSession(session)
+            Libbox.openUICapture(captures.absolutePath)
+            CommandTarget.requireLocalSession(session)
+        }
+        return jsonObject(JSONObject(replayTasks.compose(
+            args["requestId"] as? String ?: UUID.randomUUID().toString(), JSONObject(options).toString())))
     }
 
     /** Rules persist on disk (restored disabled on restart); active pausing and held messages remain local core process state. */
