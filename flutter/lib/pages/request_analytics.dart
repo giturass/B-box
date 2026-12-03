@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../common/capture_page.dart';
 import '../common/traffic_analytics.dart';
+import '../components/record.dart';
 import '../widgets.dart';
 import 'requests.dart';
 
