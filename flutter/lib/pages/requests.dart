@@ -163,8 +163,8 @@ class _RequestsPageState extends State<RequestsPage> {
       title: context.tr('Connections and requests'), isLoading: _busy, keywords: _keywords,
       searchState: AppBarSearchState(onSearch: (query) => _restart(() => _query = query)),
       iconActions: [
-        if (!view.box.remote) IconButtonData(glyph: AppGlyphs.compose, tooltip: context.tr('Compose request'), onPressed: _compose),
         if (refresh != null) IconButtonData(glyph: AppGlyphs.refresh, tooltip: context.tr('Refresh'), onPressed: refresh),
+        if (!view.box.remote) IconButtonData(glyph: AppGlyphs.compose, tooltip: context.tr('Compose request'), onPressed: _compose),
       ],
       menuItems: _menuItems(context, view),
       body: Builder(builder: (context) {

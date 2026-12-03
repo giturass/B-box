@@ -53,7 +53,7 @@ void main() {
       if (call.method == 'capture.query') {
         return {
           'state': {'active': false},
-          'page': {'items': const [], 'represented': const [], 'hasMore': false, 'harCount': 0},
+          'page': {'ids': const [], 'versions': const <String, String>{}, 'items': const [], 'represented': const [], 'hasMore': false, 'harCount': 0},
         };
       }
       if (call.method == 'capture.detail') {

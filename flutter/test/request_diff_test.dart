@@ -103,6 +103,8 @@ void main() {
         return {
           'state': {'active': false},
           'page': {
+            'ids': ['req-a', 'req-b', 'tls-only', 'tcp-raw'],
+            'versions': {'req-a': '1', 'req-b': '1', 'tls-only': '1', 'tcp-raw': '1'},
             'items': [
               {
                 'id': 'req-a',
