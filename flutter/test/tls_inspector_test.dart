@@ -177,19 +177,36 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('tls-handshake-section')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tls-cert-section')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tls-san-section')), findsOneWidget);
       expect(find.text('TLS_AES_256_GCM_SHA384'), findsOneWidget);
-      expect(find.text('Valid'), findsOneWidget);
-      expect(find.text('DE:AD:BE:EF:01:02:03:04'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('tls-copy-report')));
+      final scrollable = find.descendant(of: find.byType(RequestDetailPage), matching: find.byType(Scrollable)).first;
+      final copyReport = find.byKey(const ValueKey('tls-copy-report'));
+      await tester.scrollUntilVisible(copyReport, 200, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      await tester.tap(copyReport);
       await tester.pumpAndSettle();
       expect(copied, contains('SNI: api.example.test'));
       expect(copied, contains('SHA-256: DE:AD:BE:EF:01:02:03:04'));
 
+      final certSection = find.byKey(const ValueKey('tls-cert-section'));
+      await tester.scrollUntilVisible(certSection, 200, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(certSection, findsOneWidget);
+      expect(find.text('Valid'), findsOneWidget);
+
+      final sha = find.text('DE:AD:BE:EF:01:02:03:04');
+      await tester.scrollUntilVisible(sha, 200, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(sha, findsOneWidget);
+
+      final sanSection = find.byKey(const ValueKey('tls-san-section'));
+      await tester.scrollUntilVisible(sanSection, 200, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(sanSection, findsOneWidget);
+
       final san = find.text('*.example.test');
-      await tester.ensureVisible(san);
+      await tester.scrollUntilVisible(san, 200, scrollable: scrollable);
+      await tester.pumpAndSettle();
       await tester.tap(san);
       await tester.pumpAndSettle();
       expect(copied, '*.example.test');
