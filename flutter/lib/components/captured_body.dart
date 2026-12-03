@@ -906,8 +906,8 @@ class _BodyJsonTree extends StatelessWidget {
               return Container(
                 key: ValueKey('json-tree-row-${node.path}'),
                 decoration: bg == null ? null : BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(6),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: node.isContainer ? () => onToggle(node.path) : () => onCopyValue(node),
                   onLongPress: () => onCopyPath(node),
                   child: Padding(
