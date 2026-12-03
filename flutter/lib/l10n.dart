@@ -771,6 +771,13 @@ const _zh = <String, String>{
   "Network throttling saved": "已保存弱网模拟配置",
   "unsupported network throttling preset": "不支持的弱网模拟预设",
   "invalid throttle host pattern; use hostnames, IPs, or * / ? wildcards": "主机模式无效，请使用域名、IP 或 * / ? 通配符",
+  "Group by host": "按主机分组",
+  "Copy as": "复制为代码",
+  "Copy as cURL": "复制为 cURL",
+  "Copy as fetch": "复制为 fetch",
+  "Copy as Python requests": "复制为 Python requests",
+  "Copy as HTTP raw": "复制为原始 HTTP",
+  "Copied (body omitted)": "已复制（已省略正文）",
 };
 
 extension BoxLocalization on BuildContext {

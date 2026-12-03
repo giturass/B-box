@@ -1,9 +1,12 @@
+import 'dart:async' show unawaited;
+import 'dart:convert' show base64, utf8;
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import '../widgets.dart';
 import '../common/http_message.dart';
 import '../common/network_activity.dart';
 import '../common/capture_page.dart';
+import '../common/request_codegen.dart';
 import '../components/capture_poll.dart';
 import '../components/captured_body.dart';
 import '../components/connection_record.dart';
@@ -62,7 +65,8 @@ class _RequestsPageState extends State<RequestsPage> {
   String _query = '', _filter = 'All', _sort = 'Created';
   RequestFilters _filters = const RequestFilters();
   int _limit = _pageSize, _revision = 0;
-  bool _busy = false;
+  bool _busy = false, _groupByHost = false;
+  final Set<String> _collapsedHosts = {};
 
   // A different search, filter or order starts again from the first page.
   void _restart([VoidCallback? change]) => setState(() { change?.call(); _limit = _pageSize; });
@@ -175,13 +179,23 @@ class _RequestsPageState extends State<RequestsPage> {
       menuItems: _menuItems(context, view),
       body: Builder(builder: (context) {
         final inset = context.appBarInset, gap = context.contentTopPadding - inset;
+        final grouped = _groupByHost ? _flattenGroups(groupActivityByHost(view.entries)) : null;
+        final bodyCount = grouped?.length ?? view.entries.length;
         return Padding(padding: EdgeInsets.only(top: inset), child: ListView.builder(
           padding: EdgeInsets.only(top: gap > 0 ? gap : 0, bottom: 24 + context.bottomInset),
           // The header and the footer surround the entries.
-          itemCount: view.entries.length + 2,
+          itemCount: bodyCount + 2,
           itemBuilder: (context, index) {
             if (index == 0) return _header(context, view);
-            if (index <= view.entries.length) return _row(context, view, view.entries[index - 1]);
+            if (index <= bodyCount) {
+              if (grouped != null) {
+                final item = grouped[index - 1];
+                return item is HostActivityGroup
+                    ? _hostGroupHeader(context, item)
+                    : _row(context, view, item as ActivityEntry);
+              }
+              return _row(context, view, view.entries[index - 1]);
+            }
             if (!view.hasMore) return const SizedBox.shrink();
             return TextButton(onPressed: () => setState(() => _limit += _pageSize), child: Text(context.tr('Show more')));
           },
@@ -195,6 +209,8 @@ class _RequestsPageState extends State<RequestsPage> {
       for (final sort in ['Created', 'Duration', 'Status', 'Speed', 'Upload', 'Download'])
         PopupMenuItem(label: context.tr(sort), checked: sort == _sort, onPressed: () => _restart(() => _sort = sort)),
     ]),
+    PopupMenuItem(glyph: AppGlyphs.dns, label: context.tr('Group by host'), checked: _groupByHost,
+      onPressed: () => setState(() => _groupByHost = !_groupByHost)),
     PopupMenuItem(glyph: AppGlyphs.clearAll, label: context.tr('Close all connections'),
       onPressed: view.box.running ? _closeAll : null),
     if (!view.box.remote) ...[
@@ -327,6 +343,66 @@ class _RequestsPageState extends State<RequestsPage> {
     final captured = _filter == 'Captured';
     return EmptyState(captured ? 'No captured requests' : 'No network activity',
       message: view.box.remote ? null : captured ? _captureHint : _activityHint);
+  }
+
+  List<Object> _flattenGroups(List<HostActivityGroup> groups) {
+    final items = <Object>[];
+    for (final group in groups) {
+      items.add(group);
+      if (!_collapsedHosts.contains(group.host)) {
+        items.addAll(group.entries);
+      }
+    }
+    return items;
+  }
+
+  Widget _hostGroupHeader(BuildContext context, HostActivityGroup group) {
+    final collapsed = _collapsedHosts.contains(group.host);
+    final colors = context.colorScheme;
+    final styles = RecordTextStyles.of(context);
+    final subtitleParts = <String>[
+      '${group.entries.length}',
+      if (group.activeCount > 0) '${group.activeCount} ${context.tr('Active')}',
+      if (group.errorCount > 0) '${group.errorCount} ${context.tr('Error')}',
+      if (group.totalBytes > 0) bytes(group.totalBytes),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: PressSurface(
+        key: ValueKey('host-group:${group.host}'),
+        shape: AppShape.md,
+        fill: SurfaceLevel.block.colorOf(colors),
+        onPressed: () => setState(() {
+          if (collapsed) {
+            _collapsedHosts.remove(group.host);
+          } else {
+            _collapsedHosts.add(group.host);
+          }
+        }),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              GlyphIcon(collapsed ? AppGlyphs.chevronForward : AppGlyphs.chevronDown, size: 16, color: colors.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  group.host == 'Other' ? context.tr('Other') : group.host,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: styles.title,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                subtitleParts.join(' · '),
+                style: styles.secondary.copyWith(color: group.errorCount > 0 ? colors.error : null),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _row(BuildContext context, _Activity view, ActivityEntry entry) {
@@ -474,9 +550,11 @@ class _Capture {
 class _RequestDetailPageState extends State<RequestDetailPage> {
   // The summary rows whose values may be too long to share a line with the title.
   static const _stackedRows = ['URL', 'Original URL', 'Connection ID', 'Stream ID', 'Parent record ID', 'App', 'Error', 'Note'];
+  static const _copyBodyLimit = 256 * 1024;
 
   String _part = 'Response';
   bool _busy = false;
+  int _copySequence = 0;
   int? _session;
   late Json? _cachedConnection = widget.connection;
 
@@ -518,6 +596,73 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     setState(() => _busy = true);
     await box.act('capture.export', {'format': 'curl', 'id': widget.id});
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _copyAs(RequestCodeFormat format, _Capture capture) async {
+    final box = context.box;
+    if (_busy || box.remote || _session != box.sessionRevision) return;
+    final request = capture.request;
+    final preview = capture.preview(response: false);
+    final previewText = preview['text'] as String? ?? '';
+    final previewEncoding = preview['encoding'] as String? ?? 'text';
+    final declaredBytes = (request['bodyBytes'] as num?)?.toInt() ?? 0;
+    final hasBody = declaredBytes > 0 || previewText.isNotEmpty;
+
+    List<int>? bodyBytes;
+    var bodyOmitted = false;
+
+    if (hasBody) {
+      if (request['bodyComplete'] != true || request['bodyTruncated'] == true || declaredBytes > _copyBodyLimit) {
+        bodyOmitted = true;
+      } else if (preview['hasMore'] != true && previewText.isNotEmpty) {
+        bodyBytes = previewEncoding == 'base64' ? base64.decode(previewText) : utf8.encode(previewText);
+      } else if (widget.id != null) {
+        final readerId = 'copy-body-${DateTime.now().microsecondsSinceEpoch}-${++_copySequence}';
+        setState(() => _busy = true);
+        try {
+          final collected = <int>[];
+          var offset = 0;
+          while (collected.length <= _copyBodyLimit) {
+            final page = json(await box.call('capture.body', {
+              'readerId': readerId, 'id': widget.id, 'direction': 'request', 'offset': offset, 'source': 'decoded',
+            }));
+            if (!mounted || box.remote || _session != box.sessionRevision) return;
+            final pageError = page['error'] as String? ?? '';
+            if (pageError.isNotEmpty) {
+              bodyOmitted = true;
+              break;
+            }
+            final text = page['text'] as String? ?? '';
+            final encoding = page['encoding'] as String? ?? 'text';
+            final chunk = encoding == 'base64' ? base64.decode(text) : utf8.encode(text);
+            if (collected.length + chunk.length > _copyBodyLimit) {
+              bodyOmitted = true;
+              break;
+            }
+            collected.addAll(chunk);
+            final hasMore = page['hasMore'] == true;
+            final nextOffset = (page['nextOffset'] as num?)?.toInt() ?? offset;
+            if (!hasMore || nextOffset <= offset) break;
+            offset = nextOffset;
+          }
+          if (!bodyOmitted) bodyBytes = collected;
+        } catch (_) {
+          bodyOmitted = true;
+        } finally {
+          unawaited(box.call('capture.body.close', {'readerId': readerId}).catchError((_) => false));
+          if (mounted) setState(() => _busy = false);
+        }
+        if (!mounted || box.remote || _session != box.sessionRevision) return;
+      } else {
+        bodyOmitted = true;
+      }
+    }
+
+    final code = generateRequestCode(format, RequestCodeInput.fromCapture(request, bodyBytes: bodyBytes));
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) {
+      box.messages.add(context.tr(bodyOmitted ? 'Copied (body omitted)' : 'Copied'));
+    }
   }
 
   Widget _page({required List<Widget> children, List<IconButtonData> actions = const [],
@@ -750,6 +895,12 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
             direction: capture.direction == 'server' ? 'server' : 'client', opcode: (capture.metadata['opcode'] as num?)?.toInt() ?? 1)) : null),
       if (ruleActions.length == 1) ruleActions.single
       else if (ruleActions.length > 1) PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Create rule'), subItems: ruleActions),
+      if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.copy, label: context.tr('Copy as'), subItems: [
+        PopupMenuItem(label: context.tr('Copy as cURL'), onPressed: !_busy ? () => _copyAs(RequestCodeFormat.curl, capture) : null),
+        PopupMenuItem(label: context.tr('Copy as fetch'), onPressed: !_busy ? () => _copyAs(RequestCodeFormat.fetch, capture) : null),
+        PopupMenuItem(label: context.tr('Copy as Python requests'), onPressed: !_busy ? () => _copyAs(RequestCodeFormat.pythonRequests, capture) : null),
+        PopupMenuItem(label: context.tr('Copy as HTTP raw'), onPressed: !_busy ? () => _copyAs(RequestCodeFormat.rawHttp, capture) : null),
+      ]),
       if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.split, label: context.tr('Compare with...'),
         onPressed: !_busy ? _compare : null),
       if (linked) PopupMenuItem(glyph: AppGlyphs.block, label: context.tr('Close underlying connection'),

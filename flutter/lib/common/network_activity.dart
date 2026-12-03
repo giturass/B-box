@@ -138,6 +138,51 @@ class ActivityEntry {
   bool get supportsHAR => capture != null && capture!['domainOnly'] != true &&
       (capture!['protocol'] as String? ?? '').startsWith('HTTP/');
 
+  String get host {
+    String cleanHost(String raw) {
+      final trimmed = raw.trim().toLowerCase();
+      if (trimmed.isEmpty) return '';
+      if (trimmed.startsWith('[')) {
+        final end = trimmed.indexOf(']');
+        if (end > 1) return trimmed.substring(1, end);
+      }
+      final colon = trimmed.lastIndexOf(':');
+      if (colon > 0 && !trimmed.substring(0, colon).contains(':')) {
+        return trimmed.substring(0, colon);
+      }
+      return trimmed;
+    }
+
+    if (capture != null) {
+      final direct = cleanHost(capture!['host']?.toString() ?? '');
+      if (direct.isNotEmpty) return direct;
+      final urlHost = cleanHost(Uri.tryParse(capture!['url']?.toString() ?? '')?.host ?? '');
+      if (urlHost.isNotEmpty) return urlHost;
+      final dest = cleanHost(capture!['destination']?.toString() ?? '');
+      if (dest.isNotEmpty) return dest;
+      return 'Other';
+    }
+    final domain = cleanHost(connection!['domain']?.toString() ?? '');
+    if (domain.isNotEmpty) return domain;
+    final dest = cleanHost(connection!['destination']?.toString() ?? '');
+    if (dest.isNotEmpty) return dest;
+    return 'Other';
+  }
+
+  bool get isError {
+    if (capture == null) return false;
+    final status = (capture!['status'] as num?)?.toInt() ?? 0;
+    if (status >= 400) return true;
+    return (capture!['error'] as String? ?? '').isNotEmpty;
+  }
+
+  int get totalBytes {
+    if (capture != null) {
+      return ((capture!['bytes'] as num?) ?? 0).toInt();
+    }
+    return ((connection!['uploadTotal'] as num? ?? 0) + (connection!['downloadTotal'] as num? ?? 0)).toInt();
+  }
+
   num? rank(String sort) => switch (sort) {
     'Duration' => capture != null
         ? (capture!['durationMs'] as num? ?? 0)
@@ -152,6 +197,60 @@ class ActivityEntry {
     'Download' => (capture != null ? capture!['responseBytes'] : connection!['downloadTotal']) as num?,
     _ => (capture != null ? capture!['startedAt'] : connection!['createdAt']) as num? ?? 0,
   };
+}
+
+class HostActivityGroup {
+  const HostActivityGroup({
+    required this.host,
+    required this.entries,
+    required this.activeCount,
+    required this.errorCount,
+    required this.totalBytes,
+  });
+
+  final String host;
+  final List<ActivityEntry> entries;
+  final int activeCount;
+  final int errorCount;
+  final int totalBytes;
+}
+
+/// Groups activity entries by host while preserving the first-seen host order
+/// produced by the active sort mode.
+List<HostActivityGroup> groupActivityByHost(List<ActivityEntry> entries) {
+  final buckets = <String, List<ActivityEntry>>{};
+  final order = <String>[];
+  for (final entry in entries) {
+    final host = entry.host;
+    final list = buckets[host];
+    if (list == null) {
+      order.add(host);
+      buckets[host] = [entry];
+    } else {
+      list.add(entry);
+    }
+  }
+  return [
+    for (final host in order)
+      () {
+        final items = buckets[host]!;
+        var activeCount = 0;
+        var errorCount = 0;
+        var total = 0;
+        for (final item in items) {
+          if (item.active) activeCount++;
+          if (item.isError) errorCount++;
+          total += item.totalBytes;
+        }
+        return HostActivityGroup(
+          host: host,
+          entries: items,
+          activeCount: activeCount,
+          errorCount: errorCount,
+          totalBytes: total,
+        );
+      }(),
+  ];
 }
 
 enum _TermKind { word, method, status, type, host, header, body, duration, size }
