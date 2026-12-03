@@ -1536,13 +1536,21 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('activity-structured-filters')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('filter-method-POST')));
-    await tester.tap(find.byKey(const ValueKey('filter-status-5xx')));
-    await tester.tap(find.byKey(const ValueKey('filter-type-json')));
-    await tester.tap(find.byKey(const ValueKey('filter-min-ms-500')));
     final formScrollable = find.descendant(of: find.byType(FormPage), matching: find.byType(Scrollable)).first;
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('filter-body')), 200, scrollable: formScrollable);
+    Future<void> tapInForm(String key) async {
+      final target = find.byKey(ValueKey(key));
+      await tester.scrollUntilVisible(target, 160, scrollable: formScrollable);
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pump();
+    }
+    await tapInForm('filter-method-POST');
+    await tapInForm('filter-status-5xx');
+    await tapInForm('filter-type-json');
+    await tapInForm('filter-min-ms-500');
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('filter-header')), 160, scrollable: formScrollable);
     await tester.enterText(find.byKey(const ValueKey('filter-header')), 'authorization');
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('filter-body')), 160, scrollable: formScrollable);
     await tester.enterText(find.byKey(const ValueKey('filter-body')), 'bad gateway');
     await tester.tap(find.byTooltip('Save').last);
     await tester.pumpAndSettle();
@@ -1551,12 +1559,14 @@ void main() {
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'],
       'method:POST status:5xx type:json header:authorization body:"bad gateway" min-ms:500');
 
+    await tester.ensureVisible(find.byKey(const ValueKey('active-filter-method')));
     await tester.tap(find.byKey(const ValueKey('active-filter-method')));
     await tester.pumpAndSettle();
     expect(find.text('Filters (5)'), findsOneWidget);
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'],
       'status:5xx type:json header:authorization body:"bad gateway" min-ms:500');
 
+    await tester.ensureVisible(find.byKey(const ValueKey('active-filter-clear')));
     await tester.tap(find.byKey(const ValueKey('active-filter-clear')));
     await tester.pumpAndSettle();
     expect(find.text('Filters'), findsOneWidget);
