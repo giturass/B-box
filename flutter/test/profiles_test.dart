@@ -1205,7 +1205,7 @@ void main() {
     expect(find.byType(SubscriptionForm), findsOneWidget);
     expect(find.byType(ProfileForm), findsNothing);
     expect(find.descendant(of: find.byType(SubscriptionForm), matching: find.text('Profile file')), findsOneWidget);
-    expect(find.textContaining('Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.'), findsOneWidget);
+    expect(find.textContaining('Complete sing-box JSON configurations are imported as a new remote profile.'), findsOneWidget);
     expect(find.text('This URL must serve a sing-box JSON configuration.'), findsNothing);
     const url = 'https://example.org/subscribe?token=a%26b';
     await tester.enterText(find.byType(TextFormField).at(0), '  Node subscription  ');
@@ -1268,6 +1268,51 @@ void main() {
       'added': 4, 'skipped': 7,
       'warnings': [{'reason': 'the transport of this node is not supported by this core', 'count': 7}],
     }), '已导入节点: 4, 已跳过: 7\n当前内核不支持此节点的传输方式: 7');
+    expect(subscriptionReportMessage(tester.element(find.byType(HomePage)), {
+      'kind': 'profile', 'profileId': 9, 'name': 'Remote Box',
+    }), 'Remote Box\n已作为新的远程配置导入。');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sing-box JSON URL imports report new remote profile and SubscriptionsPage imports stay nodes-only', (tester) async {
+    final messages = <String>[];
+    final imports = <Json>[];
+    final box = await _mount(tester, profiles: [_default], selected: 3,
+      nodes: {'profileId': 3, 'profileRevision': 'default-r', 'nodes': []}, handler: (call) async {
+      if (call.method == 'subscriptions.list') return const [];
+      if (call.method == 'subscriptions.import') {
+        final args = json(call.arguments);
+        imports.add(args);
+        if (args['nodesOnly'] == true) {
+          return {'kind': 'subscription', 'added': 2, 'skipped': 0, 'warnings': [], 'source': {'id': 'src-1'}};
+        }
+        return {'kind': 'profile', 'profileId': 9, 'name': args['name']};
+      }
+      return null;
+    });
+    final listener = box.messages.stream.listen(messages.add);
+    addTearDown(listener.cancel);
+
+    openSubscriptionImport(tester.element(find.byType(HomePage)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(0), 'Remote sing-box');
+    await tester.enterText(find.byType(TextFormField).at(1), 'https://example.org/config.json');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(imports.last['nodesOnly'], isNull);
+    expect(messages.last, 'Remote sing-box\nImported as a new remote profile.');
+
+    openForm(tester.element(find.byType(HomePage)), const SubscriptionsPage(profile: _default));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(SubscriptionsPage), matching: find.byTooltip('Import from URL')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Only proxy nodes are imported from the URL'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).at(0), 'Nodes only');
+    await tester.enterText(find.byType(TextFormField).at(1), 'https://example.org/nodes.json');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(imports.last['nodesOnly'], isTrue);
+    expect(messages.last, 'Nodes only\nNodes imported: 2, Skipped: 0');
     expect(tester.takeException(), isNull);
   });
 

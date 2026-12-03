@@ -26,7 +26,7 @@ internal object ProfileContent {
 
     /** A profile is checked as the complete configuration the core runs. */
     fun validate(content: String) {
-        Libbox.checkConfig(content)
+        Libbox.checkConfig(ProfileFormat.stripBom(content))
     }
 
     fun requireStableService(status: Status = BoxService.currentStatus) {
@@ -47,6 +47,7 @@ internal object ProfileContent {
         beforeCommit: () -> Unit = {},
         beforeSave: suspend () -> Unit = { requireStableService() },
         normalizeTemplateAuto: Boolean = false,
+        preserveLocalNodes: Boolean = true,
         applySelected: suspend (recover: Boolean) -> Unit,
     ) {
         val file = File(profile.typed.path)
@@ -54,8 +55,9 @@ internal object ProfileContent {
         if (expectedRevision != null) {
             require(previous != null && revision(previous) == expectedRevision) { "Configuration changed; reload it before saving" }
         }
-        val removed = Libbox.preserveUIConfigNodes(content, Libbox.removeUIRetiredCaptureOptions(content)).value
-        val preserved = Libbox.preserveUIConfigNodes(previous.orEmpty(), removed).value
+        val normalized = ProfileFormat.stripBom(content)
+        val removed = Libbox.preserveUIConfigNodes(normalized, Libbox.removeUIRetiredCaptureOptions(normalized)).value
+        val preserved = if (preserveLocalNodes) Libbox.preserveUIConfigNodes(previous.orEmpty(), removed).value else removed
         val cleaned = if (normalizeTemplateAuto) {
             ProfileDefaultTemplate.normalizeAutoGroup(preserved, profile.typed.type, profile.typed.isDefault)
         } else preserved

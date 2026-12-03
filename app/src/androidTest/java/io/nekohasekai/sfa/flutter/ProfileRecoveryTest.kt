@@ -1382,11 +1382,14 @@ class ProfileRecoveryTest {
                 assertEquals(setOf("upstream", "local-node"), (0 until selector.getJSONArray("outbounds").length()).map { selector.getJSONArray("outbounds").getString(it) }.toSet())
                 assertTrue(profiles.get(id).typed.lastUpdated.time > 0L)
 
-                server.content = JSONObject(socksSubscription("updated-upstream"))
-                    .put("log", JSONObject().put("level", "debug"))
-                    .put("inbounds", JSONArray().put(JSONObject().put("type", "mixed").put("listen", "0.0.0.0").put("listen_port", 1)))
-                    .put("route", JSONObject().put("final", "subscription-group"))
-                    .toString()
+                server.content = """
+                    proxies:
+                      - name: updated-upstream
+                        type: socks5
+                        server: 127.0.0.1
+                        port: 1080
+                    log-level: debug
+                """.trimIndent()
                 val scheduled = profiles.get(id)
                 scheduled.typed.autoUpdate = true
                 scheduled.typed.lastUpdated = Date(0)
@@ -2697,6 +2700,103 @@ class ProfileRecoveryTest {
         assertTrue(runCatching { io.nekohasekai.sfa.utils.CommandTarget.requireLocalSession(session) }.isFailure)
     }
 
+    @Test fun singBoxJsonUrlImportsAsRemoteProfileAndUpdatesFullConfiguration() = withPausedScheduledUpdates {
+        val initialRemote = """{
+            "log":{"level":"info"},
+            "inbounds":[{"type":"mixed","tag":"remote-in","listen":"127.0.0.1","listen_port":0}],
+            "outbounds":[
+                {"type":"socks","tag":"remote-node-1","server":"127.0.0.1","server_port":1080},
+                {"type":"selector","tag":"remote-proxy","outbounds":["remote-node-1","remote-direct"]},
+                {"type":"direct","tag":"remote-direct"}
+            ],
+            "route":{"final":"remote-proxy"}
+        }"""
+        val updatedRemote = """{
+            "log":{"level":"warn"},
+            "inbounds":[{"type":"mixed","tag":"remote-in-v2","listen":"127.0.0.1","listen_port":0}],
+            "outbounds":[
+                {"type":"socks","tag":"remote-node-2","server":"127.0.0.1","server_port":1081},
+                {"type":"selector","tag":"remote-proxy-v2","outbounds":["remote-node-2","remote-direct"]},
+                {"type":"direct","tag":"remote-direct"}
+            ],
+            "route":{"final":"remote-proxy-v2"}
+        }"""
+        val backgroundRemote = """{
+            "log":{"level":"error"},
+            "outbounds":[
+                {"type":"socks","tag":"remote-node-3","server":"127.0.0.1","server_port":1082},
+                {"type":"direct","tag":"remote-direct"}
+            ],
+            "route":{"final":"remote-node-3"}
+        }"""
+        SubscriptionServer(0xFEFF.toChar().toString() + initialRemote).use { server ->
+            withRunningProfile { activity, profiles, selectedId ->
+                val beforeSelected = profiles.read(selectedId)
+                val subscriptions = nodeSubscriptions(activity)
+                val imported = subscriptions.importSubscription(
+                    subscriptionArgs(profiles, selectedId, "Remote sing-box", server.url, autoUpdate = true),
+                )
+                assertEquals("profile", imported["kind"])
+                val remoteId = (imported["profileId"] as Number).toLong()
+                assertNotEquals(selectedId, remoteId)
+                try {
+                    assertEquals(beforeSelected, profiles.read(selectedId))
+                    val remote = profiles.get(remoteId)
+                    assertEquals(TypedProfile.Type.Remote, remote.typed.type)
+                    assertEquals(server.url, remote.typed.remoteURL)
+                    assertTrue(remote.typed.autoUpdate)
+                    assertEquals(15, remote.typed.autoUpdateInterval)
+                    assertTrue(remote.typed.lastUpdated.time > 0L)
+                    val importedConfig = configuration(profiles.read(remoteId))
+                    assertEquals("info", importedConfig.getJSONObject("log").getString("level"))
+                    assertEquals("remote-proxy", importedConfig.getJSONObject("route").getString("final"))
+                    assertEquals("remote-in", importedConfig.getJSONArray("inbounds").getJSONObject(0).getString("tag"))
+
+                    // Manual update replaces the full sing-box JSON configuration.
+                    server.content = updatedRemote
+                    profiles.update(remoteId)
+                    val manualConfig = configuration(profiles.read(remoteId))
+                    assertEquals("warn", manualConfig.getJSONObject("log").getString("level"))
+                    assertEquals("remote-proxy-v2", manualConfig.getJSONObject("route").getString("final"))
+                    assertEquals("remote-in-v2", manualConfig.getJSONArray("inbounds").getJSONObject(0).getString("tag"))
+                    assertTrue(configurationNodes(profiles.read(remoteId)).any { it.optString("tag") == "remote-node-2" })
+                    assertFalse(configurationNodes(profiles.read(remoteId)).any { it.optString("tag") == "remote-node-1" })
+
+                    // Scheduled background update replaces the full sing-box JSON configuration.
+                    server.content = backgroundRemote
+                    val due = profiles.get(remoteId)
+                    due.typed.lastUpdated = Date(0)
+                    ProfileManager.update(due)
+                    assertTrue(UpdateProfileWork.updateProfiles(activity.applicationContext))
+                    val bgConfig = configuration(profiles.read(remoteId))
+                    assertEquals("error", bgConfig.getJSONObject("log").getString("level"))
+                    assertEquals("remote-node-3", bgConfig.getJSONObject("route").getString("final"))
+                    assertFalse(bgConfig.has("inbounds"))
+
+                    // Invalid sing-box JSON is rejected without touching the existing remote profile.
+                    val beforeInvalid = profiles.read(remoteId)
+                    val beforeInvalidUpdatedAt = profiles.get(remoteId).typed.lastUpdated.time
+                    server.content = """{"route":{"final":"missing-outbound"},"outbounds":[{"type":"socks","tag":"s1","server":"127.0.0.1","server_port":1080}]}"""
+                    assertNotNull(runCatching { profiles.update(remoteId) }.exceptionOrNull())
+                    assertEquals(beforeInvalid, profiles.read(remoteId))
+                    assertEquals(beforeInvalidUpdatedAt, profiles.get(remoteId).typed.lastUpdated.time)
+
+                    // Explicit nodesOnly import still extracts only proxy nodes into the selected profile.
+                    server.content = initialRemote
+                    val nodesResult = subscriptions.importSubscription(
+                        subscriptionArgs(profiles, selectedId, "Nodes only from sing-box", server.url) + mapOf("nodesOnly" to true),
+                    )
+                    assertEquals("subscription", nodesResult["kind"])
+                    assertEquals(1, (nodesResult["added"] as Number).toInt())
+                    assertTrue(configurationNodes(profiles.read(selectedId)).any { it.optString("tag") == "remote-node-1" })
+                    assertFalse(configuration(profiles.read(selectedId)).has("log"))
+                } finally {
+                    profiles.delete(remoteId)
+                }
+            }
+        }
+    }
+
     @Test fun stoppedAndUnselectedUpdatesPreserveServiceState() = withPausedScheduledUpdates {
         SubscriptionServer(JSONObject(socksSubscription()).put("log", JSONObject().put("disabled", true)).toString()).use { server ->
             withRunningProfile(server.url) { activity, profiles, id ->
@@ -2704,7 +2804,7 @@ class ProfileRecoveryTest {
                 try {
                     profiles.update(other)
                     assertEquals(listOf("upstream"), configurationNodes(profiles.read(other)).map { it.optString("tag") })
-                    assertFalse(configuration(profiles.read(other)).has("log"))
+                    assertTrue(configuration(profiles.read(other)).getJSONObject("log").getBoolean("disabled"))
                     assertEquals(id, Settings.selectedProfile)
                     assertEquals(Status.Started, activity.serviceStatus.value)
 
@@ -2715,7 +2815,7 @@ class ProfileRecoveryTest {
                     ProfileManager.update(unselected)
                     assertTrue(UpdateProfileWork.updateProfiles(activity.applicationContext))
                     assertEquals(listOf("background-node"), configurationNodes(profiles.read(other)).map { it.optString("tag") })
-                    assertFalse(configuration(profiles.read(other)).has("log"))
+                    assertEquals("warn", configuration(profiles.read(other)).getJSONObject("log").getString("level"))
                     assertEquals(id, Settings.selectedProfile)
                     assertEquals(Status.Started, activity.serviceStatus.value)
                     val updatedUnselected = profiles.get(other)

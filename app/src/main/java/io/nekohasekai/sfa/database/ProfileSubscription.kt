@@ -27,6 +27,18 @@ internal data class ProfileSubscription(
         return profile
     }
 
+    internal data class ResolvedUpdate(val content: String, val fullConfig: Boolean)
+
+    /** Use only after [currentLocked] accepts the download, under the same content lock. */
+    fun resolvedContentLocked(profile: Profile, incoming: String): ResolvedUpdate {
+        require(profile.id == id && profile.typed.path == path) { "Profile changed during download; refresh and retry" }
+        return when (val detected = ProfileFormat.classify(incoming)) {
+            is ProfileFormat.Result.Config -> ResolvedUpdate(detected.content, fullConfig = true)
+            is ProfileFormat.Result.InvalidConfig -> throw detected.error
+            ProfileFormat.Result.NotConfig -> ResolvedUpdate(mergedContentLocked(profile, incoming), fullConfig = false)
+        }
+    }
+
     /** Use only after [currentLocked] accepts the download, under the same content lock. */
     fun mergedContentLocked(profile: Profile, incoming: String): String {
         require(profile.id == id && profile.typed.path == path) { "Profile changed during download; refresh and retry" }

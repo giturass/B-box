@@ -323,7 +323,7 @@ class _AddProfilePageState extends State<AddProfilePage> {
           ListItem(leading: GlyphIcon(item.$2), title: Text(context.tr(item.$1)), onTap: _loading ? null : () => _import(item.$1)),
         ListItem(leading: const GlyphIcon(AppGlyphs.add), title: Text(context.tr('New profile')),
           onTap: _loading ? null : () => _createProfile(context)),
-      ], footer: context.tr('Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.')),
+      ], footer: context.tr('Complete sing-box JSON configurations are imported as a new remote profile. Other formats (Clash, node links, Base64) import proxy nodes into the selected profile.')),
     ],
   );
 }
@@ -358,7 +358,7 @@ class _ProfileFormState extends State<ProfileForm> {
     if (!_remote) return null;
     final uri = Uri.tryParse(_url.text.trim());
     if (uri == null || !['http', 'https'].contains(uri.scheme) || uri.host.isEmpty) {
-      return (field: 'url', message: context.tr('Node subscription URL'));
+      return (field: 'url', message: context.tr('Configuration or subscription URL'));
     }
     if (_auto && (int.tryParse(_interval.text) ?? 0) < 15) {
       return (field: 'interval', message: context.tr('At least 15 minutes'));
@@ -402,10 +402,10 @@ class _ProfileFormState extends State<ProfileForm> {
             FormRow(title: context.tr('Remote'), onPressed: () => setState(() => _remote = !_remote),
             trailing: Switch(value: _remote, onChanged: (value) => setState(() => _remote = value))),
           if (_remote) FormRow(title: context.tr('URL'), invalid: issue?.field == 'url',
-            trailing: FormRowTextField(controller: _url, hintText: context.tr('Node subscription URL'),
+            trailing: FormRowTextField(controller: _url, hintText: context.tr('Configuration or subscription URL'),
               keyboardType: TextInputType.url, textInputAction: TextInputAction.next,
               autocorrect: false, enableSuggestions: false, onChanged: _changed)),
-        ], footer: _remote ? context.tr('Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.') : null),
+        ], footer: _remote ? context.tr('Remote sing-box JSON profiles update the full configuration; node subscriptions update only their own nodes.') : null),
         if (_remote) generateSection(items: [
           FormRow(title: context.tr('Auto update'), onPressed: () => setState(() => _auto = !_auto),
             trailing: Switch(value: _auto, onChanged: (value) => setState(() => _auto = value))),

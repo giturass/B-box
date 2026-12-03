@@ -4,6 +4,7 @@ import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.database.Profile
 import io.nekohasekai.sfa.database.ProfileContent
 import io.nekohasekai.sfa.database.ProfileDefaultTemplate
+import io.nekohasekai.sfa.database.ProfileFormat
 import io.nekohasekai.sfa.database.ProfileManager
 import io.nekohasekai.sfa.database.ProfileNodeSubscription
 import io.nekohasekai.sfa.database.ProfileNodeSubscriptionWarning
@@ -27,7 +28,14 @@ internal class BoxNodeSubscriptions(
         val sources: List<ProfileNodeSubscription>, val source: ProfileNodeSubscription,
         val importing: Boolean,
     )
-    internal data class PreparedImport(val snapshot: Snapshot)
+    internal data class ImportMeta(
+        val name: String,
+        val url: String,
+        val autoUpdate: Boolean,
+        val interval: Int,
+        val nodesOnly: Boolean,
+    )
+    internal data class PreparedImport(val meta: ImportMeta, val snapshot: Snapshot?)
 
     private suspend fun profile(id: Long): Profile = ProfileManager.get(id) ?: error("Profile no longer exists")
 
@@ -47,21 +55,56 @@ internal class BoxNodeSubscriptions(
     }
 
     suspend fun prepareImport(args: Map<String, Any?>): PreparedImport = ProfileContent.mutex.withLock {
-        val id = (args["profileId"] as? Number)?.toLong() ?: error("Missing target profile")
-        require(id == Settings.selectedProfile) { "Selected profile changed; reload it before saving" }
-        val profile = profile(id)
-        val revision = ProfileContent.revision(File(profile.typed.path).readText())
-        require(args["profileRevision"] == revision) { "Configuration changed; reload it before saving" }
-        val url = (args["url"] as? String)?.trim().orEmpty()
-        val existing = profile.typed.subscriptions.firstOrNull { it.url == url }
-        PreparedImport(Snapshot(id, profile.typed.path, revision, profile.typed.subscriptions,
-            metadata(args, existing), importing = true))
+        val nodesOnly = args["nodesOnly"] == true
+        val parsed = metadata(args)
+        val meta = ImportMeta(parsed.name, parsed.url, parsed.autoUpdate, parsed.interval, nodesOnly)
+        val id = (args["profileId"] as? Number)?.toLong()
+        val snapshot = if (id != null) {
+            require(id == Settings.selectedProfile) { "Selected profile changed; reload it before saving" }
+            val profile = profile(id)
+            val revision = ProfileContent.revision(File(profile.typed.path).readText())
+            require(args["profileRevision"] == revision) { "Configuration changed; reload it before saving" }
+            val existing = profile.typed.subscriptions.firstOrNull { it.url == parsed.url }
+            Snapshot(id, profile.typed.path, revision, profile.typed.subscriptions,
+                metadata(args, existing), importing = true)
+        } else {
+            require(!nodesOnly) { "Missing target profile" }
+            null
+        }
+        PreparedImport(meta, snapshot)
     }
 
-    suspend fun downloadImport(prepared: PreparedImport): String = download(prepared.snapshot.source.url)
+    suspend fun downloadImport(prepared: PreparedImport): String = download(prepared.meta.url)
 
-    suspend fun commitImport(prepared: PreparedImport, content: String, beforeCommit: () -> Unit = {}): Map<String, Any> =
-        commit(prepared.snapshot, content, beforeCommit)
+    suspend fun commitImport(prepared: PreparedImport, content: String, beforeCommit: () -> Unit = {}): Map<String, Any> {
+        beforeCommit()
+        currentCoroutineContext().ensureActive()
+        if (!prepared.meta.nodesOnly) {
+            when (val detected = ProfileFormat.classify(content)) {
+                is ProfileFormat.Result.Config -> {
+                    val profiles = BoxProfiles(beforeApply = beforeApply, download = download, applySelected = applySelected)
+                    val createdId = profiles.savePrepared(
+                        BoxProfiles.PreparedSave(
+                            id = 0L,
+                            name = prepared.meta.name,
+                            url = prepared.meta.url,
+                            interval = prepared.meta.interval,
+                            autoUpdate = prepared.meta.autoUpdate,
+                            content = detected.content,
+                            updatedAt = System.currentTimeMillis(),
+                            expectedRevision = null,
+                        ),
+                        beforeCommit = beforeCommit,
+                    )
+                    return mapOf("kind" to "profile", "profileId" to createdId, "name" to prepared.meta.name)
+                }
+                is ProfileFormat.Result.InvalidConfig -> throw detected.error
+                ProfileFormat.Result.NotConfig -> Unit
+            }
+        }
+        val snapshot = prepared.snapshot ?: error("Select a profile first")
+        return commit(snapshot, content, beforeCommit)
+    }
 
     suspend fun importSubscription(args: Map<String, Any?>): Map<String, Any> {
         val prepared = prepareImport(args)
@@ -111,7 +154,7 @@ internal class BoxNodeSubscriptions(
         ProfileContent.replaceLocked(profile, update.config, expectedRevision = snapshot.revision, subscriptions = sources,
             beforeCommit = beforeCommit, beforeSave = beforeApply, applySelected = applySelected)
         io.nekohasekai.sfa.bg.UpdateProfileWork.reconfigureUpdater()
-        mapOf("added" to update.added, "skipped" to source.skipped, "warnings" to source.warnings.map { it.toWire() }, "source" to source.toWire())
+        mapOf("kind" to "subscription", "added" to update.added, "skipped" to source.skipped, "warnings" to source.warnings.map { it.toWire() }, "source" to source.toWire())
     }
 
     suspend fun save(args: Map<String, Any?>, beforeCommit: () -> Unit = {}) = ProfileContent.mutex.withLock {

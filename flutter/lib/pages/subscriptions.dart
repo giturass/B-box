@@ -13,11 +13,20 @@ List<String> _subscriptionWarnings(BuildContext context, Json result) => [
       '${context.tr(warning['reason'] as String)}: ${_subscriptionCount(warning['count'])}',
 ];
 
-String subscriptionReportMessage(BuildContext context, Json result, {String? name}) => [
-  if (name != null && name.isNotEmpty) name,
-  '${context.tr('Nodes imported')}: ${_subscriptionCount(result['added'])}, ${context.tr('Skipped')}: ${_subscriptionCount(result['skipped'])}',
-  ..._subscriptionWarnings(context, result),
-].join('\n');
+String subscriptionReportMessage(BuildContext context, Json result, {String? name}) {
+  if (result['kind'] == 'profile') {
+    final title = name != null && name.isNotEmpty ? name : result['name'] as String?;
+    return [
+      if (title != null && title.isNotEmpty) title,
+      context.tr('Imported as a new remote profile.'),
+    ].join('\n');
+  }
+  return [
+    if (name != null && name.isNotEmpty) name,
+    '${context.tr('Nodes imported')}: ${_subscriptionCount(result['added'])}, ${context.tr('Skipped')}: ${_subscriptionCount(result['skipped'])}',
+    ..._subscriptionWarnings(context, result),
+  ].join('\n');
+}
 
 /// Each source owns its nodes, so updating one source keeps the others.
 Future<void> updateProfileSubscriptions(BuildContext context, Json profile, {bool Function()? canContinue}) async {
@@ -43,15 +52,25 @@ Future<void> updateProfileSubscriptions(BuildContext context, Json profile, {boo
 Future<bool> openSubscriptionImport(BuildContext context, [Json initial = const {}]) =>
     _openSubscriptionImport(context, initial);
 
+Future<bool> openNodeSubscriptionImport(BuildContext context, [Json initial = const {}]) =>
+    _openSubscriptionImport(context, initial, nodesOnly: true);
+
 Future<bool> openSubscriptionIntent(BuildContext context, Json initial) =>
     _openSubscriptionImport(context, initial, restoreInterruptedIntent: true);
 
-Future<bool> _openSubscriptionImport(BuildContext context, Json initial, {bool restoreInterruptedIntent = false}) async {
+Future<bool> _openSubscriptionImport(BuildContext context, Json initial,
+    {bool restoreInterruptedIntent = false, bool nodesOnly = false}) async {
   if (!context.mounted) return false;
   final box = context.box;
   if (box.remote) return false;
   final profile = box.selectedProfile;
-  if (profile == null) { box.report(StateError(context.tr('Select a profile first'))); return false; }
+  if (profile == null) {
+    if (nodesOnly) {
+      box.report(StateError(context.tr('Select a profile first')));
+      return false;
+    }
+    return await openForm<bool>(context, SubscriptionForm(initial: initial)) ?? false;
+  }
   final profileId = box.selectedProfileId, snapshot = box.selectedProfileNodes;
   final profileName = profileDisplayName(context, profile);
   final unavailable = context.tr('Profile revision unavailable');
@@ -62,7 +81,8 @@ Future<bool> _openSubscriptionImport(BuildContext context, Json initial, {bool r
     if (profileRevision is! String || profileRevision.isEmpty) throw StateError(unavailable);
     if (!context.mounted) return false;
     return await openForm<bool>(context, SubscriptionForm(
-      profileId: profileId, profileRevision: profileRevision, profileName: profileName, initial: initial,
+      profileId: profileId, profileRevision: profileRevision, profileName: profileName,
+      initial: initial, nodesOnly: nodesOnly,
     )) ?? false;
   } catch (error) {
     if (restoreInterruptedIntent && error is PlatformException &&
@@ -73,19 +93,20 @@ Future<bool> _openSubscriptionImport(BuildContext context, Json initial, {bool r
 }
 
 class SubscriptionForm extends StatefulWidget {
-  const SubscriptionForm({super.key, required this.profileId, required this.profileName,
-    this.profileRevision, this.initial = const {}});
-  final int profileId;
-  final String profileName;
+  const SubscriptionForm({super.key, this.profileId, this.profileName,
+    this.profileRevision, this.initial = const {}, this.nodesOnly = false});
+  final int? profileId;
+  final String? profileName;
   final String? profileRevision;
   final Json initial;
+  final bool nodesOnly;
   @override State<SubscriptionForm> createState() => _SubscriptionFormState();
 }
 
 class _SubscriptionFormState extends State<SubscriptionForm> {
   late final Json _initial;
-  late final int _profileId;
-  late final String _profileName;
+  late final int? _profileId;
+  late final String? _profileName;
   late final String? _profileRevision;
   late final Object? _sourceId;
   late final _name = TextEditingController(text: _initial['name'] as String? ?? '');
@@ -94,6 +115,7 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
   late bool _auto = _initial['autoUpdate'] != false;
   bool _saving = false, _attempted = false, _saved = false, _closed = false;
   bool get _editing => _sourceId != null;
+  bool get _nodesOnly => _editing || widget.nodesOnly;
   bool get _dirty => _name.text != (_initial['name'] as String? ?? '') ||
     _url.text != (_initial['url'] as String? ?? '') ||
     _interval.text != (_initial['interval'] ?? 60).toString() || _auto != (_initial['autoUpdate'] != false);
@@ -111,7 +133,7 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
     if (_name.text.trim().isEmpty) return (field: 'name', message: '${context.tr('Name')}: ${context.tr('Required')}');
     final uri = Uri.tryParse(_url.text.trim());
     if (uri == null || !['http', 'https'].contains(uri.scheme) || uri.host.isEmpty) {
-      return (field: 'url', message: context.tr('Node subscription URL'));
+      return (field: 'url', message: context.tr(_nodesOnly ? 'Node subscription URL' : 'Configuration or subscription URL'));
     }
     if (_auto && (int.tryParse(_interval.text) ?? 0) < 15) {
       return (field: 'interval', message: context.tr('At least 15 minutes'));
@@ -131,8 +153,9 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
       final interval = int.tryParse(_interval.text);
       final previousInterval = (_initial['interval'] as num?)?.toInt() ?? 60;
       final result = await box.call(_editing ? 'subscriptions.save' : 'subscriptions.import', {
-        'profileId': _profileId,
-        if (_editing) 'id': _sourceId else 'profileRevision': _profileRevision,
+        if (_profileId != null) 'profileId': _profileId,
+        if (_editing) 'id': _sourceId else if (_profileRevision != null) 'profileRevision': _profileRevision,
+        if (widget.nodesOnly) 'nodesOnly': true,
         'name': _name.text.trim(), 'url': _url.text.trim(), 'autoUpdate': _auto,
         'interval': interval != null && interval >= 15 ? interval : previousInterval >= 15 ? previousInterval : 60,
       });
@@ -165,16 +188,19 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
       saving: _saving || _saved, onSave: _save, error: issue?.message,
       children: [
         generateSection(items: [
-          ListItem(title: Text(context.tr('Profile')), subtitle: Text(_profileName)),
+          if (_profileName != null) ListItem(title: Text(context.tr('Profile')), subtitle: Text(_profileName)),
           FormRow(title: context.tr('Name'), invalid: issue?.field == 'name',
             trailing: FormRowTextField(controller: _name, hintText: context.tr('Required'),
               textInputAction: TextInputAction.next, onChanged: _changed)),
           FormRow(title: context.tr('URL'), invalid: issue?.field == 'url',
-            trailing: FormRowTextField(controller: _url, hintText: context.tr('Node subscription URL'),
+            trailing: FormRowTextField(controller: _url,
+              hintText: context.tr(_nodesOnly ? 'Node subscription URL' : 'Configuration or subscription URL'),
               keyboardType: TextInputType.url, textInputAction: TextInputAction.next,
               autocorrect: false, enableSuggestions: false, onChanged: _changed)),
         ], footer: [
-          context.tr('Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.'),
+          context.tr(_nodesOnly
+            ? 'Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.'
+            : 'Complete sing-box JSON configurations are imported as a new remote profile. Other formats (Clash, node links, Base64) import proxy nodes into the selected profile.'),
           context.tr('Supported nodes are imported. Unsupported node counts and reasons are shown after importing or updating.'),
         ].join(' ')),
         generateSection(items: [
@@ -187,7 +213,9 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly], onChanged: _changed)),
               Text(context.tr('minutes'), style: AppTextStyle.subheadline.of(context)),
             ])),
-        ], footer: context.tr('Updates replace this subscription\'s nodes and keep other sources and profile settings.')),
+        ], footer: context.tr(_nodesOnly
+          ? 'Updates replace this subscription\'s nodes and keep other sources and profile settings.'
+          : 'Remote sing-box JSON profiles update the full configuration; node subscriptions update only their own nodes.')),
         if (_editing) generateSection(items: [
           ListItem(title: Text(context.tr('Last updated')), subtitle: Text(
             (_initial['updatedAt'] as num? ?? 0) <= 0 ? context.tr('Unknown') : localDate(_initial['updatedAt']))),
@@ -278,7 +306,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
   Future<void> _add() async {
     if (!mounted || _adding || _busy.isNotEmpty || context.box.selectedProfileId != _profileId || context.box.remote) return;
     setState(() => _adding = true);
-    try { if (await openSubscriptionImport(context) && mounted) { await _load(); } }
+    try { if (await openNodeSubscriptionImport(context) && mounted) { await _load(); } }
     finally { if (mounted) setState(() => _adding = false); }
   }
 

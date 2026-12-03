@@ -84,9 +84,11 @@ class UpdateProfileWork {
                     val content = HTTPClient.getString(snapshot.url)
                     ProfileContent.mutex.withLock {
                         val current = snapshot.currentLocked()
+                        val resolved = snapshot.resolvedContentLocked(current, content)
                         val service = BackgroundProfileService(context)
                         try {
-                            ProfileContent.replaceLocked(current, snapshot.mergedContentLocked(current, content), updatedAt = Date(),
+                            ProfileContent.replaceLocked(current, resolved.content, updatedAt = Date(),
+                                preserveLocalNodes = !resolved.fullConfig,
                                 beforeSave = service::prepare, applySelected = service::apply)
                         } finally {
                             service.close()

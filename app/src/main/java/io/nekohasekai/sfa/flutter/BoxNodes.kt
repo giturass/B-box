@@ -7,6 +7,7 @@ import io.nekohasekai.sfa.constant.Status
 import io.nekohasekai.sfa.database.Profile
 import io.nekohasekai.sfa.database.ProfileContent
 import io.nekohasekai.sfa.database.ProfileDefaultTemplate
+import io.nekohasekai.sfa.database.ProfileFormat
 import io.nekohasekai.sfa.database.ProfileManager
 import io.nekohasekai.sfa.database.Settings
 import io.nekohasekai.sfa.utils.CommandTarget
@@ -57,10 +58,13 @@ internal class BoxNodes(
     fun parse(text: String): String = Libbox.parseUINodes(text).value
 
     /** A failed complete configuration must still be reported as a configuration error. */
-    fun detect(text: String, links: Boolean = false): String? = runCatching { parse(text) }.getOrNull()?.takeIf {
-        val parsed = JSONObject(it)
-        (if (links) parsed.optString("format") == "links" else parsed.optString("hint") != "config") &&
-            (parsed.optJSONArray("nodes")?.length() ?: 0) > 0
+    fun detect(text: String, links: Boolean = false): String? {
+        if (!links && ProfileFormat.classify(text) !is ProfileFormat.Result.NotConfig) return null
+        return runCatching { parse(text) }.getOrNull()?.takeIf {
+            val parsed = JSONObject(it)
+            (if (links) parsed.optString("format") == "links" else parsed.optString("hint") != "config") &&
+                (parsed.optJSONArray("nodes")?.length() ?: 0) > 0
+        }
     }
 
     private suspend fun selected(profileId: Long, expectedRevision: String? = null): Pair<Profile, String> {

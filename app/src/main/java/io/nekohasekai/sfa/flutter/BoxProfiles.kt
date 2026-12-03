@@ -8,6 +8,7 @@ import io.nekohasekai.sfa.database.Profile
 import io.nekohasekai.sfa.database.ProfileChange
 import io.nekohasekai.sfa.database.ProfileContent
 import io.nekohasekai.sfa.database.ProfileDefaultTemplate
+import io.nekohasekai.sfa.database.ProfileFormat
 import io.nekohasekai.sfa.database.ProfileManager
 import io.nekohasekai.sfa.database.ProfileNodeSubscription
 import io.nekohasekai.sfa.database.ProfileSubscription
@@ -275,7 +276,7 @@ internal class BoxProfiles(
         if (url.isNotEmpty()) validateUrl(url)
         val interval = (args["interval"] as? Number)?.toInt() ?: 60
         require(interval >= 15) { "Update interval must be at least 15 minutes" }
-        val content = args["content"] as? String ?: if (id == 0L) {
+        val content = (args["content"] as? String)?.let(ProfileFormat::stripBom) ?: if (id == 0L) {
             require(url.isEmpty()) { "Import node subscriptions into the selected profile" }
             Libbox.getUIDefaultConfig().value
         } else null
@@ -296,7 +297,7 @@ internal class BoxProfiles(
         val file = if (id == 0L) File(Application.application.filesDir, "configs/${UUID.randomUUID()}.json")
             else File(previousProfile!!.typed.path)
         val oldContent = if (file.exists()) file.readText() else null
-        val supplied = request.content ?: oldContent ?: error("Profile file is missing")
+        val supplied = ProfileFormat.stripBom(request.content ?: oldContent ?: error("Profile file is missing"))
         val cleaned = Libbox.preserveUIConfigNodes(supplied, Libbox.removeUIRetiredCaptureOptions(supplied)).value
         val preserved = Libbox.preserveUIConfigNodes(oldContent.orEmpty(), cleaned).value
         val profileType = if (request.url.isEmpty()) TypedProfile.Type.Local else TypedProfile.Type.Remote
@@ -364,7 +365,9 @@ internal class BoxProfiles(
     suspend fun commitUpdate(snapshot: ProfileSubscription, content: String, beforeCommit: () -> Unit = {}) = mutex.withLock {
         beforeCommit()
         val profile = snapshot.currentLocked()
-        ProfileContent.replaceLocked(profile, snapshot.mergedContentLocked(profile, content), updatedAt = Date(),
+        val resolved = snapshot.resolvedContentLocked(profile, content)
+        ProfileContent.replaceLocked(profile, resolved.content, updatedAt = Date(),
+            preserveLocalNodes = !resolved.fullConfig,
             beforeSave = { beforeCommit(); beforeApply() }, applySelected = applySelected)
     }
 
@@ -391,10 +394,13 @@ internal class BoxProfiles(
     }
 
     fun decode(data: ByteArray, name: String): Map<String, Any?> {
-        val text = data.toString(Charsets.UTF_8)
-        if (text.trimStart().let { it.startsWith("{") || it.startsWith("// b-box-local-nodes:") }) {
-            validate(text)
-            return mapOf("name" to name.substringBeforeLast('.'), "content" to text)
+        val text = ProfileFormat.stripBom(data.toString(Charsets.UTF_8))
+        if (ProfileFormat.looksLikeJsonDocument(text)) {
+            when (val detected = ProfileFormat.classify(text)) {
+                is ProfileFormat.Result.Config -> return mapOf("name" to name.substringBeforeLast('.'), "content" to detected.content)
+                is ProfileFormat.Result.InvalidConfig -> throw detected.error
+                ProfileFormat.Result.NotConfig -> throw IllegalArgumentException("Not a complete sing-box configuration")
+            }
         }
         val profile = Libbox.decodeProfileContent(data)
         validate(profile.config)
@@ -434,7 +440,7 @@ internal class BoxProfiles(
 
         fun validateUrl(value: String): String {
             val uri = URI(value)
-            require(uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank()) { "Enter an HTTP or HTTPS node subscription URL" }
+            require(uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank()) { "Enter an HTTP or HTTPS URL" }
             return value
         }
 
