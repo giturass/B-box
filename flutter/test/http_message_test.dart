@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:b_box_ui/common/http_message.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -72,5 +74,67 @@ void main() {
     expect(capturedHeader([{'name': 'CONTENT-type', 'value': 'application/problem+json; charset=utf-8'}], 'content-type'),
       'application/problem+json; charset=utf-8');
     expect(capturedHeader([], 'Content-Type'), '');
+  });
+
+  test('URL query parser preserves order, repeated names, fragments and invalid escapes', () {
+    final params = capturedQueryParams('https://api.test/search?q=hello+world&tag=a&tag=b&empty=&flag&bad=%ZZ#section');
+    expect(params.map((p) => p.name), ['q', 'tag', 'tag', 'empty', 'flag', 'bad']);
+    expect(params.map((p) => p.value), ['hello world', 'a', 'b', '', '', '%ZZ']);
+    expect(capturedQueryParams('https://api.test/no-query'), isEmpty);
+    expect(capturedQueryParams('https://api.test/path?#frag'), isEmpty);
+  });
+
+  test('URL-encoded form parser decodes pairs and trims trailing newlines', () {
+    final fields = parseUrlEncodedForm('user=alice%40test&role=admin&role=ops&note=a+b\r\n');
+    expect(fields.map((f) => f.name), ['user', 'role', 'role', 'note']);
+    expect(fields.map((f) => f.value), ['alice@test', 'admin', 'ops', 'a b']);
+    expect(parseUrlEncodedForm(''), isEmpty);
+  });
+
+  test('multipart parser extracts text fields and binary file attachments', () {
+    const header = 'multipart/form-data; boundary="----WebKitFormBoundary7MA4YWxkTrZu0gW"';
+    final boundary = multipartBoundary(header);
+    expect(boundary, '----WebKitFormBoundary7MA4YWxkTrZu0gW');
+    final payload = BytesBuilder()
+      ..add(utf8.encode('------WebKitFormBoundary7MA4YWxkTrZu0gW\r\n'
+          'Content-Disposition: form-data; name="meta"\r\n'
+          'Content-Type: application/json\r\n\r\n'
+          '{"ok":true}\r\n'
+          '------WebKitFormBoundary7MA4YWxkTrZu0gW\r\n'
+          'Content-Disposition: form-data; name="avatar"; filename="pic.png"\r\n'
+          'Content-Type: image/png\r\n\r\n'))
+      ..add(const [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff])
+      ..add(utf8.encode('\r\n------WebKitFormBoundary7MA4YWxkTrZu0gW--\r\n'));
+    final parts = parseMultipartFormData(payload.toBytes(), boundary!);
+    expect(parts, hasLength(2));
+    expect(parts.first.name, 'meta');
+    expect(parts.first.isFile, isFalse);
+    expect(parts.first.textValue, '{"ok":true}');
+    expect(parts.last.name, 'avatar');
+    expect(parts.last.filename, 'pic.png');
+    expect(parts.last.isFile, isTrue);
+    expect(parts.last.contentType, 'image/png');
+    expect(parts.last.byteLength, 10);
+    expect(parts.last.textValue, isNull);
+  });
+
+  test('SSE parser splits events, joins multi-line data and skips comments', () {
+    const stream = ': keep-alive\n\n'
+        'id: 42\n'
+        'event: delta\n'
+        'retry: 3000\n'
+        'data: {"text":"hi"}\n\n'
+        'data: line 1\n'
+        'data: line 2\n\n';
+    final events = parseSseEvents(stream);
+    expect(events, hasLength(2));
+    expect(events.first.index, 1);
+    expect(events.first.id, '42');
+    expect(events.first.event, 'delta');
+    expect(events.first.retry, 3000);
+    expect(events.first.data, '{"text":"hi"}');
+    expect(events.last.index, 2);
+    expect(events.last.event, '');
+    expect(events.last.data, 'line 1\nline 2');
   });
 }

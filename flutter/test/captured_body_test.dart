@@ -1178,6 +1178,60 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('URL-encoded form bodies show structured fields and toggle back to original text', (tester) async {
+    const formRaw = 'user=alice%40test&role=admin';
+    final formHarness = await _mount(tester,
+      message: _message(type: 'application/x-www-form-urlencoded', saved: formRaw.length),
+      page: _page(formRaw));
+    expect(_in(_body, find.byKey(const ValueKey('captured-body-form'))), findsOneWidget);
+    expect(_in(_body, find.text('alice@test')), findsOneWidget);
+    _expectCopyOnlyMenu(tester);
+    await _action(tester, _body, 'Copy displayed body');
+    expect(formHarness.copied.last, 'user: alice@test\nrole: admin');
+    await _action(tester, _body, 'Copy current body page');
+    expect(formHarness.copied.last, formRaw);
+    await _action(tester, _body, 'Show original');
+    expect(_text(tester, _body), formRaw);
+    await _action(tester, _body, 'Show parsed');
+    expect(_in(_body, find.byKey(const ValueKey('captured-body-form'))), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('multipart bodies show text fields alongside binary file attachments', (tester) async {
+    final multipartPayload = BytesBuilder()
+      ..add(utf8.encode('--b1\r\nContent-Disposition: form-data; name="title"\r\n\r\nhello\r\n'
+          '--b1\r\nContent-Disposition: form-data; name="file"; filename="a.bin"\r\nContent-Type: application/octet-stream\r\n\r\n'))
+      ..add(const [0x00, 0x01, 0xff])
+      ..add(utf8.encode('\r\n--b1--\r\n'));
+    final multipartBytes = multipartPayload.toBytes();
+    final multipartHarness = await _mount(tester,
+      message: _message(type: 'multipart/form-data; boundary=b1', saved: multipartBytes.length),
+      page: _page(base64Encode(multipartBytes), encoding: 'base64'));
+    expect(_in(_body, find.byKey(const ValueKey('captured-body-multipart'))), findsOneWidget);
+    expect(_in(_body, find.text('hello')), findsOneWidget);
+    expect(_in(_body, find.text('Binary part')), findsOneWidget);
+    _expectCopyOnlyMenu(tester);
+    await _action(tester, _body, 'Copy displayed body');
+    expect(multipartHarness.copied.last, contains('file (a.bin): application/octet-stream · 3 B'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SSE bodies display parsed events with formatted JSON data and toggle to raw text', (tester) async {
+    const sseRaw = 'id: 7\nevent: token\ndata: {"delta":"ok"}\n\n';
+    final sseHarness = await _mount(tester,
+      message: _message(type: 'text/event-stream; charset=utf-8', saved: sseRaw.length),
+      page: _page(sseRaw));
+    expect(_in(_body, find.byKey(const ValueKey('captured-body-sse'))), findsOneWidget);
+    expect(_in(_body, find.text('#1')), findsOneWidget);
+    expect(_in(_body, find.textContaining('"delta": "ok"')), findsOneWidget);
+    _expectCopyOnlyMenu(tester);
+    await _action(tester, _body, 'Copy displayed body');
+    expect(sseHarness.copied.last, '#1 token id=7\n{"delta":"ok"}');
+    await _action(tester, _body, 'Show original');
+    expect(_text(tester, _body), sseRaw);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('native charset display text is selectable while body copying and byte views keep the original page', (tester) async {
     final original = base64Encode([0xc4, 0xe3, 0xba, 0xc3]);
     final harness = await _mount(tester, message: _message(type: 'text/plain; charset=gbk', saved: 4, complete: false),

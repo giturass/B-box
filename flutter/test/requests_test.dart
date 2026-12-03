@@ -1029,6 +1029,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('request details render timing waterfall and URL query parameters', (tester) async {
+    await mount(tester);
+    extra = (call) async => call.method == 'capture.detail' ? {
+      'id': 'timed', 'startedAt': 1700000000000, 'durationMs': 90, 'complete': true,
+      'timings': {'dnsMs': 4, 'connectMs': 12, 'tlsMs': 24, 'sendMs': 2, 'waitMs': 38, 'receiveMs': 10},
+      'request': {
+        'url': 'https://api.test/v1/items?q=hello+world&tag=a&tag=b',
+        'method': 'GET', 'protocol': 'HTTP/2.0', 'bodyComplete': true,
+        'headers': [{'name': 'Accept', 'value': 'application/json'}],
+      },
+      'response': {'status': 200, 'bodyComplete': true, 'headers': [{'name': 'Content-Type', 'value': 'application/json'}]},
+      'responsePreview': {'text': '{"ok":true}', 'encoding': 'text'},
+      'metadata': {'outbound': 'direct'},
+    } : snapshot;
+    await open(tester, const RequestDetailPage(id: 'timed'));
+    await showDetailItem(tester, find.byKey(const ValueKey('request-timing-waterfall')));
+    expect(find.byKey(const ValueKey('request-timing-waterfall')), findsOneWidget);
+    expect(find.text('Timing'), findsOneWidget);
+    expect(find.text('38 ms'), findsOneWidget);
+    await chooseMessage(tester, 'Request');
+    await showDetailItem(tester, find.text('Query parameters'));
+    expect(find.text('Query parameters'), findsOneWidget);
+    expect(find.text('hello world'), findsOneWidget);
+    await tester.tap(find.text('hello world'));
+    await tester.pumpAndSettle();
+    expect(copied.last, 'hello world');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('formatted bodies copy the original preview and retain the chosen view on updates', (tester) async {
     await mount(tester);
     const raw = '{"id":123456789012345678901234567890,"ok":true}';

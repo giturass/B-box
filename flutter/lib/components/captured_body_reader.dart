@@ -110,6 +110,11 @@ class CapturedBodyReader extends ChangeNotifier {
   String _derivedTextValue = '';
   CapturedBodyContent? _base64Content;
   String _base64Value = '';
+  CapturedBodyContent? _structuredContent;
+  String _structuredContentType = '';
+  List<CapturedQueryParam> _formFields = const [];
+  List<CapturedMultipartPart> _multipartParts = const [];
+  List<CapturedSseEvent> _sseEvents = const [];
 
   // The complete-file format recognised from the first page, and the snapshot that named it.
   String? _automaticFormat;
@@ -153,16 +158,51 @@ class CapturedBodyReader extends ChangeNotifier {
   /// The image file of the native view, when that is what is shown.
   String? get imagePath => usingDerived ? _imagePath : null;
 
+  bool get _hasMultipart { _ensureStructured(); return _multipartParts.isNotEmpty; }
+
   /// The view in use: the chosen byte view, or content whenever there is some to show.
   CapturedBodyView get view {
     if (_view == CapturedBodyView.hex || _view == CapturedBodyView.base64) return _view!;
     final derived = hasDerived && (_nativeViewFormat != 'json' || _formatted);
-    return derived || _hasPageContent ? CapturedBodyView.content : CapturedBodyView.hex;
+    return derived || _hasPageContent || _hasMultipart ? CapturedBodyView.content : CapturedBodyView.hex;
   }
 
   /// Whether a content view exists or can still be opened next to the byte views.
-  bool get offersContent => _hasPageContent || hasDerived ||
+  bool get offersContent => _hasPageContent || _hasMultipart || hasDerived ||
     _nativeFormat != null && _nativeFormat != _failedDerivedFormat;
+
+  void _ensureStructured() {
+    if (identical(_structuredContent, _content) && _structuredContentType == _contentType) return;
+    _structuredContent = _content;
+    _structuredContentType = _contentType;
+    _formFields = const [];
+    _multipartParts = const [];
+    _sseEvents = const [];
+    if (_page['source'] == 'raw' || _content.error != null) return;
+    final mime = _contentType.split(';').first.trim().toLowerCase();
+    if (mime == 'application/x-www-form-urlencoded' && _content.kind == CapturedBodyKind.text && _content.text.isNotEmpty) {
+      _formFields = parseUrlEncodedForm(_content.text);
+    } else if (mime == 'text/event-stream' && _content.kind == CapturedBodyKind.text && _content.text.isNotEmpty) {
+      _sseEvents = parseSseEvents(_content.text);
+    } else {
+      final boundary = multipartBoundary(_contentType);
+      if (boundary != null && _content.bytes.isNotEmpty) {
+        _multipartParts = parseMultipartFormData(_content.bytes, boundary);
+      }
+    }
+  }
+
+  List<CapturedQueryParam> get formFields { _ensureStructured(); return usingDerived ? const [] : _formFields; }
+  List<CapturedMultipartPart> get multipartParts { _ensureStructured(); return usingDerived ? const [] : _multipartParts; }
+  List<CapturedSseEvent> get sseEvents { _ensureStructured(); return usingDerived ? const [] : _sseEvents; }
+
+  String? get structuredKind {
+    if (usingDerived) return null;
+    if (formFields.isNotEmpty) return 'form';
+    if (multipartParts.isNotEmpty) return 'multipart';
+    if (sseEvents.isNotEmpty) return 'sse';
+    return null;
+  }
 
   bool get _nativeViewsAvailable => _captureId != null &&
     (_message['capturedBytes'] as num? ?? 0) > 0 &&
@@ -252,7 +292,12 @@ class CapturedBodyReader extends ChangeNotifier {
     _ => _content.kind == CapturedBodyKind.image ? 'Image' : switch (_content.format) {
     CapturedBodyFormat.protobuf => 'Protobuf',
     CapturedBodyFormat.grpc => 'gRPC',
-    CapturedBodyFormat.plain => _pretty != null || _content.complete && _content.viewFormat == 'json' ? 'JSON' : 'Text',
+    CapturedBodyFormat.plain => switch (structuredKind) {
+      'form' => 'Form',
+      'multipart' => 'Multipart',
+      'sse' => 'SSE',
+      _ => _pretty != null || _content.complete && _content.viewFormat == 'json' ? 'JSON' : 'Text',
+    },
   }};
 
   /// Binds the session this body was opened in.

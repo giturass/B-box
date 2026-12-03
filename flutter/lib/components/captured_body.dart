@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import '../common/body_content.dart';
+import '../common/http_message.dart';
 import '../widgets.dart';
 import 'captured_body_reader.dart';
 
@@ -28,7 +29,7 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
   final _horizontal = ScrollController();
   final _transform = TransformationController();
   late final CapturedBodyReader _reader;
-  bool _wrap = true, _pageActive = false;
+  bool _wrap = true, _structured = true, _pageActive = false;
   int _hexColumns = 16;
 
   @override bool get wantKeepAlive => true;
@@ -86,23 +87,46 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     _transform.value = Matrix4.identity();
   }
 
+  bool get _showingStructured => _reader.view == CapturedBodyView.content &&
+    _reader.structuredKind != null && (_structured || _reader.content.kind != CapturedBodyKind.text);
+
+  String _structuredCopyText() => switch (_reader.structuredKind) {
+    'form' => _reader.formFields.map((field) => '${field.name}: ${field.value}').join('\n'),
+    'multipart' => _reader.multipartParts.map((part) {
+      final title = part.filename.isNotEmpty ? '${part.name} (${part.filename})' : part.name;
+      final value = part.textValue ?? '${part.contentType.isEmpty ? 'binary' : part.contentType} · ${bytes(part.byteLength)}';
+      return '$title: $value';
+    }).join('\n'),
+    'sse' => _reader.sseEvents.map((event) => [
+      '#${event.index}${event.event.isNotEmpty ? ' ${event.event}' : ''}${event.id.isNotEmpty ? ' id=${event.id}' : ''}',
+      event.data,
+    ].join('\n')).join('\n\n'),
+    _ => _reader.shownText,
+  };
+
   Future<void> _copyDisplayed() {
-    final reader = _reader, bytes = reader.content.bytes;
+    final reader = _reader, contentBytes = reader.content.bytes;
     return _copy(!reader.usingDerived && reader.content.error != null ? reader.pageText
       : reader.view == CapturedBodyView.hex ? [
-        for (var offset = 0; offset < bytes.length; offset += _hexColumns)
-          capturedHexLine(bytes, offset, _hexColumns, baseOffset: reader.offset),
-      ].join('\n') : reader.shownText);
+        for (var offset = 0; offset < contentBytes.length; offset += _hexColumns)
+          capturedHexLine(contentBytes, offset, _hexColumns, baseOffset: reader.offset),
+      ].join('\n')
+      : _showingStructured ? _structuredCopyText() : reader.shownText);
   }
 
   List<IconButtonData> _actions() {
     final reader = _reader, view = reader.view;
+    final canToggleStructured = view == CapturedBodyView.content &&
+      reader.structuredKind != null && reader.content.kind == CapturedBodyKind.text;
     return [
       if (view == CapturedBodyView.content && reader.canFormatJson) IconButtonData(glyph: AppGlyphs.code,
         tooltip: context.tr(reader.formatted ? 'Show original' : 'Format JSON'), isSelected: reader.formatted,
         onPressed: reader.loading ? null : reader.toggleFormatted),
+      if (canToggleStructured) IconButtonData(glyph: AppGlyphs.code,
+        tooltip: context.tr(_structured ? 'Show original' : 'Show parsed'), isSelected: _structured,
+        onPressed: () { setState(() => _structured = !_structured); _resetScroll(); }),
       if (view == CapturedBodyView.base64 ||
-          view == CapturedBodyView.content && (reader.hasDerivedPage || reader.content.kind == CapturedBodyKind.text))
+          view == CapturedBodyView.content && !_showingStructured && (reader.hasDerivedPage || reader.content.kind == CapturedBodyKind.text))
         IconButtonData(glyph: AppGlyphs.wrap, tooltip: context.tr('Wrap lines'), isSelected: _wrap,
           onPressed: () { setState(() => _wrap = !_wrap); _resetScroll(); }),
       if (reader.showingImage)
@@ -127,7 +151,8 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
       if (view == CapturedBodyView.base64) 'Base64',
       if (reader.usingDerived) context.tr('Derived view'),
       if (reader.showsFormattedPage) 'JSON',
-      if (view == CapturedBodyView.content && (reader.usingDerived || content.format != CapturedBodyFormat.plain)) reader.contentLabel,
+      if (view == CapturedBodyView.content && (reader.usingDerived || content.format != CapturedBodyFormat.plain || reader.structuredKind != null))
+        context.tr(reader.contentLabel),
     ].join(' · ');
   }
 
@@ -164,6 +189,14 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     if (reader.view == CapturedBodyView.hex) {
       return _BodyHex(bytes: content.bytes, offset: reader.offset, maxHeight: maxHeight, scroll: _scroll,
         onColumns: (columns) => _hexColumns = columns);
+    }
+    if (_showingStructured) {
+      return switch (reader.structuredKind) {
+        'form' => _BodyForm(fields: reader.formFields, maxHeight: maxHeight, scroll: _scroll, onCopy: _copy),
+        'multipart' => _BodyMultipart(parts: reader.multipartParts, maxHeight: maxHeight, scroll: _scroll, onCopy: _copy),
+        'sse' => _BodySse(events: reader.sseEvents, maxHeight: maxHeight, scroll: _scroll, onCopy: _copy),
+        _ => _BodyText(text: reader.shownText, wrap: _wrap, maxHeight: maxHeight, vertical: _scroll, horizontal: _horizontal),
+      };
     }
     return _BodyText(text: reader.shownText, wrap: _wrap, maxHeight: maxHeight, vertical: _scroll, horizontal: _horizontal);
   }
@@ -331,4 +364,176 @@ class _BodyImageState extends State<_BodyImage> {
       ])));
     return ClipRect(child: InteractiveViewer(transformationController: widget.transform, minScale: 1, maxScale: 6, child: image));
   });
+}
+
+class _BodyForm extends StatelessWidget {
+  const _BodyForm({required this.fields, required this.maxHeight, required this.scroll, required this.onCopy});
+  final List<CapturedQueryParam> fields;
+  final double maxHeight;
+  final ScrollController scroll;
+  final Future<void> Function([String?]) onCopy;
+
+  @override Widget build(BuildContext context) {
+    final mono = _monospace(context);
+    final nameStyle = AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: context.colorScheme.onSurface);
+    final divider = context.colorScheme.outlineVariant;
+    return ConstrainedBox(
+      key: const ValueKey('captured-body-form'),
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Scrollbar(
+        controller: scroll,
+        child: SingleChildScrollView(
+          controller: scroll,
+          primary: false,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var i = 0; i < fields.length; i++)
+              DecoratedBox(
+                decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: divider, width: 0.5))),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
+                    Row(spacing: 8, children: [
+                      Expanded(child: SelectableText(fields[i].name.isEmpty ? context.tr('Empty name') : fields[i].name, style: nameStyle)),
+                      GestureDetector(
+                        onTap: () => onCopy(fields[i].value.isNotEmpty ? fields[i].value : fields[i].raw),
+                        child: GlyphIcon(AppGlyphs.copy, size: 14, color: context.colorScheme.onSurfaceVariant),
+                      ),
+                    ]),
+                    SelectableText(
+                      fields[i].value.isEmpty ? context.tr('Empty value') : fields[i].value,
+                      style: fields[i].value.isEmpty ? context.listCaptionStyle : mono,
+                    ),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _BodyMultipart extends StatelessWidget {
+  const _BodyMultipart({required this.parts, required this.maxHeight, required this.scroll, required this.onCopy});
+  final List<CapturedMultipartPart> parts;
+  final double maxHeight;
+  final ScrollController scroll;
+  final Future<void> Function([String?]) onCopy;
+
+  @override Widget build(BuildContext context) {
+    final mono = _monospace(context);
+    final nameStyle = AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: context.colorScheme.onSurface);
+    final divider = context.colorScheme.outlineVariant;
+    return ConstrainedBox(
+      key: const ValueKey('captured-body-multipart'),
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Scrollbar(
+        controller: scroll,
+        child: SingleChildScrollView(
+          controller: scroll,
+          primary: false,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var i = 0; i < parts.length; i++) ...[
+              DecoratedBox(
+                decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: divider, width: 0.5))),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Builder(builder: (context) {
+                    final part = parts[i];
+                    final formattedText = part.textValue == null ? null : (formatCapturedJson(part.textValue!) ?? part.textValue!);
+                    final meta = [
+                      if (part.filename.isNotEmpty) part.filename,
+                      if (part.contentType.isNotEmpty) part.contentType,
+                      bytes(part.byteLength),
+                    ].join(' · ');
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+                      Row(spacing: 8, children: [
+                        Expanded(child: SelectableText(part.name.isEmpty ? '#${i + 1}' : part.name, style: nameStyle)),
+                        if (formattedText != null) GestureDetector(
+                          onTap: () => onCopy(formattedText),
+                          child: GlyphIcon(AppGlyphs.copy, size: 14, color: context.colorScheme.onSurfaceVariant),
+                        ),
+                      ]),
+                      if (meta.isNotEmpty) Text(meta, style: context.listCaptionStyle),
+                      if (formattedText != null)
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: SelectableText(
+                            formattedText.isEmpty ? context.tr('Empty value') : formattedText,
+                            style: formattedText.isEmpty ? context.listCaptionStyle : mono,
+                          ),
+                        )
+                      else
+                        Text(context.tr('Binary part'), style: context.listSubtitleStyle),
+                    ]);
+                  }),
+                ),
+              ),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _BodySse extends StatelessWidget {
+  const _BodySse({required this.events, required this.maxHeight, required this.scroll, required this.onCopy});
+  final List<CapturedSseEvent> events;
+  final double maxHeight;
+  final ScrollController scroll;
+  final Future<void> Function([String?]) onCopy;
+
+  @override Widget build(BuildContext context) {
+    final mono = _monospace(context);
+    final indexStyle = AppTextStyle.caption1.of(context, emphasized: true).toTabular.copyWith(color: context.colorScheme.primary);
+    final divider = context.colorScheme.outlineVariant;
+    return ConstrainedBox(
+      key: const ValueKey('captured-body-sse'),
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Scrollbar(
+        controller: scroll,
+        child: SingleChildScrollView(
+          controller: scroll,
+          primary: false,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var i = 0; i < events.length; i++)
+              DecoratedBox(
+                decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: divider, width: 0.5))),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Builder(builder: (context) {
+                    final event = events[i];
+                    final display = formatCapturedJson(event.data) ?? event.data;
+                    final meta = [
+                      if (event.event.isNotEmpty) event.event,
+                      if (event.id.isNotEmpty) 'id=${event.id}',
+                      if (event.retry != null) 'retry=${event.retry} ms',
+                    ].join(' · ');
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+                      Row(spacing: 8, children: [
+                        Text('#${event.index}', style: indexStyle),
+                        if (meta.isNotEmpty) Expanded(child: Text(meta, style: context.listCaptionStyle, overflow: TextOverflow.ellipsis))
+                        else const Spacer(),
+                        if (display.isNotEmpty) GestureDetector(
+                          onTap: () => onCopy(display),
+                          child: GlyphIcon(AppGlyphs.copy, size: 14, color: context.colorScheme.onSurfaceVariant),
+                        ),
+                      ]),
+                      if (display.isNotEmpty)
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: SelectableText(display, style: mono),
+                        )
+                      else
+                        Text(context.tr('Empty value'), style: context.listCaptionStyle),
+                    ]);
+                  }),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
 }

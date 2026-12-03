@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import '../widgets.dart';
 import '../common/http_message.dart';
@@ -327,6 +328,8 @@ class _Capture {
   String get parentId => metadata['parentId'] as String? ?? '';
   bool get streamActive => detail?['streamActive'] == true;
   String get connectionId => metadata['connectionId']?.toString() ?? '';
+  Json? get timings => detail?['timings'] is Map ? json(detail?['timings']) : null;
+  int get durationMs => (detail?['durationMs'] as num?)?.toInt() ?? 0;
 
   Json message({required bool response}) => json(detail?[response ? 'response' : 'request']);
   Json preview({required bool response}) => json(detail?[response ? 'responsePreview' : 'requestPreview']);
@@ -471,6 +474,74 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ], footer: message['headersTruncated'] == true ? context.tr('Headers truncated') : null);
   }
 
+  Widget _queryParams(Json request) {
+    final params = capturedQueryParams(request['url']?.toString());
+    if (params.isEmpty) return const SizedBox.shrink();
+    return generateSection(title: context.tr('Query parameters'), actions: [
+      IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy query parameters'), onPressed: () => _copy(
+        params.map((param) => '${param.name}=${param.value}').join('\n'))),
+    ], items: [
+      for (final param in params) DetailRow(
+        title: param.name.isEmpty ? context.tr('Empty name') : param.name,
+        copyText: param.value.isNotEmpty ? param.value : param.raw,
+        stacked: true,
+        value: Text(
+          param.value.isEmpty ? context.tr('Empty value') : param.value,
+          style: param.value.isEmpty ? context.listCaptionStyle : null,
+        ),
+      ),
+    ]);
+  }
+
+  Widget _timingSection(_Capture capture) {
+    final raw = capture.timings;
+    if (raw == null) return const SizedBox.shrink();
+    int readMs(String key) => (raw[key] as num?)?.toInt() ?? -1;
+    final colors = context.colorScheme;
+    final phases = [
+      (label: 'DNS', ms: readMs('dnsMs'), color: colors.primary.withValues(alpha: 0.65)),
+      (label: 'Connect', ms: readMs('connectMs'), color: colors.warning),
+      (label: 'TLS', ms: readMs('tlsMs'), color: colors.primary),
+      (label: 'Send', ms: readMs('sendMs'), color: colors.success.withValues(alpha: 0.65)),
+      (label: 'Wait (TTFB)', ms: readMs('waitMs'), color: colors.success),
+      (label: 'Receive', ms: readMs('receiveMs'), color: colors.onSurfaceVariant),
+    ].where((phase) => phase.ms >= 0).toList();
+    if (phases.isEmpty) return const SizedBox.shrink();
+    final reused = readMs('connectMs') < 0 && readMs('tlsMs') < 0 && readMs('waitMs') >= 0;
+    final sum = phases.fold<int>(0, (acc, phase) => acc + phase.ms);
+    final total = math.max(1, math.max(sum, capture.durationMs));
+    final labelStyle = AppTextStyle.caption1.of(context).copyWith(color: colors.onSurfaceVariant);
+    final valueStyle = AppTextStyle.caption1.of(context).toTabular.copyWith(color: colors.onSurface);
+    final trackColor = SurfaceLevel.block.colorOf(colors);
+    var offset = 0;
+    final bars = <Widget>[];
+    for (final phase in phases) {
+      final start = offset;
+      offset += phase.ms;
+      bars.add(Row(spacing: 8, children: [
+        SizedBox(width: 82, child: Text(context.tr(phase.label), style: labelStyle, overflow: TextOverflow.ellipsis)),
+        Expanded(child: LayoutBuilder(builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final left = width * (start / total);
+          final barWidth = math.max(3.0, width * (phase.ms / total)).clamp(0.0, math.max(0.0, width - left));
+          return SizedBox(height: 10, child: Stack(children: [
+            Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: trackColor, borderRadius: BorderRadius.circular(4)))),
+            Positioned(left: left, top: 0, bottom: 0, width: barWidth,
+              child: DecoratedBox(decoration: BoxDecoration(color: phase.color, borderRadius: BorderRadius.circular(4)))),
+          ]));
+        })),
+        SizedBox(width: 56, child: Text('${phase.ms} ms', textAlign: TextAlign.end, style: valueStyle)),
+      ]));
+    }
+    return Column(key: const ValueKey('request-timing-waterfall'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ListHeader(title: context.tr('Timing'), trailing: Text('${capture.durationMs} ms', style: context.listCaptionStyle)),
+      Card(shape: AppShape.xl, padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
+        ...bars,
+        if (reused) Text(context.tr('Connection reused'), style: context.listCaptionStyle),
+      ])),
+    ]);
+  }
+
   Widget _trailers(Json message) => generateSection(title: context.tr('Trailers'), items: [
     for (final trailer in rows(message['trailers']))
       DetailRow.text(title: trailer['name']?.toString() ?? '', value: trailer['value']?.toString() ?? '', stacked: true),
@@ -573,6 +644,8 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         _cookies(capture.request, false),
         _cookies(capture.message(response: true), true),
       ] else ...[
+        if (!capture.stream) _timingSection(capture),
+        if (!capture.stream && !response) _queryParams(capture.request),
         if (!capture.stream) _headers(message, response),
         CapturedBody(key: ValueKey('body-${widget.id}-${response ? 'response' : 'request'}'), message: message, preview: capture.preview(response: response),
           captureId: widget.id, direction: response ? 'response' : 'request'),
