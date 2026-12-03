@@ -113,4 +113,33 @@ void main() {
     expect(identical(list.parents(updated, includeText: true), parents), isTrue);
     expect(list.parents(updated, includeText: false), {'socket': '', 'other': ''});
   });
+
+  test('structured filters, backend header/body passthrough, and Duration/Status sorting', () {
+    final list = ActivityList();
+    final connections = [connection('plain-conn', closed: true)];
+    final captures = [
+      {...capture('fast-json', connectionId: null, time: 10), 'method': 'GET', 'status': 200, 'durationMs': 40, 'contentType': 'application/json'},
+      {...capture('slow-err', connectionId: null, time: 11), 'method': 'POST', 'status': 502, 'durationMs': 950, 'contentType': 'text/html', 'url': 'https://pay.shop.test/charge'},
+      {...capture('sse-404', connectionId: null, time: 12), 'method': 'DELETE', 'status': 404, 'durationMs': 250, 'contentType': 'text/event-stream'},
+    ];
+
+    expect(list.select(connections, captures, query: 'method:post').map((e) => e.key), ['request:slow-err']);
+    expect(list.select(connections, captures, query: 'status:err').map((e) => e.key), ['request:sse-404', 'request:slow-err']);
+    expect(list.select(connections, captures, query: '-status:2xx type:sse').map((e) => e.key), ['request:sse-404']);
+    expect(list.select(connections, captures, query: 'type:json').map((e) => e.key), ['request:fast-json']);
+    expect(list.select(connections, captures, query: 'host:shop.test min-ms:500').map((e) => e.key), ['request:slow-err']);
+    // Header/body queries are evaluated by the Go store for captures and exclude plain connections.
+    expect(list.select(connections, [captures.first], query: 'header:x-trace body:"hello world"').map((e) => e.key), ['request:fast-json']);
+
+    expect(list.select(const [], captures, sort: 'Duration').map((e) => e.key),
+      ['request:slow-err', 'request:sse-404', 'request:fast-json']);
+    expect(list.select(const [], captures, sort: 'Status').map((e) => e.key),
+      ['request:slow-err', 'request:sse-404', 'request:fast-json']);
+
+    const filters = RequestFilters(method: 'POST', status: '5xx', type: 'json', host: 'api.test', header: 'x-id: 123', body: 'bad gateway', minMs: 500);
+    expect(filters.count, 7);
+    expect(filters.combineWith('checkout'), 'checkout method:POST status:5xx type:json host:api.test header:"x-id: 123" body:"bad gateway" min-ms:500');
+    expect(contentTypeBadge('application/json; charset=utf-8'), 'JSON');
+    expect(contentTypeBadge('text/event-stream'), 'SSE');
+  });
 }

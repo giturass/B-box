@@ -12,6 +12,7 @@ import 'package:b_box_ui/pages/mitm_certificate.dart';
 import 'package:b_box_ui/pages/capture_domains.dart';
 import 'package:b_box_ui/pages/configuration.dart';
 import 'package:b_box_ui/components/captured_body.dart';
+import 'package:b_box_ui/components/form.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1523,5 +1524,57 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('structured filters sheet, active chips, content-type badge, and Duration/Status sort', (tester) async {
+    await mount(tester);
+    snapshot['page'] = {'total': 1, 'storedBytes': 128, 'items': [{
+      'id': 'json-1', 'url': 'https://api.test/v1/orders', 'method': 'POST', 'protocol': 'HTTP/2.0',
+      'status': 502, 'contentType': 'application/json', 'durationMs': 640, 'bytes': 128, 'complete': true,
+    }]};
+    await open(tester, const RequestsPage());
+    expect(find.textContaining('HTTP/2.0 · JSON · 640 ms'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('activity-structured-filters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('filter-method-POST')));
+    await tester.tap(find.byKey(const ValueKey('filter-status-5xx')));
+    await tester.tap(find.byKey(const ValueKey('filter-type-json')));
+    await tester.tap(find.byKey(const ValueKey('filter-min-ms-500')));
+    final formScrollable = find.descendant(of: find.byType(FormPage), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('filter-body')), 200, scrollable: formScrollable);
+    await tester.enterText(find.byKey(const ValueKey('filter-header')), 'authorization');
+    await tester.enterText(find.byKey(const ValueKey('filter-body')), 'bad gateway');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Filters (6)'), findsOneWidget);
+    expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'],
+      'method:POST status:5xx type:json header:authorization body:"bad gateway" min-ms:500');
+
+    await tester.tap(find.byKey(const ValueKey('active-filter-method')));
+    await tester.pumpAndSettle();
+    expect(find.text('Filters (5)'), findsOneWidget);
+    expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'],
+      'status:5xx type:json header:authorization body:"bad gateway" min-ms:500');
+
+    await tester.tap(find.byKey(const ValueKey('active-filter-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('Filters'), findsOneWidget);
+    expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'], '');
+
+    Scaffold pageScaffold() => tester.widget<Scaffold>(
+      find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first,
+    );
+    PopupMenuItem sortItem(String label) => pageScaffold().menuItems
+      .firstWhere((item) => item.label == 'Sort').subItems.firstWhere((item) => item.label == label);
+    sortItem('Duration').onPressed!();
+    await tester.pumpAndSettle();
+    expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['sort'], 'Duration');
+
+    sortItem('Status').onPressed!();
+    await tester.pumpAndSettle();
+    expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['sort'], 'Status');
+    expect(tester.takeException(), isNull);
+  });
 
 }

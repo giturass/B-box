@@ -245,11 +245,11 @@ HTTP/3 入站和上游 UDP 由独立生命周期管理；停服先尝试发送 Q
 
 没有跟踪器的流、跟踪前的 QUIC 域名观察和旧记录可缺省该字段；旧 `captureId` 不作为连接 ID。关联以字符串随记录保存，连接关闭或从连接历史淘汰不删除请求记录，请求记录保留到明确清空；启停抓包接口不接收连接 ID。
 
-[列表摘要](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/store.go) 也返回可选 `connectionId`、来源/目标、入站、出站、规则、应用及改写前 URL，供统一请求查看器直接关联、搜索和展示，无需逐条读取详情或正文。`requestBytes`/`responseBytes` 为该请求两个方向的实际正文计数，`bytes` 为二者之和；它们不是保存前缀大小或底层连接流量。旧记录的缺省关联保持缺省。
+[列表摘要](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/store.go) 也返回可选 `connectionId`、规范化后的 `contentType`（响应优先、回退请求）、来源/目标、入站、出站、规则、应用及改写前 URL，供统一请求查看器直接关联、搜索和展示，无需逐条读取详情或正文。`requestBytes`/`responseBytes` 为该请求两个方向的实际正文计数，`bytes` 为二者之和；它们不是保存前缀大小或底层连接流量。旧记录的缺省关联保持缺省。
 
 `ExportUICaptureHARSelection(path, idsJSON)` 接收请求 ID 数组，校验 ID 并按选择顺序去重导出，空数组导出空 HAR，不设条数或参数字节配额。选择后已清理的记录跳过，不以新记录或整份历史替换；仅域名、TCP/TLS 与 WebSocket 消息继续排除，WebSocket 的 HTTP 握手可导出。原有按搜索文本的 HAR 绑定保留。详情与 cURL 使用请求 ID，关闭连接仍使用连接 UUID，两者不能交换。界面筛选及分页规则见 [统一查看器](flclash.md#导航与交互约定)。
 
-[store_query.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/store_query.go) 提供 `QueryUICapture(optionsJSON)`，接受搜索词、All/Captured/Active/Finished 状态、Created/Speed/Upload/Download 排序、可选精确连接 ID、正整数 `limit`、非负 `offset`、当前连接搜索元数据和窗口内已知摘要版本。关键词忽略大小写并逐词匹配已观测字段，已完成记录的检索文本只生成一次，连接元数据每次查询只转小写一次，HTTP 工作完成不代表 keep-alive 连接关闭。核心遍历保留索引，以只容纳 `offset + limit` 条引用的堆选取窗口，随后才创建摘要；不为整个历史创建摘要或正文数组。响应提供窗口 ID 顺序、摘要 SHA-256 版本、变化项、匹配总数、总记录数、HTTP 匹配数及下一页标志。父连接去重覆盖全部匹配记录，但只返回调用方当前连接集合内的 ID；相同排序值按请求 ID 稳定排列，请求速度仍保持未知。
+[store_query.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/store_query.go) 与 [query_filter.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/query_filter.go) 提供 `QueryUICapture(optionsJSON)`，接受搜索词（支持自由关键词与 `method:`、`status:`、`type:`、`host:`、`header:`、`body:`、`reqbody:`、`resbody:`、`min-ms:`/`duration:`、`min-bytes:`/`size:`、引号短语及 `-` 排除语法）、All/Captured/Active/Finished 状态、Created/Duration/Status/Speed/Upload/Download 排序、可选精确连接 ID、正整数 `limit`、非负 `offset`、当前连接搜索元数据和窗口内已知摘要版本。内存条件（含头部/trailers 匹配）在索引锁内过滤；当查询包含正文搜索时，先在锁内剪枝，再在锁外通过快照流式解压并扫描每方向最多 512 KiB 正文前缀，不阻塞并发录制与清空。已完成记录的检索文本只生成一次，连接元数据每次查询只转小写一次，HTTP 工作完成不代表 keep-alive 连接关闭。核心遍历保留索引，以只容纳 `offset + limit` 条引用的堆选取窗口，随后才创建摘要；不为整个历史创建摘要或正文数组。响应提供窗口 ID 顺序、摘要 SHA-256 版本、变化项、匹配总数、总记录数、HTTP 匹配数及下一页标志。父连接去重覆盖全部匹配记录，但只返回调用方当前连接集合内的 ID；相同排序值按请求 ID 稳定排列，请求速度仍保持未知。
 
 `SelectUICaptureHAR(optionsJSON)` 使用相同搜索及状态条件，返回全历史匹配 HTTP ID，不受分页范围影响，也不创建完整摘要。Android 在文件选择器打开前固定该选择，调用约定见 [应用桥接](app.md#请求抓取与-mitm)。两项新绑定与既有 `ListUICapture` 分别保留，原版上游 AAR 不包含这些扩展。
 

@@ -8,6 +8,7 @@ import '../components/capture_poll.dart';
 import '../components/captured_body.dart';
 import '../components/connection_record.dart';
 import '../components/data_subscription.dart';
+import '../components/form.dart';
 import '../components/record.dart';
 import 'breakpoints.dart';
 import 'request_replay.dart';
@@ -55,12 +56,23 @@ class _RequestsPageState extends State<RequestsPage> {
   final _list = ActivityList();
   late final _keywords = RecordKeywords()..addListener(_restart);
   String _query = '', _filter = 'All', _sort = 'Created';
+  RequestFilters _filters = const RequestFilters();
   int _limit = _pageSize, _revision = 0;
   bool _busy = false;
 
   // A different search, filter or order starts again from the first page.
   void _restart([VoidCallback? change]) => setState(() { change?.call(); _limit = _pageSize; });
   @override void dispose() { _keywords.dispose(); super.dispose(); }
+
+  String _effectiveQuery(BoxController box) {
+    final base = _keywords.queryWith(_query);
+    return box.remote ? base : _filters.combineWith(base);
+  }
+
+  Future<void> _openFilters() async {
+    final next = await openForm<RequestFilters>(context, _RequestFiltersPage(initial: _filters));
+    if (mounted && next != null) _restart(() => _filters = next);
+  }
 
   Map<String, String> _parents(BoxController box, String query) =>
       _list.parents(box.connections, includeText: query.trim().isNotEmpty);
@@ -111,7 +123,7 @@ class _RequestsPageState extends State<RequestsPage> {
 
   @override Widget build(BuildContext context) {
     final box = context.watchBox(BoxAspect.connections);
-    final query = _keywords.queryWith(_query);
+    final query = _effectiveQuery(box);
     return BoxDataSubscription(data: BoxData.connections, child: box.remote
       ? _buildList(context, null, null, null)
       : CapturePoll(method: 'capture.query', load: loadCapturePage, identity: (query, _filter, _sort),
@@ -122,7 +134,7 @@ class _RequestsPageState extends State<RequestsPage> {
   Widget _buildList(BuildContext context, Json? snapshot, Object? error, VoidCallback? refresh) {
     final box = context.watchBox(BoxAspect.connections);
     final page = json(snapshot?['page']);
-    final query = _keywords.queryWith(_query);
+    final query = _effectiveQuery(box);
     // A remote session has no captures to filter by.
     final filter = box.remote && _filter == 'Captured' ? 'All' : _filter;
     // The backend selects a bounded capture window and reports all matching
@@ -159,7 +171,7 @@ class _RequestsPageState extends State<RequestsPage> {
 
   List<PopupMenuItem> _menuItems(BuildContext context, _Activity view) => [
     PopupMenuItem(glyph: AppGlyphs.sort, label: context.tr('Sort'), subtitle: context.tr(_sort), subItems: [
-      for (final sort in ['Created', 'Speed', 'Upload', 'Download'])
+      for (final sort in ['Created', 'Duration', 'Status', 'Speed', 'Upload', 'Download'])
         PopupMenuItem(label: context.tr(sort), checked: sort == _sort, onPressed: () => _restart(() => _sort = sort)),
     ]),
     PopupMenuItem(glyph: AppGlyphs.clearAll, label: context.tr('Close all connections'),
@@ -183,13 +195,64 @@ class _RequestsPageState extends State<RequestsPage> {
         Padding(padding: const EdgeInsets.only(bottom: 12), child: Wrap(spacing: 8, runSpacing: 8, children: [
           for (final option in ['All', 'Active', if (!remote) 'Captured', 'Finished'])
             _filterChip(context, option, selected: option == view.filter),
+          if (!remote) _structuredFiltersChip(context),
         ])),
+        if (!remote && !_filters.isEmpty) _activeFilterChips(context),
         if (remote) Padding(padding: const EdgeInsets.only(bottom: 12),
           child: Text(context.tr('HTTP debugging is only available for the local service'), style: context.listSubtitleStyle))
         else ..._captureStatus(context, view),
         if ((remote || view.loaded) && view.entries.isEmpty) _emptyState(view),
       ],
     ));
+  }
+
+  Widget _structuredFiltersChip(BuildContext context) {
+    final colors = context.colorScheme;
+    final active = !_filters.isEmpty;
+    final label = active ? '${context.tr('Filters')} (${_filters.count})' : context.tr('Filters');
+    return Semantics(selected: active, button: true, child: PressSurface(
+      key: const ValueKey('activity-structured-filters'), shape: AppShape.full,
+      fill: active ? colors.primary : context.raisedSurfaceLevel.colorOf(colors),
+      onPressed: _openFilters,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Text(label, style: context.listSubtitleStyle.copyWith(
+          color: active ? colors.onPrimary : colors.onSurface))),
+    ));
+  }
+
+  Widget _activeFilterChips(BuildContext context) {
+    final colors = context.colorScheme;
+    Widget chip(String key, String label, VoidCallback onRemove) => PressSurface(
+      key: ValueKey('active-filter-$key'), shape: AppShape.full,
+      fill: SurfaceLevel.block.colorOf(colors),
+      onPressed: onRemove,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Text('$label ×', style: context.listCaptionStyle.copyWith(color: colors.onSurface))),
+    );
+    return Padding(padding: const EdgeInsets.only(bottom: 12), child: Wrap(spacing: 8, runSpacing: 8, children: [
+      if (_filters.method != null) chip('method', '${context.tr('Method')}: ${_filters.method}',
+        () => _restart(() => _filters = _filters.copyWith(method: () => null))),
+      if (_filters.status != null) chip('status',
+        '${context.tr('Status')}: ${_filters.status == 'err' ? context.tr('Error') : _filters.status}',
+        () => _restart(() => _filters = _filters.copyWith(status: () => null))),
+      if (_filters.type != null) chip('type', '${context.tr('Type')}: ${_filters.type!.toUpperCase()}',
+        () => _restart(() => _filters = _filters.copyWith(type: () => null))),
+      if (_filters.minMs != null) chip('min-ms', '>= ${_filters.minMs} ms',
+        () => _restart(() => _filters = _filters.copyWith(minMs: () => null))),
+      if (_filters.host.trim().isNotEmpty) chip('host', '${context.tr('Host')}: ${_filters.host.trim()}',
+        () => _restart(() => _filters = _filters.copyWith(host: ''))),
+      if (_filters.header.trim().isNotEmpty) chip('header', '${context.tr('Header')}: ${_filters.header.trim()}',
+        () => _restart(() => _filters = _filters.copyWith(header: ''))),
+      if (_filters.body.trim().isNotEmpty) chip('body', '${context.tr('Body')}: ${_filters.body.trim()}',
+        () => _restart(() => _filters = _filters.copyWith(body: ''))),
+      PressSurface(
+        key: const ValueKey('active-filter-clear'), shape: AppShape.full,
+        fill: SurfaceLevel.block.colorOf(colors),
+        onPressed: () => _restart(() => _filters = const RequestFilters()),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(context.tr('Clear filters'), style: context.listCaptionStyle.copyWith(color: colors.primary))),
+      ),
+    ]));
   }
 
   Widget _filterChip(BuildContext context, String option, {required bool selected}) {
@@ -268,6 +331,7 @@ class _RequestRecord extends StatelessWidget {
   @override Widget build(BuildContext context) {
     final styles = RecordTextStyles.of(context);
     final method = item['method']?.toString() ?? '';
+    final typeBadge = contentTypeBadge(item['contentType']?.toString());
     final rule = item['rule'] as String? ?? '', error = item['error'] as String? ?? '';
     final packages = item['packages'] as List? ?? const [];
     return RecordListItem(onTap: onOpen, header: RecordHeader(children: [
@@ -279,7 +343,7 @@ class _RequestRecord extends StatelessWidget {
       if (item['dropped'] == true) RecordLabel(label: context.tr('Dropped')),
     ]), body: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
       Text(item['url']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: styles.title),
-      Text('${item['protocol'] ?? ''} · ${item['durationMs'] ?? 0} ms · '
+      Text('${item['protocol'] ?? ''}${typeBadge == null ? '' : ' · $typeBadge'} · ${item['durationMs'] ?? 0} ms · '
           '${context.tr('Body')} ${bytes(item['bytes'] as num? ?? 0)}', style: styles.secondary),
       if (item['direction'] == 'client' || item['direction'] == 'server')
         Text('${context.tr(_directionLabel(item['direction'] as String))}'
@@ -696,5 +760,102 @@ class _RelatedRequestsState extends State<_RelatedRequests> {
             TextButton(onPressed: () => setState(() => _limit += _pageSize), child: Text(context.tr('Show more'))),
         ]);
       });
+  }
+}
+
+class _RequestFiltersPage extends StatefulWidget {
+  const _RequestFiltersPage({required this.initial});
+  final RequestFilters initial;
+  @override State<_RequestFiltersPage> createState() => _RequestFiltersPageState();
+}
+
+class _RequestFiltersPageState extends State<_RequestFiltersPage> {
+  static const _methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+  static const _statuses = [('2xx', '2xx'), ('3xx', '3xx'), ('4xx', '4xx'), ('5xx', '5xx'), ('err', 'Error')];
+  static const _types = [
+    ('json', 'JSON'), ('html', 'HTML'), ('form', 'Form'), ('sse', 'SSE'),
+    ('image', 'Image'), ('text', 'Text'), ('ws', 'WebSocket'), ('tcp', 'TCP'),
+  ];
+  static const _slowThresholds = [(200, '>= 200 ms'), (500, '>= 500 ms'), (1000, '>= 1000 ms')];
+
+  late String? _method = widget.initial.method;
+  late String? _status = widget.initial.status;
+  late String? _type = widget.initial.type;
+  late int? _minMs = widget.initial.minMs;
+  late final _host = TextEditingController(text: widget.initial.host);
+  late final _header = TextEditingController(text: widget.initial.header);
+  late final _body = TextEditingController(text: widget.initial.body);
+
+  @override void dispose() {
+    _host.dispose();
+    _header.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  RequestFilters _current() => RequestFilters(
+    method: _method,
+    status: _status,
+    type: _type,
+    host: _host.text.trim(),
+    header: _header.text.trim(),
+    body: _body.text.trim(),
+    minMs: _minMs,
+  );
+
+  void _apply() => context.safeNestedPop<RequestFilters>(_current());
+
+  Widget _chipRow<T>(String title, String prefix, List<(T, String)> options, T? selected, ValueChanged<T?> onChanged) {
+    final colors = context.colorScheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ListHeader(title: context.tr(title)),
+      Card(shape: AppShape.xl, padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (value, label) in options)
+          Semantics(selected: selected == value, button: true, child: PressSurface(
+            key: ValueKey('filter-$prefix-$value'), shape: AppShape.full,
+            fill: selected == value ? colors.primary : SurfaceLevel.block.colorOf(colors),
+            onPressed: () => setState(() => onChanged(selected == value ? null : value)),
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(context.tr(label), style: context.listSubtitleStyle.copyWith(
+                color: selected == value ? colors.onPrimary : colors.onSurface))),
+          )),
+      ])),
+    ]);
+  }
+
+  @override Widget build(BuildContext context) {
+    final hasAny = !_current().isEmpty;
+    return FormPage(title: 'Filter requests', onSave: _apply, children: [
+      _chipRow<String>('Method', 'method', [for (final m in _methods) (m, m)], _method, (v) => _method = v),
+      _chipRow<String>('Status', 'status', _statuses, _status, (v) => _status = v),
+      _chipRow<String>('Type', 'type', _types, _type, (v) => _type = v),
+      _chipRow<int>('Slow requests', 'min-ms', _slowThresholds, _minMs, (v) => _minMs = v),
+      generateSection(
+        footer: context.tr('You can also type method:, status:, type:, host:, header:, body:, min-ms: or -term in search.'),
+        items: [
+          FormRow(title: context.tr('Host'), trailing: FormRowTextField(
+            key: const ValueKey('filter-host'), controller: _host,
+            hintText: context.tr('e.g. api.example.com'), keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.next, autocorrect: false, enableSuggestions: false,
+            onChanged: (_) => setState(() {}),
+          )),
+          FormRow(title: context.tr('Header'), trailing: FormRowTextField(
+            key: const ValueKey('filter-header'), controller: _header,
+            hintText: context.tr('Name or Name: Value'), textInputAction: TextInputAction.next,
+            autocorrect: false, enableSuggestions: false, onChanged: (_) => setState(() {}),
+          )),
+          FormRow(title: context.tr('Body'), trailing: FormRowTextField(
+            key: const ValueKey('filter-body'), controller: _body,
+            hintText: context.tr('Text in request or response body'), textInputAction: TextInputAction.done,
+            autocorrect: false, enableSuggestions: false, onChanged: (_) => setState(() {}),
+          )),
+        ],
+      ),
+      if (hasAny) generateSection(items: [
+        FormRow(key: const ValueKey('filter-reset'), title: context.tr('Reset filters'),
+          titleStyle: TextStyle(color: context.colorScheme.error),
+          onPressed: () => context.safeNestedPop<RequestFilters>(const RequestFilters())),
+      ]),
+    ]);
   }
 }
