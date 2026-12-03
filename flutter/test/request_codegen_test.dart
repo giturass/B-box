@@ -239,7 +239,8 @@ void main() {
     expect(find.byKey(const ValueKey('host-group:api.example.com')), findsNothing);
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
-    scaffold.menuItems.singleWhere((item) => item.label == 'Group by host').onPressed!();
+    final sortMenu = scaffold.menuItems.singleWhere((item) => item.label == 'Sort');
+    sortMenu.subItems.singleWhere((item) => item.label == 'Group by host').onPressed!();
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('host-group:api.example.com')), findsOneWidget);

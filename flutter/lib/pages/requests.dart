@@ -205,12 +205,14 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
   List<PopupMenuItem> _menuItems(BuildContext context, _Activity view) => [
-    PopupMenuItem(glyph: AppGlyphs.sort, label: context.tr('Sort'), subtitle: context.tr(_sort), subItems: [
-      for (final sort in ['Created', 'Duration', 'Status', 'Speed', 'Upload', 'Download'])
-        PopupMenuItem(label: context.tr(sort), checked: sort == _sort, onPressed: () => _restart(() => _sort = sort)),
-    ]),
-    PopupMenuItem(glyph: AppGlyphs.dns, label: context.tr('Group by host'), checked: _groupByHost,
-      onPressed: () => setState(() => _groupByHost = !_groupByHost)),
+    PopupMenuItem(glyph: AppGlyphs.sort, label: context.tr('Sort'),
+      subtitle: _groupByHost ? '${context.tr(_sort)} · ${context.tr('Group by host')}' : context.tr(_sort),
+      subItems: [
+        for (final sort in ['Created', 'Duration', 'Status', 'Speed', 'Upload', 'Download'])
+          PopupMenuItem(label: context.tr(sort), checked: sort == _sort, onPressed: () => _restart(() => _sort = sort)),
+        PopupMenuItem(glyph: AppGlyphs.dns, label: context.tr('Group by host'), checked: _groupByHost,
+          onPressed: () => setState(() => _groupByHost = !_groupByHost)),
+      ]),
     PopupMenuItem(glyph: AppGlyphs.clearAll, label: context.tr('Close all connections'),
       onPressed: view.box.running ? _closeAll : null),
     if (!view.box.remote) ...[
