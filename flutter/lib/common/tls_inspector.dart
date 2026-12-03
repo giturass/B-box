@@ -97,8 +97,8 @@ class TlsInspection {
     add('Subject', subject);
     add('Issuer', issuer);
     add('Serial Number', serialNumber);
-    if (notBeforeMs != null && notBeforeMs! > 0) add('Valid From', localDate(notBeforeMs));
-    if (notAfterMs != null && notAfterMs! > 0) add('Valid Until', localDate(notAfterMs));
+    if (notBeforeMs != null && notBeforeMs! > 0) add('Valid From', _formatTimestamp(notBeforeMs!));
+    if (notAfterMs != null && notAfterMs! > 0) add('Valid Until', _formatTimestamp(notAfterMs!));
     add('Public Key', publicKeyAlgorithm);
     add('Signature Algorithm', signatureAlgorithm);
     if (chainLength > 0) add('Chain Length', '$chainLength');
@@ -106,6 +106,9 @@ class TlsInspection {
     if (allSans.isNotEmpty) add('SAN', allSans.join(', '));
     return lines.join('\n');
   }
+
+  static String _formatTimestamp(int ms) =>
+      DateTime.fromMillisecondsSinceEpoch(ms).toLocal().toString().split('.').first;
 }
 
 /// Formats a hex digest as colon-separated uppercase byte pairs (`AA:BB:...`).
