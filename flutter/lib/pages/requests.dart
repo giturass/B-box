@@ -12,6 +12,7 @@ import '../components/form.dart';
 import '../components/record.dart';
 import 'breakpoints.dart';
 import 'request_replay.dart';
+import 'request_rule_actions.dart';
 import 'request_settings.dart';
 import 'stream_injection.dart';
 
@@ -646,11 +647,36 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     if (id != null && mounted && !box.remote && _session == box.sessionRevision) openPage(context, RequestDetailPage(id: id));
   }
 
+  Future<void> _runRuleAction(Future<void> Function() action) async {
+    final box = context.box;
+    if (_busy || box.remote || _session != box.sessionRevision) return;
+    setState(() => _busy = true);
+    try { await action(); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
   Widget _captureDetail(BoxController box, _Capture capture, Object? error, VoidCallback refresh) {
     final loaded = capture.detail != null;
     final connectionId = capture.connectionId, linked = connectionId.isNotEmpty;
     final present = linked && _resolveConnection(connectionId);
     final connection = linked ? _cachedConnection : null;
+    final host = loaded ? extractCaptureHost(capture.metadata, capture.request) : '';
+    final httpRuleTarget = loaded && !capture.domainOnly && !capture.stream &&
+      (capture.request['protocol'] as String? ?? '').startsWith('HTTP/');
+    final ruleActions = <PopupMenuItem>[
+      if (httpRuleTarget) ...[
+        PopupMenuItem(glyph: AppGlyphs.playPause(1), label: context.tr('Add breakpoint'),
+          onPressed: !_busy ? () => _runRuleAction(() => createBreakpointFromRequest(context, box, capture.request)) : null),
+        PopupMenuItem(glyph: AppGlyphs.code, label: context.tr('Map Local'),
+          onPressed: !_busy ? () => _runRuleAction(() => createMapLocalFromRequest(
+            context, box, capture.request, capture.message(response: true), capture.preview(response: true),
+          )) : null),
+        PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Map Remote'),
+          onPressed: !_busy ? () => _runRuleAction(() => createMapRemoteFromRequest(context, box, capture.request)) : null),
+      ],
+      if (host.isNotEmpty) PopupMenuItem(glyph: AppGlyphs.lock, label: context.tr('Add to MITM'),
+        onPressed: !_busy ? () => _runRuleAction(() => addHostToMitm(context, box, host)) : null),
+    ];
     return _page(loading: _busy, title: capture.streamMessage ? 'Message details' : 'Request details', actions: [
       IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy URL'),
         onPressed: loaded ? () => _copy(capture.request['url']?.toString() ?? '') : null),
@@ -670,6 +696,8 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         onPressed: !_busy && box.running && !box.transitioning && capture.streamActive ? () => openPage(context,
           StreamInjectionPage(streamId: capture.streamId, websocket: capture.websocketFlow,
             direction: capture.direction == 'server' ? 'server' : 'client', opcode: (capture.metadata['opcode'] as num?)?.toInt() ?? 1)) : null),
+      if (ruleActions.length == 1) ruleActions.single
+      else if (ruleActions.length > 1) PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Create rule'), subItems: ruleActions),
       if (linked) PopupMenuItem(glyph: AppGlyphs.block, label: context.tr('Close underlying connection'),
         onPressed: _canClose(box, connection, present) ? () => _closeConnection(connectionId, shared: true) : null),
     ], children: [

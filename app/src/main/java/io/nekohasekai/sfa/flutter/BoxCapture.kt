@@ -34,7 +34,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
     private val bodyReaders = CaptureBodyReaders(File(activity.cacheDir, "capture-body-views"))
     private val injectTasks = CaptureInjectTasks()
     private val replayTasks = CaptureReplayTasks()
-    private val breakpointBridge = CaptureBreakpointBridge()
+    private val breakpointBridge = CaptureBreakpointBridge(store = CaptureBreakpointStore(directory))
     private val captureTasks = CaptureTasks(bodyReaders, injectTasks, replayTasks)
 
     private companion object {
@@ -196,7 +196,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
             args["requestId"] as? String ?: UUID.randomUUID().toString(), id, JSONObject(options).toString())))
     }
 
-    /** Rules and held messages are process state of the local core; nothing here is saved. */
+    /** Rules persist on disk (restored disabled on restart); active pausing and held messages remain local core process state. */
     private suspend fun breakpoints(method: String, args: Map<String, Any?>): Any? = when (method) {
         "capture.breakpoints" -> jsonObject(JSONObject(breakpointBridge.read()))
         "capture.breakpoints.set" -> {

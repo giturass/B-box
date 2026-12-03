@@ -10,6 +10,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.Closeable
 
 /** One blocking native call per request ID; cancellation reaches JNI without holding recording locks. */
@@ -190,12 +195,40 @@ internal object LibboxCaptureBreakpoints : CaptureBreakpointNative {
     override fun resolve(id: String, decisionJSON: String) = Libbox.resolveUICaptureBreakpoint(id, decisionJSON)
 }
 
-/** Breakpoint rules and paused messages are local core process state; each call stays bound to one local session. */
+/**
+ * Breakpoint rules are persisted locally (always disabled across restarts),
+ * while the enabled toggle and paused queue remain process state of the local core.
+ */
 internal class CaptureBreakpointBridge(
     private val localSession: () -> Long = CommandTarget::localSession,
     private val checkSession: (Long) -> Unit = CommandTarget::requireLocalSession,
     private val native: CaptureBreakpointNative = LibboxCaptureBreakpoints,
+    private val store: CaptureBreakpointStore? = null,
 ) {
+    private val restoreLock = Any()
+    @Volatile private var restored = false
+
+    private fun extractConfig(snapshotJSON: String): JsonObject? = runCatching {
+        (Json.parseToJsonElement(snapshotJSON) as? JsonObject)?.get("config") as? JsonObject
+    }.getOrNull()
+
+    private fun restoreIfNeeded() {
+        val persistence = store ?: return
+        if (restored) return
+        synchronized(restoreLock) {
+            if (restored) return
+            val current = runCatching { extractConfig(native.read()) }.getOrNull()
+            val hasRules = ((current?.get("rules") as? JsonArray)?.size ?: 0) > 0
+            val alreadyEnabled = runCatching { current?.get("enabled")?.jsonPrimitive?.booleanOrNull == true }.getOrDefault(false)
+            if (!hasRules && !alreadyEnabled) {
+                persistence.loadDisabledRules()?.let { saved ->
+                    runCatching { native.set(saved) }
+                }
+            }
+            restored = true
+        }
+    }
+
     private suspend fun <T> runLocal(work: () -> T): T {
         val session = localSession()
         return withContext(Dispatchers.IO) {
@@ -206,9 +239,21 @@ internal class CaptureBreakpointBridge(
         }
     }
 
-    suspend fun read(): String = runLocal { native.read() }
+    suspend fun read(): String = runLocal {
+        restoreIfNeeded()
+        native.read()
+    }
 
-    suspend fun set(configJSON: String): String = runLocal { native.set(configJSON) }
+    suspend fun set(configJSON: String): String = runLocal {
+        val snapshot = native.set(configJSON)
+        restored = true
+        store?.let { persistence ->
+            extractConfig(snapshot)?.let { normalized ->
+                persistence.saveRules(normalized.toString())
+            }
+        }
+        snapshot
+    }
 
     suspend fun release(): String = runLocal { native.release() }
 

@@ -3,6 +3,10 @@ package io.nekohasekai.sfa.flutter
 import android.util.AtomicFile
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.database.ProfileContent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
@@ -67,6 +71,57 @@ internal class CaptureSettings(private val directory: File, private val retiredK
         writeCaptureFile(file, validated)
         return snapshot()
     }
+}
+
+/**
+ * Persists breakpoint rules on disk while forcing `enabled` to false so a
+ * process restart never pauses live traffic until the user explicitly turns
+ * breakpoints back on.
+ */
+internal class CaptureBreakpointStore(
+    private val directory: File,
+    private val validate: (String) -> String = Libbox::validateUICaptureBreakpoints,
+    private val readFile: (File) -> String? = ::readAtomicCaptureFile,
+    private val writeFile: (File, String) -> Unit = { target, content -> writeCaptureFile(AtomicFile(target), content) },
+) {
+    private val target = File(directory, "breakpoints.json")
+    private val access = Any()
+
+    private fun withDisabledEnabled(configJSON: String): JsonObject {
+        val parsed = Json.parseToJsonElement(configJSON) as? JsonObject
+            ?: throw IllegalArgumentException("Breakpoint config must be a JSON object")
+        val updated = parsed.toMutableMap()
+        updated["enabled"] = JsonPrimitive(false)
+        return JsonObject(updated)
+    }
+
+    fun loadDisabledRules(): String? = synchronized(access) {
+        val content = runCatching { readFile(target) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        val normalized = runCatching {
+            val disabled = withDisabledEnabled(content)
+            withDisabledEnabled(validate(disabled.toString()))
+        }.getOrNull() ?: return null
+        val rules = normalized["rules"] as? JsonArray
+        if (rules == null || rules.isEmpty()) return null
+        normalized.toString()
+    }
+
+    fun saveRules(configJSON: String) = synchronized(access) {
+        val disabled = withDisabledEnabled(configJSON)
+        val validated = withDisabledEnabled(validate(disabled.toString()))
+        writeFile(target, validated.toString())
+    }
+}
+
+private fun readAtomicCaptureFile(target: File): String? {
+    val file = AtomicFile(target)
+    val input = try {
+        file.openRead()
+    } catch (error: FileNotFoundException) {
+        if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) throw error
+        return null
+    }
+    return input.use { it.readBytes().toString(Charsets.UTF_8) }
 }
 
 internal fun writeCaptureFile(file: AtomicFile, content: String) {

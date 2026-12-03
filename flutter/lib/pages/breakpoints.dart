@@ -117,7 +117,7 @@ class _BreakpointsPageState extends State<BreakpointsPage> {
                   maxLines: 2, overflow: TextOverflow.ellipsis),
                 subtitle: Text(_ruleSummary(rule)),
                 onTap: ready ? () => _editRule(enabled, rules, index) : null),
-            ], footer: context.tr('Rules are kept in memory and are cleared when the app process restarts.')),
+            ], footer: context.tr('Rules are saved on this device. Pausing turns off automatically after an app restart.')),
           ],
         ]);
       });
@@ -126,8 +126,9 @@ class _BreakpointsPageState extends State<BreakpointsPage> {
 
 /// Edits one rule. Pops with the rule, or with `{'delete': true}`.
 class BreakpointRulePage extends StatefulWidget {
-  const BreakpointRulePage({super.key, this.rule});
+  const BreakpointRulePage({super.key, this.rule, this.allowDelete});
   final Json? rule;
+  final bool? allowDelete;
   @override State<BreakpointRulePage> createState() => _BreakpointRulePageState();
 }
 
@@ -213,7 +214,7 @@ class _BreakpointRulePageState extends State<BreakpointRulePage> {
         _toggle('breakpoint-response', 'Pause responses', _response, (value) => _response = value),
         _toggle('breakpoint-rule-enabled', 'Enabled', _enabled, (value) => _enabled = value),
       ]),
-      if (widget.rule != null) generateSection(items: [FormRow(key: const ValueKey('breakpoint-delete'), title: context.tr('Delete'),
+      if (widget.allowDelete ?? widget.rule != null) generateSection(items: [FormRow(key: const ValueKey('breakpoint-delete'), title: context.tr('Delete'),
         titleStyle: TextStyle(color: context.colorScheme.error),
         onPressed: () { setState(() => _dirty = false); context.safeNestedPop<Json>({'delete': true}); })]),
     ]));
