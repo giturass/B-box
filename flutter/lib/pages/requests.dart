@@ -945,7 +945,13 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
 
   Future<void> _replay(_Capture capture) async {
     final box = context.box;
-    final id = await openPage<String>(context, RequestReplayPage(id: widget.id!, request: capture.request));
+    final id = await openPage<String>(context, RequestReplayPage(
+      id: widget.id!,
+      request: capture.request,
+      onOpenRecord: (ctx, recordId) {
+        if (!box.remote && _session == box.sessionRevision) openPage(ctx, RequestDetailPage(id: recordId));
+      },
+    ));
     if (id != null && mounted && !box.remote && _session == box.sessionRevision) openPage(context, RequestDetailPage(id: id));
   }
 
