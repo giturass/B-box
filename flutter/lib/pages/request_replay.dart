@@ -9,6 +9,7 @@ import '../common/byte_input.dart';
 import '../common/http_message.dart';
 import '../common/request_repeat.dart';
 import '../components/form.dart';
+import '../components/record.dart';
 
 const _monospace = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.6);
 const _capturedBody = 'Captured body';

@@ -814,7 +814,6 @@ const _zh = <String, String>{
   "Repeat finished ({completed}/{total})": "重放已完成（{completed}/{total}）",
   "Stopped": "已停止",
   "Cancelled": "已取消",
-  "Error": "错误",
 };
 
 extension BoxLocalization on BuildContext {
