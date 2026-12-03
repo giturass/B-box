@@ -647,12 +647,22 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     if (id != null && mounted && !box.remote && _session == box.sessionRevision) openPage(context, RequestDetailPage(id: id));
   }
 
-  Future<void> _runRuleAction(Future<void> Function() action) async {
+  bool _ruleActionOpen = false;
+
+  Future<void> _runBusy(Future<void> Function() action) async {
     final box = context.box;
     if (_busy || box.remote || _session != box.sessionRevision) return;
     setState(() => _busy = true);
     try { await action(); }
     finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  Future<void> _runRuleAction(Future<void> Function(BusyRunner runBusy) action) async {
+    final box = context.box;
+    if (_busy || _ruleActionOpen || box.remote || _session != box.sessionRevision) return;
+    _ruleActionOpen = true;
+    try { await action(_runBusy); }
+    finally { _ruleActionOpen = false; }
   }
 
   Widget _captureDetail(BoxController box, _Capture capture, Object? error, VoidCallback refresh) {
@@ -666,16 +676,19 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     final ruleActions = <PopupMenuItem>[
       if (httpRuleTarget) ...[
         PopupMenuItem(glyph: AppGlyphs.playPause(1), label: context.tr('Add breakpoint'),
-          onPressed: !_busy ? () => _runRuleAction(() => createBreakpointFromRequest(context, box, capture.request)) : null),
+          onPressed: !_busy ? () => _runRuleAction((runBusy) =>
+            createBreakpointFromRequest(context, box, capture.request, runBusy: runBusy)) : null),
         PopupMenuItem(glyph: AppGlyphs.code, label: context.tr('Map Local'),
-          onPressed: !_busy ? () => _runRuleAction(() => createMapLocalFromRequest(
+          onPressed: !_busy ? () => _runRuleAction((runBusy) => createMapLocalFromRequest(
             context, box, capture.request, capture.message(response: true), capture.preview(response: true),
+            runBusy: runBusy,
           )) : null),
         PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Map Remote'),
-          onPressed: !_busy ? () => _runRuleAction(() => createMapRemoteFromRequest(context, box, capture.request)) : null),
+          onPressed: !_busy ? () => _runRuleAction((runBusy) =>
+            createMapRemoteFromRequest(context, box, capture.request, runBusy: runBusy)) : null),
       ],
       if (host.isNotEmpty) PopupMenuItem(glyph: AppGlyphs.lock, label: context.tr('Add to MITM'),
-        onPressed: !_busy ? () => _runRuleAction(() => addHostToMitm(context, box, host)) : null),
+        onPressed: !_busy ? () => _runBusy(() => addHostToMitm(context, box, host)) : null),
     ];
     return _page(loading: _busy, title: capture.streamMessage ? 'Message details' : 'Request details', actions: [
       IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy URL'),

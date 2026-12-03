@@ -102,8 +102,15 @@ String buildUrlRegexPattern(String rawUrl, {bool captureSuffix = false}) {
   return (pattern: buildUrlRegexPattern(url, captureSuffix: true), replacement: replacement);
 }
 
+typedef BusyRunner = Future<void> Function(Future<void> Function() work);
+
 /// Opens a prefilled breakpoint rule editor and appends the saved rule to the local core.
-Future<void> createBreakpointFromRequest(BuildContext context, BoxController box, Json request) async {
+Future<void> createBreakpointFromRequest(
+  BuildContext context,
+  BoxController box,
+  Json request, {
+  BusyRunner? runBusy,
+}) async {
   if (box.remote) return;
   final session = box.sessionRevision;
   final created = await openForm<Json>(
@@ -113,16 +120,19 @@ Future<void> createBreakpointFromRequest(BuildContext context, BoxController box
   if (created == null || created['delete'] == true || !context.mounted || box.remote || box.sessionRevision != session) {
     return;
   }
-  try {
-    final current = json(await box.call('capture.breakpoints'));
-    if (!context.mounted || box.remote || box.sessionRevision != session) return;
-    final config = json(current['config']);
-    final nextRules = [...rows(config['rules']), created];
-    await box.call('capture.breakpoints.set', {'config': {'enabled': true, 'rules': nextRules}});
-    if (context.mounted) box.messages.add(context.tr('Breakpoint added'));
-  } catch (failure) {
-    if (context.mounted) box.report(failure);
+  Future<void> save() async {
+    try {
+      final current = json(await box.call('capture.breakpoints'));
+      if (!context.mounted || box.remote || box.sessionRevision != session) return;
+      final config = json(current['config']);
+      final nextRules = [...rows(config['rules']), created];
+      await box.call('capture.breakpoints.set', {'config': {'enabled': true, 'rules': nextRules}});
+      if (context.mounted) box.messages.add(context.tr('Breakpoint added'));
+    } catch (failure) {
+      if (context.mounted) box.report(failure);
+    }
   }
+  await (runBusy != null ? runBusy(save) : save());
 }
 
 /// Opens a prefilled Map Local editor and appends the rule to the selected profile.
@@ -131,8 +141,9 @@ Future<void> createMapLocalFromRequest(
   BoxController box,
   Json request,
   Json response,
-  Json responsePreview,
-) async {
+  Json responsePreview, {
+  BusyRunner? runBusy,
+}) async {
   if (box.remote) return;
   final profile = box.selectedProfile;
   if (profile == null) {
@@ -151,19 +162,27 @@ Future<void> createMapLocalFromRequest(
     ),
   );
   if (result == null || !context.mounted || box.remote || box.sessionRevision != session) return;
-  final saved = await _appendHttpRewriteRule(
-    box: box,
-    profile: profile,
-    listKey: 'map_local',
-    rule: json(result['rule']),
-    enableRewrite: result['enableRewrite'] == true,
-    session: session,
-  );
-  if (saved && context.mounted) box.messages.add(context.tr('Map Local rule added'));
+  Future<void> save() async {
+    final saved = await _appendHttpRewriteRule(
+      box: box,
+      profile: profile,
+      listKey: 'map_local',
+      rule: json(result['rule']),
+      enableRewrite: result['enableRewrite'] == true,
+      session: session,
+    );
+    if (saved && context.mounted) box.messages.add(context.tr('Map Local rule added'));
+  }
+  await (runBusy != null ? runBusy(save) : save());
 }
 
 /// Opens a prefilled Map Remote editor and appends the rule to the selected profile.
-Future<void> createMapRemoteFromRequest(BuildContext context, BoxController box, Json request) async {
+Future<void> createMapRemoteFromRequest(
+  BuildContext context,
+  BoxController box,
+  Json request, {
+  BusyRunner? runBusy,
+}) async {
   if (box.remote) return;
   final profile = box.selectedProfile;
   if (profile == null) {
@@ -177,15 +196,18 @@ Future<void> createMapRemoteFromRequest(BuildContext context, BoxController box,
     QuickMapRemotePage(pattern: initial.pattern, replacement: initial.replacement),
   );
   if (result == null || !context.mounted || box.remote || box.sessionRevision != session) return;
-  final saved = await _appendHttpRewriteRule(
-    box: box,
-    profile: profile,
-    listKey: 'map_remote',
-    rule: json(result['rule']),
-    enableRewrite: result['enableRewrite'] == true,
-    session: session,
-  );
-  if (saved && context.mounted) box.messages.add(context.tr('Map Remote rule added'));
+  Future<void> save() async {
+    final saved = await _appendHttpRewriteRule(
+      box: box,
+      profile: profile,
+      listKey: 'map_remote',
+      rule: json(result['rule']),
+      enableRewrite: result['enableRewrite'] == true,
+      session: session,
+    );
+    if (saved && context.mounted) box.messages.add(context.tr('Map Remote rule added'));
+  }
+  await (runBusy != null ? runBusy(save) : save());
 }
 
 /// Adds [host] to `experimental.mitm.hosts` of the currently selected profile.

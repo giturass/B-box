@@ -453,6 +453,7 @@ void main() {
       reason: 'Scrolled connection information must stay below the shared toolbar.');
     await capture(tester, 'unified-related-requests');
     await tester.tap(detailToolbarMenu()); await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Close underlying connection').last); await tester.pumpAndSettle();
     await tester.tap(find.text('Close underlying connection').last); await tester.pumpAndSettle();
     expect(calls.where((call) => call.method == 'connections.close'), isEmpty);
     expect(find.text('Close the underlying connection? All requests using it will be interrupted.'), findsOneWidget);
