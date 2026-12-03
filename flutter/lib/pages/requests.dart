@@ -16,6 +16,7 @@ import '../components/data_subscription.dart';
 import '../components/form.dart';
 import '../components/record.dart';
 import 'breakpoints.dart';
+import 'request_analytics.dart';
 import 'request_composer.dart';
 import 'request_diff.dart';
 import 'request_throttle.dart';
@@ -109,6 +110,16 @@ class _RequestsPageState extends State<RequestsPage> {
 
   Future<void> _throttle() async {
     await openPage(context, const RequestThrottlePage());
+    if (mounted) setState(() => _revision++);
+  }
+
+  Future<void> _analytics(_Activity view) async {
+    if (view.box.remote || view.session != view.box.sessionRevision) return;
+    await openPage(context, RequestAnalyticsPage(
+      query: view.query,
+      filter: view.filter,
+      parents: _parents(view.box, view.query),
+    ));
     if (mounted) setState(() => _revision++);
   }
 
@@ -243,6 +254,8 @@ class _RequestsPageState extends State<RequestsPage> {
         onPressed: _busy || view.capturing || !view.loaded ? null : _settings),
       PopupMenuItem(glyph: AppGlyphs.playPause(1), label: context.tr('Breakpoints'), onPressed: _breakpoints),
       PopupMenuItem(glyph: AppGlyphs.tools, label: context.tr('Tools'), subItems: [
+        PopupMenuItem(glyph: AppGlyphs.info, label: context.tr('Traffic analytics'),
+          onPressed: _busy || !view.loaded ? null : () => _analytics(view)),
         PopupMenuItem(glyph: AppGlyphs.speed, label: context.tr('Network throttling'), onPressed: _throttle),
         PopupMenuItem(glyph: AppGlyphs.importFile, label: context.tr('Import HAR'),
           onPressed: _busy ? null : () => _importHar(view)),
