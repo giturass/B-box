@@ -173,3 +173,55 @@ internal class CaptureTasks(
         replays.close()
     }
 }
+
+internal interface CaptureBreakpointNative {
+    fun read(): String
+    fun set(configJSON: String): String
+    fun release(): String
+    fun detail(id: String): String
+    fun resolve(id: String, decisionJSON: String)
+}
+
+internal object LibboxCaptureBreakpoints : CaptureBreakpointNative {
+    override fun read(): String = Libbox.readUICaptureBreakpoints()
+    override fun set(configJSON: String): String = Libbox.setUICaptureBreakpoints(configJSON)
+    override fun release(): String = Libbox.releaseUICaptureBreakpoints()
+    override fun detail(id: String): String = Libbox.readUICapturePausedMessage(id)
+    override fun resolve(id: String, decisionJSON: String) = Libbox.resolveUICaptureBreakpoint(id, decisionJSON)
+}
+
+/** Breakpoint rules and paused messages are local core process state; each call stays bound to one local session. */
+internal class CaptureBreakpointBridge(
+    private val localSession: () -> Long = CommandTarget::localSession,
+    private val checkSession: (Long) -> Unit = CommandTarget::requireLocalSession,
+    private val native: CaptureBreakpointNative = LibboxCaptureBreakpoints,
+) {
+    private suspend fun <T> runLocal(work: () -> T): T {
+        val session = localSession()
+        return withContext(Dispatchers.IO) {
+            checkSession(session)
+            val result = work()
+            checkSession(session)
+            result
+        }
+    }
+
+    suspend fun read(): String = runLocal { native.read() }
+
+    suspend fun set(configJSON: String): String = runLocal { native.set(configJSON) }
+
+    suspend fun release(): String = runLocal { native.release() }
+
+    suspend fun detail(id: String): String {
+        require(id.isNotBlank()) { "Missing paused message ID" }
+        return runLocal { native.detail(id) }
+    }
+
+    suspend fun resolve(id: String, decisionJSON: String): Boolean {
+        require(id.isNotBlank()) { "Missing paused message ID" }
+        return runLocal {
+            native.resolve(id, decisionJSON)
+            true
+        }
+    }
+}

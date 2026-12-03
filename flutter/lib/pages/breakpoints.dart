@@ -36,6 +36,18 @@ class _BreakpointsPageState extends State<BreakpointsPage> {
     finally { if (mounted) setState(() { _busy = false; _revision++; }); }
   }
 
+  Future<void> _releaseAll() async {
+    final box = context.box;
+    if (_busy || box.remote) return;
+    setState(() => _busy = true);
+    try {
+      await box.act('capture.breakpoints.release', const <String, dynamic>{});
+      if (mounted) box.messages.add(context.tr('Paused messages released'));
+    } finally {
+      if (mounted) setState(() { _busy = false; _revision++; });
+    }
+  }
+
   Future<void> _editRule(bool enabled, List<Json> rules, int? index) async {
     final box = context.box, session = box.sessionRevision;
     final result = await openForm<Json>(context, BreakpointRulePage(rule: index == null ? null : rules[index]));
@@ -54,21 +66,29 @@ class _BreakpointsPageState extends State<BreakpointsPage> {
     if (mounted) setState(() => _revision++);
   }
 
-  String _ruleSummary(Json rule) => [
-    if (rule['enabled'] != true) context.tr('Disabled'),
-    (rule['method'] as String? ?? '').isEmpty ? context.tr('Any method') : rule['method'],
-    if (rule['request'] == true) context.tr('Request'),
-    if (rule['response'] == true) context.tr('Response'),
-  ].join(' · ');
+  String _ruleSummary(Json rule) {
+    final status = rule['status'] as String? ?? '';
+    return [
+      if (rule['enabled'] != true) context.tr('Disabled'),
+      if (rule['regex'] == true) context.tr('Regex'),
+      (rule['method'] as String? ?? '').isEmpty ? context.tr('Any method') : rule['method'],
+      if (rule['request'] == true) context.tr('Request'),
+      if (rule['response'] == true) context.tr('Response'),
+      if (status.isNotEmpty) '${context.tr('Status')} $status',
+    ].join(' · ');
+  }
 
   @override Widget build(BuildContext context) {
     final box = context.watchBox(BoxAspect.connections);
     if (box.remote) return const BoxPage(title: 'Breakpoints', children: [EmptyState(_localOnly)]);
     return CapturePoll(method: 'capture.breakpoints', arguments: const <String, dynamic>{}, revision: _revision,
+      interval: const Duration(milliseconds: 500),
       builder: (context, value, error, refresh) {
         final config = json(value?['config']), rules = rows(config['rules']), paused = rows(value?['paused']);
         final enabled = config['enabled'] == true, ready = value != null && !_busy;
         return BoxPage(title: 'Breakpoints', loading: _busy, actions: [
+          if (paused.isNotEmpty) IconButtonData(glyph: AppGlyphs.checkDouble, tooltip: context.tr('Release all'),
+            onPressed: ready ? _releaseAll : null),
           IconButtonData(glyph: AppGlyphs.add, tooltip: context.tr('Add rule'),
             onPressed: ready ? () => _editRule(enabled, rules, null) : null),
         ], children: [
@@ -113,26 +133,55 @@ class BreakpointRulePage extends StatefulWidget {
 
 class _BreakpointRulePageState extends State<BreakpointRulePage> {
   static final _methodToken = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
+  static final _statusToken = RegExp(r'^([1-5]xx|[1-5]\d\d|[1-5]\d\d-[1-5]\d\d)$', caseSensitive: false);
   late final _url = TextEditingController(text: widget.rule?['url'] as String? ?? '');
   late final _method = TextEditingController(text: widget.rule?['method'] as String? ?? '');
+  late final _status = TextEditingController(text: widget.rule?['status'] as String? ?? '');
   late bool _enabled = widget.rule?['enabled'] != false;
   late bool _request = widget.rule == null || widget.rule!['request'] == true;
   late bool _response = widget.rule?['response'] == true;
+  late bool _regex = widget.rule?['regex'] == true;
   bool _dirty = false;
   String? _issue;
 
-  @override void dispose() { _url.dispose(); _method.dispose(); super.dispose(); }
+  @override void dispose() { _url.dispose(); _method.dispose(); _status.dispose(); super.dispose(); }
   void _changed(VoidCallback update) => setState(() { update(); _dirty = true; _issue = null; });
 
+  bool _validStatusFilter(String value) {
+    for (final part in value.split(',')) {
+      final token = part.trim();
+      if (token.isEmpty || !_statusToken.hasMatch(token)) return false;
+      if (token.contains('-')) {
+        final bounds = token.split('-');
+        final low = int.tryParse(bounds[0]), high = int.tryParse(bounds[1]);
+        if (low == null || high == null || low > high) return false;
+      }
+    }
+    return true;
+  }
+
   void _save() {
-    final url = _url.text.trim(), method = _method.text.trim().toUpperCase();
+    final url = _url.text.trim(), method = _method.text.trim().toUpperCase(), status = _status.text.trim();
+    String? regexIssue;
+    if (_regex && url.isNotEmpty) {
+      try { RegExp(url); } on FormatException { regexIssue = 'Enter a valid regular expression'; }
+    }
     final issue = !_request && !_response ? 'Pause requests, responses or both'
       : method.isNotEmpty && !_methodToken.hasMatch(method) ? 'Enter a valid HTTP method'
-      : url.length > 2048 ? 'The URL filter is too long' : null;
+      : url.length > 2048 ? 'The URL filter is too long'
+      : regexIssue ?? (status.isNotEmpty && !_response ? 'Status filter requires response breakpoints'
+      : status.isNotEmpty && !_validStatusFilter(status) ? 'Enter status codes like 404, 5xx or 400-499' : null);
     if (issue != null) { setState(() => _issue = issue); return; }
     setState(() => _dirty = false);
-    context.safeNestedPop<Json>({'enabled': _enabled, if (url.isNotEmpty) 'url': url, if (method.isNotEmpty) 'method': method,
-      'request': _request, 'response': _response});
+    context.safeNestedPop<Json>({
+      'enabled': _enabled,
+      if (url.isNotEmpty) 'url': url,
+      if (_regex) 'regex': true,
+      if (method.isNotEmpty) 'method': method,
+      if (status.isNotEmpty) 'status': status,
+      'request': _request,
+      'response': _response,
+    });
   }
 
   Widget _toggle(String key, String title, bool value, ValueChanged<bool> update) => FormRow(key: ValueKey(key),
@@ -141,13 +190,22 @@ class _BreakpointRulePageState extends State<BreakpointRulePage> {
 
   @override Widget build(BuildContext context) => BoxEditGuard(dirty: _dirty, child: FormPage(title: 'Breakpoint rule',
     onSave: _save, error: _issue == null ? null : context.tr(_issue!), children: [
-      generateSection(footer: context.tr('A rule matches when the request URL contains the text, ignoring case. Leave a field empty to match everything.'), items: [
-        FormRow(title: context.tr('URL contains'), trailing: FormRowTextField(key: const ValueKey('breakpoint-url'), controller: _url,
-          hintText: context.tr('Any URL'), keyboardType: TextInputType.url, textInputAction: TextInputAction.next,
-          autocorrect: false, enableSuggestions: false, onChanged: (_) => _changed(() {}))),
+      generateSection(footer: context.tr(_regex
+          ? 'A rule matches when the request URL matches the regular expression. Leave a field empty to match everything.'
+          : 'A rule matches when the request URL contains the text, ignoring case. Leave a field empty to match everything.'), items: [
+        FormRow(title: context.tr(_regex ? 'URL regex' : 'URL contains'), invalid: _issue == 'Enter a valid regular expression',
+          trailing: FormRowTextField(key: const ValueKey('breakpoint-url'), controller: _url,
+            hintText: context.tr('Any URL'), keyboardType: TextInputType.url, textInputAction: TextInputAction.next,
+            autocorrect: false, enableSuggestions: false, onChanged: (_) => _changed(() {}))),
+        _toggle('breakpoint-regex', 'Use regular expression', _regex, (value) => _regex = value),
         FormRow(title: context.tr('Method'), invalid: _issue == 'Enter a valid HTTP method',
           trailing: FormRowTextField(key: const ValueKey('breakpoint-method'), controller: _method,
-            hintText: context.tr('Any method'), textInputAction: TextInputAction.done,
+            hintText: context.tr('Any method'), textInputAction: TextInputAction.next,
+            autocorrect: false, enableSuggestions: false, onChanged: (_) => _changed(() {}))),
+        FormRow(title: context.tr('Response status'),
+          invalid: _issue == 'Status filter requires response breakpoints' || _issue == 'Enter status codes like 404, 5xx or 400-499',
+          trailing: FormRowTextField(key: const ValueKey('breakpoint-status'), controller: _status,
+            hintText: context.tr('e.g. 404, 5xx'), textInputAction: TextInputAction.done,
             autocorrect: false, enableSuggestions: false, onChanged: (_) => _changed(() {}))),
       ]),
       generateSection(items: [
@@ -171,11 +229,14 @@ class PausedMessagePage extends StatefulWidget {
 class _PausedMessagePageState extends State<PausedMessagePage> {
   final _method = TextEditingController(), _url = TextEditingController(), _status = TextEditingController();
   final _headers = TextEditingController(), _body = TextEditingController();
+  final _mockStatus = TextEditingController(text: '200');
+  final _mockHeaders = TextEditingController(text: 'Content-Type: text/plain');
+  final _mockBody = TextEditingController();
   Json? _message;
   Object? _loadError;
   List<int> _pausedBody = const [];
-  String _pausedHeaders = '', _format = 'Text';
-  bool _requested = false, _busy = false, _dirty = false;
+  String _pausedHeaders = '', _format = 'Text', _mockFormat = 'Text';
+  bool _requested = false, _busy = false, _dirty = false, _respondLocally = false;
   String? _error;
   int? _session;
 
@@ -191,7 +252,9 @@ class _PausedMessagePageState extends State<PausedMessagePage> {
   }
 
   @override void dispose() {
-    for (final controller in [_method, _url, _status, _headers, _body]) { controller.dispose(); }
+    for (final controller in [_method, _url, _status, _headers, _body, _mockStatus, _mockHeaders, _mockBody]) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -228,8 +291,33 @@ class _PausedMessagePageState extends State<PausedMessagePage> {
     } on FormatException catch (failure) { setState(() => _error = context.tr(failure.message)); }
   }
 
+  void _setMockFormat(String format) {
+    if (format == _mockFormat) return;
+    try {
+      final text = formatByteInput(format, parseByteInput(_mockFormat, _mockBody.text));
+      setState(() {
+        if (text == null) { _error = context.tr('This body is not UTF-8 text'); return; }
+        _mockFormat = format;
+        _mockBody.text = text;
+        _error = null;
+      });
+    } on FormatException catch (failure) { setState(() => _error = context.tr(failure.message)); }
+  }
+
   /// Only what differs from the held message is sent; the core keeps the rest.
   Json _decision() {
+    if (!_response && _respondLocally) {
+      final code = int.tryParse(_mockStatus.text.trim());
+      if (code == null || code < 200 || code > 599) throw const FormatException('Status must be between 200 and 599');
+      final headers = parseHeaderLines(_mockHeaders.text);
+      final body = parseByteInput(_mockFormat, _mockBody.text);
+      return {
+        'action': 'respond',
+        'status': code,
+        if (headers.isNotEmpty) 'headers': headers,
+        if (body.isNotEmpty) 'body': base64.encode(body),
+      };
+    }
     final message = _message!, method = _method.text.trim(), url = _url.text.trim(), status = _status.text.trim();
     final decision = <String, dynamic>{'action': 'continue'};
     if (_response) {
@@ -263,7 +351,7 @@ class _PausedMessagePageState extends State<PausedMessagePage> {
       if (!mounted || box.remote || _session != box.sessionRevision) return;
       setState(() => _dirty = false);
       Navigator.pop(context);
-      box.messages.add(context.tr(abort ? 'Exchange aborted' : 'Message resumed'));
+      box.messages.add(context.tr(abort ? 'Exchange aborted' : !_response && _respondLocally ? 'Local response sent' : 'Message resumed'));
     } catch (failure) {
       if (mounted) setState(() => _error = context.tr(failure is FormatException ? failure.message : BoxController.describe(failure)));
     } finally { if (mounted) setState(() => _busy = false); }
@@ -296,27 +384,43 @@ class _PausedMessagePageState extends State<PausedMessagePage> {
     ]);
     return BoxEditGuard(dirty: _dirty, busy: _busy, child: BoxPage(title: title, loading: _busy,
       actions: [IconButtonData(glyph: AppGlyphs.block, tooltip: context.tr('Abort'), onPressed: _busy ? null : () => _resolve(abort: true))],
-      confirmationAction: IconButtonData(glyph: AppGlyphs.playPause(0), tooltip: context.tr('Continue'), isLoading: _busy,
-        onPressed: _busy ? null : () => _resolve(abort: false)), children: [
+      confirmationAction: IconButtonData(
+        glyph: !_response && _respondLocally ? AppGlyphs.send : AppGlyphs.playPause(0),
+        tooltip: context.tr(!_response && _respondLocally ? 'Send response' : 'Continue'),
+        isLoading: _busy, onPressed: _busy ? null : () => _resolve(abort: false)), children: [
         if (_error != null) Padding(padding: const EdgeInsets.all(12),
           child: Text(_error!, style: TextStyle(color: context.colorScheme.error))),
         generateSection(items: [
           DetailRow.text(title: context.tr('Paused at'), value: '${context.tr(_phaseLabel(message))} · ${localDate(message['pausedAt'])}'),
-          if (_response) DetailRow.text(title: context.tr('Request'), value: '${message['method']} ${message['url']}', stacked: true),
+          if (_response || _respondLocally) DetailRow.text(title: context.tr('Request'), value: '${message['method']} ${message['url']}', stacked: true),
+          if (!_response) ListItem.toggle(key: const ValueKey('paused-respond-locally'), title: Text(context.tr('Respond locally')),
+            subtitle: Text(context.tr('Return a mock response without contacting the upstream server')),
+            value: _respondLocally, onChanged: _busy ? null : (value) => setState(() { _respondLocally = value; _dirty = true; _error = null; })),
         ]),
-        if (_response) _field('Status', 'paused-status', _status, keyboardType: TextInputType.number)
-        else ...[_field('Method', 'paused-method', _method), _field('URL', 'paused-url', _url)],
-        _field('Headers', 'paused-headers', _headers, multiline: true),
-        if (_bodyShown) ...[
+        if (!_response && _respondLocally) ...[
+          _field('Status', 'paused-mock-status', _mockStatus, keyboardType: TextInputType.number),
+          _field('Headers', 'paused-mock-headers', _mockHeaders, multiline: true),
           AbsorbPointer(absorbing: _busy, child: generateSection(items: [
-            ListItem<String>.options(key: const ValueKey('paused-body-format'), title: Text(context.tr('Content format')),
-              options: byteInputFormats, value: _format, textBuilder: context.tr, onChanged: _setFormat),
+            ListItem<String>.options(key: const ValueKey('paused-mock-body-format'), title: Text(context.tr('Content format')),
+              options: byteInputFormats, value: _mockFormat, textBuilder: context.tr, onChanged: _setMockFormat),
           ])),
-          _field('Body', 'paused-body', _body, multiline: true),
+          _field('Body', 'paused-mock-body', _mockBody, multiline: true),
+          ListFooter(text: context.tr('The upstream server is not contacted and this response is recorded in the capture list.')),
+        ] else ...[
+          if (_response) _field('Status', 'paused-status', _status, keyboardType: TextInputType.number)
+          else ...[_field('Method', 'paused-method', _method), _field('URL', 'paused-url', _url)],
+          _field('Headers', 'paused-headers', _headers, multiline: true),
+          if (_bodyShown) ...[
+            AbsorbPointer(absorbing: _busy, child: generateSection(items: [
+              ListItem<String>.options(key: const ValueKey('paused-body-format'), title: Text(context.tr('Content format')),
+                options: byteInputFormats, value: _format, textBuilder: context.tr, onChanged: _setFormat),
+            ])),
+            _field('Body', 'paused-body', _body, multiline: true),
+          ],
+          ListFooter(text: context.tr(_bodyShown ? 'The body is shown decoded. Content-Length, Transfer-Encoding and Content-Encoding follow the forwarded body and cannot be edited.'
+            : _bodyEditable ? 'This body is too large to edit here and is forwarded unchanged'
+            : 'This body is streamed unchanged and cannot be edited')),
         ],
-        ListFooter(text: context.tr(_bodyShown ? 'The body is shown decoded. Content-Length, Transfer-Encoding and Content-Encoding follow the forwarded body and cannot be edited.'
-          : _bodyEditable ? 'This body is too large to edit here and is forwarded unchanged'
-          : 'This body is streamed unchanged and cannot be edited')),
       ]));
   }
 }

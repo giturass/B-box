@@ -6,13 +6,15 @@ import '../widgets.dart';
 /// Request generations keep a slow reply from replacing a newer filter or session.
 class CapturePoll extends StatefulWidget {
   const CapturePoll({super.key, required this.method, required this.arguments,
-    required this.builder, this.revision = 0, this.untilComplete = false, this.identity, this.load});
+    required this.builder, this.revision = 0, this.untilComplete = false, this.identity, this.load,
+    this.interval = const Duration(seconds: 2)});
   final String method;
   final Json arguments;
   final int revision;
   final bool untilComplete;
   final Object? identity;
   final Future<Json> Function(BoxController, Json, Json?)? load;
+  final Duration interval;
   final Widget Function(BuildContext, Json?, Object?, VoidCallback) builder;
   @override State<CapturePoll> createState() => _CapturePollState();
 }
@@ -87,7 +89,7 @@ class _CapturePollState extends State<CapturePoll> with WidgetsBindingObserver {
       if (mounted && _visible) {
         if (_queued) { _queued = false; unawaited(_load()); }
         else if (!widget.untilComplete || _value?['complete'] != true || _value?['streamActive'] == true || _error != null) {
-          _timer = Timer(const Duration(seconds: 2), _load);
+          _timer = Timer(widget.interval, _load);
         }
       }
     }

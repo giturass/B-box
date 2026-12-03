@@ -34,6 +34,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
     private val bodyReaders = CaptureBodyReaders(File(activity.cacheDir, "capture-body-views"))
     private val injectTasks = CaptureInjectTasks()
     private val replayTasks = CaptureReplayTasks()
+    private val breakpointBridge = CaptureBreakpointBridge()
     private val captureTasks = CaptureTasks(bodyReaders, injectTasks, replayTasks)
 
     private companion object {
@@ -196,28 +197,23 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
     }
 
     /** Rules and held messages are process state of the local core; nothing here is saved. */
-    private suspend fun breakpoints(method: String, args: Map<String, Any?>): Any? {
-        val session = CommandTarget.localSession()
-        return withContext(Dispatchers.IO) {
-            CommandTarget.requireLocalSession(session)
-            val result: Any? = when (method) {
-                "capture.breakpoints" -> jsonObject(JSONObject(Libbox.readUICaptureBreakpoints()))
-                "capture.breakpoints.set" -> {
-                    val config = args["config"] as? Map<*, *> ?: error("Missing breakpoint settings")
-                    jsonObject(JSONObject(Libbox.setUICaptureBreakpoints(JSONObject(config).toString())))
-                }
-                "capture.breakpoint.detail" -> jsonObject(JSONObject(
-                    Libbox.readUICapturePausedMessage(args["id"] as? String ?: error("Missing paused message ID"))))
-                "capture.breakpoint.resolve" -> {
-                    val decision = args["decision"] as? Map<*, *> ?: error("Missing breakpoint decision")
-                    Libbox.resolveUICaptureBreakpoint(args["id"] as? String ?: error("Missing paused message ID"), JSONObject(decision).toString())
-                    true
-                }
-                else -> error("Unknown breakpoint operation")
-            }
-            CommandTarget.requireLocalSession(session)
-            result
+    private suspend fun breakpoints(method: String, args: Map<String, Any?>): Any? = when (method) {
+        "capture.breakpoints" -> jsonObject(JSONObject(breakpointBridge.read()))
+        "capture.breakpoints.set" -> {
+            val config = args["config"] as? Map<*, *> ?: error("Missing breakpoint settings")
+            jsonObject(JSONObject(breakpointBridge.set(JSONObject(config).toString())))
         }
+        "capture.breakpoints.release" -> jsonObject(JSONObject(breakpointBridge.release()))
+        "capture.breakpoint.detail" -> jsonObject(JSONObject(
+            breakpointBridge.detail(args["id"] as? String ?: error("Missing paused message ID"))))
+        "capture.breakpoint.resolve" -> {
+            val decision = args["decision"] as? Map<*, *> ?: error("Missing breakpoint decision")
+            breakpointBridge.resolve(
+                args["id"] as? String ?: error("Missing paused message ID"),
+                JSONObject(decision).toString(),
+            )
+        }
+        else -> error("Unknown breakpoint operation")
     }
 
     fun cancelBodyReads() = captureTasks.cancelAll()

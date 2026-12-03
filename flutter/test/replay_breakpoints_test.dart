@@ -56,6 +56,10 @@ void main() {
         breakpoints = {...breakpoints, 'config': json(call.arguments)['config']};
         return breakpoints;
       }
+      if (call.method == 'capture.breakpoints.release') {
+        breakpoints = {...breakpoints, 'paused': []};
+        return breakpoints;
+      }
       if (call.method == 'capture.breakpoint.resolve') return true;
       return null;
     });
@@ -100,7 +104,9 @@ void main() {
   }
 
   Future<void> flip(WidgetTester tester, String key) async {
-    await tester.tap(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Switch)));
+    final target = find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Switch));
+    await tester.ensureVisible(target);
+    await tester.tap(target);
     await tester.pumpAndSettle();
   }
 
@@ -464,6 +470,133 @@ void main() {
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('paused-url')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('switching replay body format preloads the captured body once and closes its reader', (tester) async {
+    await mount(tester);
+    var closedReader = '';
+    extra = (call) async {
+      if (call.method == 'capture.body') {
+        final args = json(call.arguments);
+        final offset = args['offset'] as int;
+        if (offset == 0) return {'text': 'hello ', 'encoding': 'text', 'offset': 0, 'nextOffset': 6, 'hasMore': true, 'truncated': false, 'error': ''};
+        return {'text': 'world', 'encoding': 'text', 'offset': 6, 'nextOffset': 11, 'hasMore': false, 'truncated': false, 'error': ''};
+      }
+      if (call.method == 'capture.body.close') {
+        closedReader = json(call.arguments)['readerId'] as String? ?? '';
+        return true;
+      }
+      if (call.method == 'capture.replay') return {'id': 'r-pre', 'status': 200};
+      return null;
+    };
+    const capturedWithBody = <String, dynamic>{
+      ...request,
+      'capturedBytes': 11,
+      'bodyTruncated': false,
+    };
+    await open(tester, const RequestReplayPage(id: 'ex-pre', request: capturedWithBody));
+    await choose(tester, 'replay-body-source', 'Text');
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('replay-body'))).controller!.text, 'hello world');
+    expect(closedReader, isNotEmpty);
+    await enter(tester, 'replay-body', 'hello edited');
+    await press(tester, 'Send');
+    expect(arguments('capture.replay')['options'], {'body': base64.encode(utf8.encode('hello edited'))});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('breakpoints page releases all paused messages without turning rules off', (tester) async {
+    await mount(tester);
+    breakpoints = {
+      'config': {'enabled': true, 'rules': [{'enabled': true, 'url': 'api.test', 'request': true, 'response': false}]},
+      'paused': [
+        {'id': 'p1', 'exchangeId': 'ex-1', 'phase': 'request', 'pausedAt': 1700000000000, 'method': 'GET', 'url': 'https://api.test/a'},
+        {'id': 'p2', 'exchangeId': 'ex-2', 'phase': 'response', 'pausedAt': 1700000001000, 'method': 'POST', 'url': 'https://api.test/b', 'status': 500},
+      ],
+    };
+    await open(tester, const BreakpointsPage());
+    expect(find.byTooltip('Release all'), findsOneWidget);
+    await press(tester, 'Release all');
+    expect(calls.where((call) => call.method == 'capture.breakpoints.release'), hasLength(1));
+    expect(find.text('Paused messages released'), findsOneWidget);
+    expect(find.text('No paused messages'), findsOneWidget);
+    expect(find.byTooltip('Release all'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('breakpoint rule editor validates regex and response status filters', (tester) async {
+    await mount(tester);
+    await open(tester, const BreakpointsPage());
+    await press(tester, 'Add rule');
+    await enter(tester, 'breakpoint-url', '[');
+    await flip(tester, 'breakpoint-regex');
+    await press(tester, 'Save');
+    expect(find.text('Enter a valid regular expression'), findsOneWidget);
+
+    await enter(tester, 'breakpoint-url', r'^https://api\.test/v\d+/');
+    await enter(tester, 'breakpoint-status', '5xx');
+    await press(tester, 'Save');
+    expect(find.text('Status filter requires response breakpoints'), findsOneWidget);
+
+    await flip(tester, 'breakpoint-response');
+    await enter(tester, 'breakpoint-status', '999');
+    await press(tester, 'Save');
+    expect(find.text('Enter status codes like 404, 5xx or 400-499'), findsOneWidget);
+
+    await enter(tester, 'breakpoint-status', '404, 5xx');
+    await press(tester, 'Save');
+    expect(arguments('capture.breakpoints.set'), {
+      'config': {
+        'enabled': true,
+        'rules': [
+          {
+            'enabled': true,
+            'url': r'^https://api\.test/v\d+/',
+            'regex': true,
+            'status': '404, 5xx',
+            'request': true,
+            'response': true,
+          },
+        ],
+      },
+    });
+    expect(find.textContaining('Regex'), findsOneWidget);
+    expect(find.textContaining('Status 404, 5xx'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('paused request can send a local mock response without contacting upstream', (tester) async {
+    await mount(tester);
+    hold('request');
+    await open(tester, const PausedMessagePage(id: 'p1'));
+    await tester.tap(find.text('Respond locally'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('paused-mock-status')), findsOneWidget);
+    expect(find.byTooltip('Send response'), findsOneWidget);
+
+    await enter(tester, 'paused-mock-status', '150');
+    await press(tester, 'Send response');
+    expect(find.text('Status must be between 200 and 599'), findsOneWidget);
+    expect(calls.where((call) => call.method == 'capture.breakpoint.resolve'), isEmpty);
+
+    await enter(tester, 'paused-mock-status', '201');
+    await enter(tester, 'paused-mock-headers', 'Content-Type: application/json\nX-Mock: yes');
+    await enter(tester, 'paused-mock-body', '{"ok":true}');
+    await press(tester, 'Send response');
+    expect(arguments('capture.breakpoint.resolve'), {
+      'id': 'p1',
+      'decision': {
+        'action': 'respond',
+        'status': 201,
+        'headers': [
+          {'name': 'Content-Type', 'value': 'application/json'},
+          {'name': 'X-Mock', 'value': 'yes'},
+        ],
+        'body': base64.encode(utf8.encode('{"ok":true}')),
+      },
+    });
+    expect(find.byType(PausedMessagePage), findsNothing);
+    expect(find.text('Local response sent'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
