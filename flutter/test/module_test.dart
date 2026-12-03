@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:b_box_ui/components/info_panels_glyph.dart';
 import 'package:b_box_ui/main.dart';
 import 'package:b_box_ui/pages/configuration.dart';
 import 'package:b_box_ui/pages/modules.dart';
@@ -264,7 +265,7 @@ void main() {
     expect(find.text('Information panels'), findsNothing);
     expect(find.descendant(of: panelButton, matching: find.byType(Text)), findsNothing);
     expect(find.descendant(of: panelButton, matching: find.byWidgetPredicate((widget) =>
-      widget is GlyphIcon && widget.glyph == AppGlyphs.info)), findsOneWidget);
+      widget is GlyphIcon && widget.glyph == infoPanelsGlyph)), findsOneWidget);
     events.add({'type':'dashboard', 'value':{'status':'Started', 'selectedProfileId':7, 'remote':'Remote box', 'processingGeneration':1}});
     await tester.pumpAndSettle();
     expect(panelButton, findsNothing);
