@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import '../common/body_content.dart';
+import '../common/body_search_tree.dart';
 import '../common/http_message.dart';
 import '../widgets.dart';
 import 'captured_body_reader.dart';
@@ -28,9 +29,14 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
   final _scroll = ScrollController();
   final _horizontal = ScrollController();
   final _transform = TransformationController();
+  final _searchController = TextEditingController();
   late final CapturedBodyReader _reader;
-  bool _wrap = true, _structured = true, _pageActive = false;
-  int _hexColumns = 16;
+  bool _wrap = true, _structured = true, _pageActive = false, _searchOpen = false, _jsonTree = false;
+  int _hexColumns = 16, _activeMatch = 0;
+  String _searchQuery = '';
+  String? _treeSourceText;
+  JsonTreeNode? _treeRoot;
+  Set<String> _expandedPaths = {};
 
   @override bool get wantKeepAlive => true;
 
@@ -59,6 +65,7 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     _scroll.dispose();
     _horizontal.dispose();
     _transform.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -71,11 +78,11 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     return _reader.setActive(_pageActive && (lifecycle == null || lifecycle == AppLifecycleState.resumed));
   }
 
-  Future<void> _copy([String? text]) async {
+  Future<void> _copy([String? text, String messageKey = 'Copied']) async {
     if (!_reader.current) return;
     try {
       await Clipboard.setData(ClipboardData(text: text ?? _reader.pageText));
-      if (_reader.current) context.box.messages.add(context.tr('Copied'));
+      if (_reader.current) context.box.messages.add(context.tr(messageKey));
     } catch (error) {
       if (_reader.current) context.box.report(error);
     }
@@ -87,8 +94,67 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     _transform.value = Matrix4.identity();
   }
 
-  bool get _showingStructured => _reader.view == CapturedBodyView.content &&
+  JsonTreeNode? _ensureJsonTree() {
+    final source = _reader.content.text;
+    if (_treeSourceText != source) {
+      _treeSourceText = source;
+      _treeRoot = parseJsonTree(source);
+      _expandedPaths = _treeRoot == null ? {} : defaultExpandedJsonPaths(_treeRoot!);
+    }
+    return _treeRoot;
+  }
+
+  bool get _canShowJsonTree => _reader.view == CapturedBodyView.content &&
+    _reader.canFormatJson && _reader.structuredKind != 'graphql' && _ensureJsonTree() != null;
+
+  bool get _showingJsonTree => _jsonTree && _canShowJsonTree;
+
+  bool get _showingStructured => !_showingJsonTree && _reader.view == CapturedBodyView.content &&
     _reader.structuredKind != null && (_structured || _reader.content.kind != CapturedBodyKind.text);
+
+  bool get _canSearch => (_reader.pageText.isNotEmpty || _reader.usingDerived) &&
+    (_reader.view == CapturedBodyView.base64 ||
+      (_reader.view == CapturedBodyView.content && !_reader.showingImage && (_showingJsonTree || !_showingStructured)));
+
+  void _toggleSearch() {
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (!_searchOpen) {
+        _searchController.clear();
+        _searchQuery = '';
+        _activeMatch = 0;
+      }
+    });
+  }
+
+  void _toggleJsonTree() {
+    setState(() {
+      _jsonTree = !_jsonTree;
+      _activeMatch = 0;
+    });
+    _resetScroll();
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() {
+      _searchQuery = value;
+      _activeMatch = 0;
+    });
+  }
+
+  void _stepMatch(int delta, int count, List<BodySearchMatch> textMatches) {
+    if (count <= 0) return;
+    final next = (_activeMatch + delta) % count;
+    final normalized = next < 0 ? next + count : next;
+    setState(() => _activeMatch = normalized);
+    if (!_showingJsonTree && textMatches.isNotEmpty && _scroll.hasClients) {
+      final maxExtent = _scroll.position.maxScrollExtent;
+      if (maxExtent > 0) {
+        final fraction = estimateMatchScrollFraction(_reader.shownText, textMatches[normalized].start);
+        _scroll.jumpTo((fraction * maxExtent).clamp(0.0, maxExtent));
+      }
+    }
+  }
 
   String _structuredCopyText() => switch (_reader.structuredKind) {
     'form' => _reader.formFields.map((field) => '${field.name}: ${field.value}').join('\n'),
@@ -117,22 +183,23 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
         for (var offset = 0; offset < contentBytes.length; offset += _hexColumns)
           capturedHexLine(contentBytes, offset, _hexColumns, baseOffset: reader.offset),
       ].join('\n')
+      : _showingJsonTree ? (formatCapturedJson(reader.content.text) ?? reader.content.text)
       : _showingStructured ? _structuredCopyText() : reader.shownText);
   }
 
   List<IconButtonData> _actions() {
     final reader = _reader, view = reader.view;
-    final canToggleStructured = view == CapturedBodyView.content &&
+    final canToggleStructured = !_showingJsonTree && view == CapturedBodyView.content &&
       reader.structuredKind != null && reader.content.kind == CapturedBodyKind.text;
     return [
-      if (view == CapturedBodyView.content && reader.canFormatJson && reader.structuredKind != 'graphql') IconButtonData(glyph: AppGlyphs.code,
+      if (!_showingJsonTree && view == CapturedBodyView.content && reader.canFormatJson && reader.structuredKind != 'graphql') IconButtonData(glyph: AppGlyphs.code,
         tooltip: context.tr(reader.formatted ? 'Show original' : 'Format JSON'), isSelected: reader.formatted,
         onPressed: reader.loading ? null : reader.toggleFormatted),
       if (canToggleStructured) IconButtonData(glyph: AppGlyphs.code,
         tooltip: context.tr(_structured ? 'Show original' : 'Show parsed'), isSelected: _structured,
         onPressed: () { setState(() => _structured = !_structured); _resetScroll(); }),
       if (view == CapturedBodyView.base64 ||
-          view == CapturedBodyView.content && !_showingStructured && (reader.hasDerivedPage || reader.content.kind == CapturedBodyKind.text))
+          view == CapturedBodyView.content && !_showingStructured && !_showingJsonTree && (reader.hasDerivedPage || reader.content.kind == CapturedBodyKind.text))
         IconButtonData(glyph: AppGlyphs.wrap, tooltip: context.tr('Wrap lines'), isSelected: _wrap,
           onPressed: () { setState(() => _wrap = !_wrap); _resetScroll(); }),
       if (reader.showingImage)
@@ -147,6 +214,21 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     PopupMenuItem(glyph: AppGlyphs.copy, label: context.tr('Copy displayed body'),
       onPressed: _reader.pageText.isEmpty && !_reader.usingDerived || _reader.showingImage ? null : _copyDisplayed),
   ];
+
+  Widget _bodyTools() => Wrap(spacing: 8, runSpacing: 4, children: [
+    if (_canSearch)
+      TextButton(
+        key: const ValueKey('captured-body-search-toggle'),
+        onPressed: _toggleSearch,
+        child: Text(context.tr(_searchOpen ? 'Hide search' : 'Find in body')),
+      ),
+    if (_canShowJsonTree)
+      TextButton(
+        key: const ValueKey('captured-body-tree-toggle'),
+        onPressed: _toggleJsonTree,
+        child: Text(context.tr(_jsonTree ? 'Show JSON text' : 'JSON tree')),
+      ),
+  ]);
 
   String _caption() {
     final reader = _reader, content = reader.content, message = reader.message, view = reader.view;
@@ -184,7 +266,54 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     ];
   }
 
-  Widget _shown(double maxHeight) {
+  Widget _searchBar({required int matchCount, required List<BodySearchMatch> textMatches}) {
+    final activeDisplay = matchCount == 0 ? 0 : (_activeMatch.clamp(0, matchCount - 1) + 1);
+    return KeyedSubtree(
+      key: const ValueKey('captured-body-search'),
+      child: Row(spacing: 4, children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('captured-body-search-input'),
+            controller: _searchController,
+            onChanged: _onSearchChanged,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _stepMatch(1, matchCount, textMatches),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: context.tr('Find in body'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              suffixIcon: _searchQuery.isEmpty ? null : IconButton(
+                tooltip: context.tr('Clear search'),
+                icon: const GlyphIcon(AppGlyphs.close, size: 16),
+                onPressed: () {
+                  _searchController.clear();
+                  _onSearchChanged('');
+                },
+              ),
+            ),
+          ),
+        ),
+        if (_searchQuery.isNotEmpty)
+          Text('$activeDisplay / $matchCount', key: const ValueKey('captured-body-search-count'), style: context.listCaptionStyle),
+        IconButton(
+          tooltip: context.tr('Previous match'),
+          icon: const GlyphIcon(AppGlyphs.arrowUp, size: 16),
+          onPressed: matchCount > 0 ? () => _stepMatch(-1, matchCount, textMatches) : null,
+        ),
+        IconButton(
+          tooltip: context.tr('Next match'),
+          icon: const GlyphIcon(AppGlyphs.arrowDown, size: 16),
+          onPressed: matchCount > 0 ? () => _stepMatch(1, matchCount, textMatches) : null,
+        ),
+      ]),
+    );
+  }
+
+  Widget _shown(double maxHeight, {
+    required List<BodySearchMatch> textMatches,
+    required List<JsonTreeRow> treeRows,
+    required List<int> treeMatchIndices,
+  }) {
     final reader = _reader, content = reader.content;
     if (reader.showingImage) {
       final path = reader.imagePath;
@@ -196,6 +325,25 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
       return _BodyHex(bytes: content.bytes, offset: reader.offset, maxHeight: maxHeight, scroll: _scroll,
         onColumns: (columns) => _hexColumns = columns);
     }
+    if (_showingJsonTree) {
+      final root = _ensureJsonTree()!;
+      final activeRowIndex = treeMatchIndices.isEmpty
+        ? null
+        : treeMatchIndices[_activeMatch.clamp(0, treeMatchIndices.length - 1)];
+      return _BodyJsonTree(
+        rows: treeRows,
+        activeRowIndex: activeRowIndex,
+        maxHeight: maxHeight,
+        scroll: _scroll,
+        onToggle: (path) => setState(() {
+          if (!_expandedPaths.remove(path)) _expandedPaths.add(path);
+        }),
+        onExpandAll: () => setState(() => _expandedPaths = allContainerJsonPaths(root)),
+        onCollapseAll: () => setState(() => _expandedPaths = {root.path}),
+        onCopyValue: (node) => _copy(node.toCopyText()),
+        onCopyPath: (node) => _copy(node.path, 'Copied path'),
+      );
+    }
     if (_showingStructured) {
       return switch (reader.structuredKind) {
         'form' => _BodyForm(fields: reader.formFields, maxHeight: maxHeight, scroll: _scroll, onCopy: _copy),
@@ -205,7 +353,15 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
         _ => _BodyText(text: reader.shownText, wrap: _wrap, maxHeight: maxHeight, vertical: _scroll, horizontal: _horizontal),
       };
     }
-    return _BodyText(text: reader.shownText, wrap: _wrap, maxHeight: maxHeight, vertical: _scroll, horizontal: _horizontal);
+    return _BodyText(
+      text: reader.shownText,
+      wrap: _wrap,
+      maxHeight: maxHeight,
+      vertical: _scroll,
+      horizontal: _horizontal,
+      matches: textMatches,
+      activeMatch: textMatches.isEmpty ? 0 : _activeMatch.clamp(0, textMatches.length - 1),
+    );
   }
 
   List<Widget> _pager() {
@@ -227,6 +383,19 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     final box = context.watchBox(BoxAspect.connections), reader = _reader;
     if (!reader.belongsTo(box)) return const SizedBox.shrink();
     final readable = reader.content.error == null || reader.usingDerived;
+    final showSearch = _searchOpen && _canSearch && readable;
+    final query = showSearch ? _searchQuery : '';
+    final treeRows = _showingJsonTree
+      ? flattenJsonTree(_ensureJsonTree()!, _expandedPaths, query: query)
+      : const <JsonTreeRow>[];
+    final treeMatchIndices = query.isEmpty
+      ? const <int>[]
+      : [for (var i = 0; i < treeRows.length; i++) if (treeRows[i].matched) i];
+    final textMatches = (!showSearch || _showingJsonTree || _showingStructured || query.isEmpty)
+      ? const <BodySearchMatch>[]
+      : findBodyMatches(reader.shownText, query);
+    final matchCount = _showingJsonTree ? treeMatchIndices.length : textMatches.length;
+
     final card = Card(shape: AppShape.xl, padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
         Text(_caption(), style: context.listCaptionStyle),
         if ((reader.pageText.isNotEmpty || reader.hasDerived) && readable) SegmentedControl<CapturedBodyView>(
@@ -235,8 +404,15 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
             (CapturedBodyView.hex, context.tr('Hex')), (CapturedBodyView.base64, 'Base64'),
           ], value: reader.view, onChanged: reader.select,
         ),
+        if (readable && (_canSearch || _canShowJsonTree)) _bodyTools(),
+        if (showSearch) _searchBar(matchCount: matchCount, textMatches: textMatches),
         ..._notes(),
-        if (readable) _shown(MediaQuery.sizeOf(context).height * .7)
+        if (readable) _shown(
+          MediaQuery.sizeOf(context).height * .7,
+          textMatches: textMatches,
+          treeRows: treeRows,
+          treeMatchIndices: treeMatchIndices,
+        )
         else SelectableText(reader.pageText, key: const ValueKey('captured-body-text'), style: context.listSubtitleStyle),
         if (reader.error != null) Text(context.tr(reader.error!), style: context.listSubtitleStyle),
         if (reader.opening) Text(context.tr('Loading'), style: context.listCaptionStyle),
@@ -257,11 +433,21 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
 
 /// One page of text, wrapped to the card or scrolled sideways at its own width.
 class _BodyText extends StatefulWidget {
-  const _BodyText({required this.text, required this.wrap, required this.maxHeight, required this.vertical, required this.horizontal});
+  const _BodyText({
+    required this.text,
+    required this.wrap,
+    required this.maxHeight,
+    required this.vertical,
+    required this.horizontal,
+    this.matches = const [],
+    this.activeMatch = 0,
+  });
   final String text;
   final bool wrap;
   final double maxHeight;
   final ScrollController vertical, horizontal;
+  final List<BodySearchMatch> matches;
+  final int activeMatch;
   @override State<_BodyText> createState() => _BodyTextState();
 }
 
@@ -282,14 +468,43 @@ class _BodyTextState extends State<_BodyText> {
     return _textWidth;
   }
 
+  TextSpan _highlightedSpan(BuildContext context, TextStyle style) {
+    final colors = context.colorScheme;
+    final passiveBg = colors.primary.withValues(alpha: 0.18);
+    final activeBg = colors.primary.withValues(alpha: 0.42);
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (var i = 0; i < widget.matches.length; i++) {
+      final m = widget.matches[i];
+      if (m.start > cursor) {
+        spans.add(TextSpan(text: widget.text.substring(cursor, m.start)));
+      }
+      final isActive = i == widget.activeMatch;
+      spans.add(TextSpan(
+        text: widget.text.substring(m.start, m.end),
+        style: TextStyle(
+          backgroundColor: isActive ? activeBg : passiveBg,
+          fontWeight: isActive ? FontWeight.w600 : null,
+        ),
+      ));
+      cursor = m.end;
+    }
+    if (cursor < widget.text.length) {
+      spans.add(TextSpan(text: widget.text.substring(cursor)));
+    }
+    return TextSpan(style: style, children: spans);
+  }
+
   @override Widget build(BuildContext context) {
     final style = _monospace(context), scaler = MediaQuery.textScalerOf(context);
     final wrap = widget.wrap;
     return LayoutBuilder(builder: (context, constraints) {
       var width = constraints.maxWidth;
       if (!wrap) width = math.max(width, _measure(style, scaler));
-      Widget child = SizedBox(width: width, child: Directionality(textDirection: TextDirection.ltr, child: SelectableText(widget.text,
-        key: const ValueKey('captured-body-text'), style: style)));
+      final Widget textWidget = widget.matches.isEmpty
+        ? SelectableText(widget.text, key: const ValueKey('captured-body-text'), style: style)
+        : SelectableText.rich(_highlightedSpan(context, style), key: const ValueKey('captured-body-text'));
+      Widget child = SizedBox(width: width, child: Directionality(textDirection: TextDirection.ltr, child: textWidget));
       if (!wrap) child = Scrollbar(controller: widget.horizontal,
         child: SingleChildScrollView(controller: widget.horizontal, primary: false, scrollDirection: Axis.horizontal, child: child));
       return ConstrainedBox(constraints: BoxConstraints(maxHeight: widget.maxHeight), child: Scrollbar(controller: widget.vertical,
@@ -624,6 +839,132 @@ class _BodyGraphql extends StatelessWidget {
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// Interactive collapsible JSON tree with search filtering, expand/collapse all, and value/path copy.
+class _BodyJsonTree extends StatelessWidget {
+  const _BodyJsonTree({
+    required this.rows,
+    required this.activeRowIndex,
+    required this.maxHeight,
+    required this.scroll,
+    required this.onToggle,
+    required this.onExpandAll,
+    required this.onCollapseAll,
+    required this.onCopyValue,
+    required this.onCopyPath,
+  });
+
+  final List<JsonTreeRow> rows;
+  final int? activeRowIndex;
+  final double maxHeight;
+  final ScrollController scroll;
+  final ValueChanged<String> onToggle;
+  final VoidCallback onExpandAll;
+  final VoidCallback onCollapseAll;
+  final ValueChanged<JsonTreeNode> onCopyValue;
+  final ValueChanged<JsonTreeNode> onCopyPath;
+
+  Color _valueColor(BuildContext context, JsonNodeKind kind) {
+    final colors = context.colorScheme;
+    return switch (kind) {
+      JsonNodeKind.object || JsonNodeKind.array => colors.onSurfaceVariant,
+      JsonNodeKind.string => colors.tertiary,
+      JsonNodeKind.number => colors.secondary,
+      JsonNodeKind.boolean => colors.error,
+      JsonNodeKind.nullValue => colors.onSurfaceVariant,
+    };
+  }
+
+  @override Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final mono = _monospace(context);
+    final keyStyle = mono.copyWith(color: colors.primary, fontWeight: FontWeight.w500);
+    final listWidget = rows.isEmpty
+      ? Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(context.tr('No search results'), style: context.listSubtitleStyle),
+        )
+      : Scrollbar(
+          controller: scroll,
+          child: ListView.builder(
+            controller: scroll,
+            primary: false,
+            shrinkWrap: rows.length <= 30,
+            itemCount: rows.length,
+            itemBuilder: (context, index) {
+              final row = rows[index];
+              final node = row.node;
+              final isActive = activeRowIndex == index;
+              final bg = isActive
+                ? colors.primary.withValues(alpha: 0.24)
+                : row.matched
+                  ? colors.primary.withValues(alpha: 0.10)
+                  : null;
+              return Container(
+                key: ValueKey('json-tree-row-${node.path}'),
+                decoration: bg == null ? null : BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: node.isContainer ? () => onToggle(node.path) : () => onCopyValue(node),
+                  onLongPress: () => onCopyPath(node),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(4 + node.depth * 14.0, 5, 4, 5),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+                      if (node.isContainer)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: GlyphIcon(
+                            row.expanded ? AppGlyphs.chevronDown : AppGlyphs.chevronForward,
+                            size: 14,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 14),
+                      Expanded(
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(text: node.label, style: keyStyle),
+                              TextSpan(text: ': ', style: mono.copyWith(color: colors.onSurfaceVariant)),
+                              TextSpan(text: node.preview, style: mono.copyWith(color: _valueColor(context, node.kind))),
+                            ]),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => onCopyValue(node),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: GlyphIcon(AppGlyphs.copy, size: 14, color: colors.onSurfaceVariant),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+
+    return KeyedSubtree(
+      key: const ValueKey('captured-body-json-tree'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
+        Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          TextButton(onPressed: onExpandAll, child: Text(context.tr('Expand all'))),
+          TextButton(onPressed: onCollapseAll, child: Text(context.tr('Collapse all'))),
+        ]),
+        if (rows.length > 30)
+          SizedBox(height: maxHeight, child: listWidget)
+        else
+          ConstrainedBox(constraints: BoxConstraints(maxHeight: maxHeight), child: listWidget),
+      ]),
     );
   }
 }

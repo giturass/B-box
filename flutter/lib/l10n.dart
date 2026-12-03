@@ -814,6 +814,15 @@ const _zh = <String, String>{
   "Repeat finished ({completed}/{total})": "重放已完成（{completed}/{total}）",
   "Stopped": "已停止",
   "Cancelled": "已取消",
+  "Find in body": "在正文中查找",
+  "Hide search": "隐藏查找",
+  "JSON tree": "JSON 树视图",
+  "Show JSON text": "显示 JSON 文本",
+  "Previous match": "上一个匹配",
+  "Next match": "下一个匹配",
+  "Expand all": "全部展开",
+  "Collapse all": "全部折叠",
+  "Copied path": "已复制路径",
 };
 
 extension BoxLocalization on BuildContext {
