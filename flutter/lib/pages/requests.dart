@@ -523,7 +523,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         Expanded(child: LayoutBuilder(builder: (context, constraints) {
           final width = constraints.maxWidth;
           final left = width * (start / total);
-          final barWidth = math.max(3.0, width * (phase.ms / total)).clamp(0.0, math.max(0.0, width - left));
+          final barWidth = math.max(3.0, width * (phase.ms / total)).clamp(0.0, math.max(0.0, width - left)).toDouble();
           return SizedBox(height: 10, child: Stack(children: [
             Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: trackColor, borderRadius: BorderRadius.circular(4)))),
             Positioned(left: left, top: 0, bottom: 0, width: barWidth,
