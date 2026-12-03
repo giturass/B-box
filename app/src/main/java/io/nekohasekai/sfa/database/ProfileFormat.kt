@@ -99,17 +99,12 @@ internal object ProfileFormat {
 
     internal fun isFullConfigObject(root: JsonObject): Boolean {
         if (CONFIG_SECTION_KEYS.any { it in root }) return true
-        val outbounds = root["outbounds"] as? JsonArray
-        val outboundCount = outbounds?.size ?: 0
-        if (outbounds != null) {
-            for (item in outbounds) {
-                val type = (item as? JsonObject)?.string("type").orEmpty()
-                if (type in NON_NODE_OUTBOUND_TYPES) return true
-            }
+        val outbounds = root["outbounds"] as? JsonArray ?: return false
+        for (item in outbounds) {
+            val type = (item as? JsonObject)?.string("type").orEmpty()
+            if (type in NON_NODE_OUTBOUND_TYPES) return true
         }
-        val endpointCount = (root["endpoints"] as? JsonArray)?.size ?: 0
-        // Empty config ({} or {"outbounds": []}) has no nodes to extract and is a valid sing-box config.
-        return outboundCount == 0 && endpointCount == 0
+        return false
     }
 
     private fun parseJsonObject(text: String): JsonObject? =

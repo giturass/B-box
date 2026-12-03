@@ -2120,7 +2120,7 @@ class ProfileRecoveryTest {
             for (content in rejected) {
                 server.content = content
                 val generation = ProfileContent.generation
-                assertTrue(runCatching { subscriptions.importSubscription(subscriptionArgs(profiles, id, "Rejected subscription", server.url)) }.isFailure)
+                assertTrue(runCatching { subscriptions.importSubscription(subscriptionArgs(profiles, id, "Rejected subscription", server.url) + mapOf("nodesOnly" to true)) }.isFailure)
                 assertTrue(runCatching { subscriptions.update(id, sources.single().id) }.isFailure)
                 assertEquals(profileIds, ProfileManager.list().map { it.id }.toSet())
                 assertEquals(generation, ProfileContent.generation)

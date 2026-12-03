@@ -16,8 +16,6 @@ class ProfileFormatTest {
             """{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9090"}}}""",
             """{"outbounds":[{"type":"selector","tag":"proxy","outbounds":["s1"]},{"type":"socks","tag":"s1","server":"127.0.0.1","server_port":1080}]}""",
             """{"outbounds":[{"type":"direct","tag":"direct"}]}""",
-            """{}""",
-            """{"outbounds":[]}""",
         )
         for (config in configs) {
             val result = ProfileFormat.classify(config, formatConfig = { it }, checkConfig = validCheck, parseNodes = noNodes)
@@ -46,6 +44,14 @@ class ProfileFormatTest {
     }
 
     @Test fun classifiesNodeOnlyListsAndOtherFormatsAsNotConfig() {
+        for (empty in listOf("{}", """{"outbounds":[]}""")) {
+            assertEquals(
+                "Expected NotConfig for $empty",
+                ProfileFormat.Result.NotConfig,
+                ProfileFormat.classify(empty, formatConfig = { it }, checkConfig = validCheck, parseNodes = noNodes),
+            )
+        }
+
         val nodeOnly = """{"outbounds":[{"type":"socks","tag":"s1","server":"127.0.0.1","server_port":1080}]}"""
         assertEquals(
             ProfileFormat.Result.NotConfig,

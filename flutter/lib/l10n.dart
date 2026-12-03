@@ -556,11 +556,11 @@ const _zh = <String, String>{
   'Import a URL into the selected profile to keep its subscription source.': '将链接导入当前选中配置，保存订阅来源以便后续更新。',
   'Select this profile to add a subscription.': '选中此配置后可添加订阅。',
   'Updates replace this subscription\'s nodes and keep other sources and profile settings.': '更新只替换此订阅的节点，保留其他订阅来源及配置设置。',
-  'Remote sing-box JSON profiles update the full configuration; node subscriptions update only their own nodes.': '远程 sing-box JSON 配置会更新完整配置；节点订阅仅更新各自的节点。',
+  'Remote sing-box JSON updates the full config; node subscriptions update their nodes.': '远程 sing-box JSON 更新完整配置；节点订阅仅更新各自的节点。',
   'Remove this subscription?': '移除此订阅？',
   'Its nodes will stay in this profile as local nodes.': '此订阅的节点将作为本地节点保留在配置中。',
   'Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.': '支持 Clash、sing-box JSON、节点链接和 Base64。仅从链接导入代理节点，更新时保留其他配置设置。',
-  'Complete sing-box JSON configurations are imported as a new remote profile. Other formats (Clash, node links, Base64) import proxy nodes into the selected profile.': '完整的 sing-box JSON 配置会自动作为新的远程配置完整导入；其他格式（Clash、节点链接、Base64）则提取代理节点导入当前选中配置。',
+  'sing-box JSON imports as a new remote profile; Clash, links and Base64 import proxy nodes into the selected profile.': 'sing-box JSON 会作为新的远程配置完整导入；Clash、节点链接和 Base64 则提取代理节点导入当前选中配置。',
   'Supported nodes are imported. Unsupported node counts and reasons are shown after importing or updating.': '导入受支持的节点。导入或更新后会显示不支持节点的数量及跳过原因。',
   // Reports saved by older cores remain readable until the source is updated.
   'the XHTTP transport is not supported by this core': '当前内核不支持 XHTTP 传输',

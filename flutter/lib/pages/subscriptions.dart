@@ -200,7 +200,7 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
         ], footer: [
           context.tr(_nodesOnly
             ? 'Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.'
-            : 'Complete sing-box JSON configurations are imported as a new remote profile. Other formats (Clash, node links, Base64) import proxy nodes into the selected profile.'),
+            : 'sing-box JSON imports as a new remote profile; Clash, links and Base64 import proxy nodes into the selected profile.'),
           context.tr('Supported nodes are imported. Unsupported node counts and reasons are shown after importing or updating.'),
         ].join(' ')),
         generateSection(items: [
@@ -215,7 +215,7 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
             ])),
         ], footer: context.tr(_nodesOnly
           ? 'Updates replace this subscription\'s nodes and keep other sources and profile settings.'
-          : 'Remote sing-box JSON profiles update the full configuration; node subscriptions update only their own nodes.')),
+          : 'Remote sing-box JSON updates the full config; node subscriptions update their nodes.')),
         if (_editing) generateSection(items: [
           ListItem(title: Text(context.tr('Last updated')), subtitle: Text(
             (_initial['updatedAt'] as num? ?? 0) <= 0 ? context.tr('Unknown') : localDate(_initial['updatedAt']))),

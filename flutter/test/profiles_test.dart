@@ -1205,7 +1205,7 @@ void main() {
     expect(find.byType(SubscriptionForm), findsOneWidget);
     expect(find.byType(ProfileForm), findsNothing);
     expect(find.descendant(of: find.byType(SubscriptionForm), matching: find.text('Profile file')), findsOneWidget);
-    expect(find.textContaining('Complete sing-box JSON configurations are imported as a new remote profile.'), findsOneWidget);
+    expect(find.textContaining('sing-box JSON imports as a new remote profile;'), findsOneWidget);
     expect(find.text('This URL must serve a sing-box JSON configuration.'), findsNothing);
     const url = 'https://example.org/subscribe?token=a%26b';
     await tester.enterText(find.byType(TextFormField).at(0), '  Node subscription  ');
