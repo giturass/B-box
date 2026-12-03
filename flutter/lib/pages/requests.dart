@@ -7,6 +7,7 @@ import '../common/http_message.dart';
 import '../common/network_activity.dart';
 import '../common/capture_page.dart';
 import '../common/request_codegen.dart';
+import '../common/stream_messages.dart';
 import '../components/capture_poll.dart';
 import '../components/captured_body.dart';
 import '../components/connection_record.dart';
@@ -521,9 +522,11 @@ class _Capture {
   bool get stream => rawTCP || websocket;
   String get direction => metadata['direction'] as String? ?? '';
   bool get streamMessage => stream && (direction == 'client' || direction == 'server');
+  bool get streamParent => !domainOnly && !streamMessage && (websocketFlow || rawTCP);
   String get streamId => metadata['streamId'] as String? ?? '';
   String get parentId => metadata['parentId'] as String? ?? '';
   bool get streamActive => detail?['streamActive'] == true;
+  num? get startedAt => detail?['startedAt'] as num?;
   String get connectionId => metadata['connectionId']?.toString() ?? '';
   Json? get timings => detail?['timings'] is Map ? json(detail?['timings']) : null;
   int get durationMs => (detail?['durationMs'] as num?)?.toInt() ?? 0;
@@ -1017,8 +1020,8 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       if (linked) _partItem('Connection'),
       if (!capture.domainOnly) ...[
         if (capture.streamMessage) _partItem('Message')
-        else for (final part in ['Request', 'Response', if (!capture.stream) 'Cookies'])
-          _partItem(part, label: capture.rawTCP ? _directionLabel(part == 'Response' ? 'server' : 'client') : null,
+        else for (final part in ['Request', 'Response', if (!capture.stream) 'Cookies', if (capture.streamParent) 'Messages'])
+          _partItem(part, label: capture.rawTCP && (part == 'Request' || part == 'Response') ? _directionLabel(part == 'Response' ? 'server' : 'client') : null,
             section: part == 'Request' ? PopupMenuSection(title: context.tr('Message type')) : null),
       ],
       if (capture.replayable) PopupMenuItem(glyph: AppGlyphs.send, label: context.tr('Replay request'),
@@ -1044,7 +1047,9 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       if (!loaded && error == null) const Center(child: ActivityIndicator()),
       if (loaded) ...(_part == 'Connection'
         ? _connectionPart(capture, connection, present)
-        : _messagePart(box, capture)),
+        : _part == 'Messages' && capture.streamParent
+          ? _messagesPart(box, capture, connection)
+          : _messagePart(box, capture)),
     ]);
   }
 
@@ -1057,6 +1062,18 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     _RelatedRequests(connectionId: capture.connectionId, connection: connection, currentId: widget.id),
   ];
 
+  List<Widget> _messagesPart(BoxController box, _Capture capture, Json? connection) => [
+    _StreamMessages(
+      parentId: widget.id!,
+      websocket: capture.websocketFlow,
+      streamId: capture.streamId,
+      streamActive: capture.streamActive,
+      parentStartedAt: capture.startedAt,
+      connection: connection,
+      canInject: !_busy && box.running && !box.transitioning && capture.streamId.isNotEmpty && capture.streamActive,
+    ),
+  ];
+
   List<Widget> _messagePart(BoxController box, _Capture capture) {
     final response = capture.streamMessage ? capture.direction == 'server' : _part == 'Response';
     final message = capture.message(response: response);
@@ -1064,6 +1081,11 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       generateGroup([
         for (final row in capture.summary.entries) DetailRow.text(title: context.tr(row.key),
           value: _summaryValue(row.key, row.value), stacked: _stackedRows.contains(row.key)),
+        if (capture.streamParent) ListItem(
+          key: const ValueKey('view-stream-messages'),
+          title: Text(context.tr('View messages')),
+          onTap: () => setState(() => _part = 'Messages'),
+        ),
         if (capture.connectionId.isNotEmpty) ListItem(title: Text(context.tr('View connection')),
           onTap: () => setState(() => _part = 'Connection')),
         if (capture.parentId.isNotEmpty) ListItem(title: Text(context.tr(capture.websocket ? 'View WebSocket handshake' : 'View TCP stream')),
@@ -1128,6 +1150,232 @@ class _RelatedRequestsState extends State<_RelatedRequests> {
             TextButton(onPressed: () => setState(() => _limit += _pageSize), child: Text(context.tr('Show more'))),
         ]);
       });
+  }
+}
+
+class _StreamMessages extends StatefulWidget {
+  const _StreamMessages({
+    required this.parentId,
+    required this.websocket,
+    required this.streamId,
+    required this.streamActive,
+    required this.canInject,
+    this.parentStartedAt,
+    this.connection,
+  });
+
+  final String parentId;
+  final bool websocket;
+  final String streamId;
+  final bool streamActive;
+  final bool canInject;
+  final num? parentStartedAt;
+  final Json? connection;
+
+  @override State<_StreamMessages> createState() => _StreamMessagesState();
+}
+
+class _StreamMessagesState extends State<_StreamMessages> {
+  final _search = TextEditingController();
+  String _direction = '';
+  int _opcode = 0;
+  bool _oldestFirst = true;
+  int _limit = _pageSize;
+
+  @override void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Widget _chip({required String keyId, required String label, required bool selected, required VoidCallback onPressed}) {
+    final colors = context.colorScheme;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: PressSurface(
+        key: ValueKey(keyId),
+        shape: AppShape.full,
+        fill: selected ? colors.primary : SurfaceLevel.block.colorOf(colors),
+        onPressed: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Text(
+            label,
+            style: context.listCaptionStyle.copyWith(color: selected ? colors.onPrimary : colors.onSurface),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _messageItem(BuildContext context, Json item, int sequence) {
+    final colors = context.colorScheme;
+    final direction = item['direction']?.toString() ?? '';
+    final isServer = direction == 'server';
+    final opcode = (item['opcode'] as num?)?.toInt() ?? 0;
+    final titleParts = <String>[
+      '#$sequence',
+      context.tr(_directionLabel(direction)),
+      if (widget.websocket) context.tr(opcode == 2 ? 'Binary' : 'Text'),
+      if (item['injected'] == true) context.tr('Injected'),
+      if (item['dropped'] == true) context.tr('Dropped'),
+    ];
+    final timestamp = formatStreamTimestamp(item['startedAt']);
+    final delta = formatStreamDelta(item['startedAt'], widget.parentStartedAt);
+    final size = bytes(item['bytes'] as num? ?? 0);
+    final errorText = item['error']?.toString() ?? '';
+    final subtitleParts = <String>[
+      if (timestamp.isNotEmpty) timestamp,
+      if (delta.isNotEmpty) delta,
+      size,
+      if (errorText.isNotEmpty) errorText,
+    ];
+    return ListItem(
+      key: ValueKey('stream-msg:${item['id']}'),
+      leading: GlyphIcon(
+        isServer ? AppGlyphs.arrowDown : AppGlyphs.arrowUp,
+        size: 18,
+        color: isServer ? colors.secondary : colors.primary,
+      ),
+      title: Text(titleParts.join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(subtitleParts.join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis),
+      onTap: () => openPage(context, RequestDetailPage(id: item['id'].toString(), connection: widget.connection)),
+    );
+  }
+
+  @override Widget build(BuildContext context) {
+    if (widget.parentId.isEmpty) return const SizedBox.shrink();
+    if (context.box.remote) {
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text(context.tr('HTTP debugging is only available for the local service'), style: context.listSubtitleStyle),
+      );
+    }
+    final queryText = buildStreamMessageQuery(_search.text);
+    final hasFilter = _direction.isNotEmpty || _opcode != 0 || queryText.isNotEmpty;
+    final arguments = <String, dynamic>{
+      'parentId': widget.parentId,
+      'query': queryText,
+      'sort': _oldestFirst ? 'Oldest' : 'Created',
+      if (_direction.isNotEmpty) 'direction': _direction,
+      if (_opcode != 0) 'opcode': _opcode,
+      'limit': _limit,
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
+      Card(
+        key: const ValueKey('stream-messages-controls'),
+        shape: AppShape.xl,
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
+          TextField(
+            key: const ValueKey('stream-messages-search'),
+            controller: _search,
+            onChanged: (_) => setState(() => _limit = _pageSize),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: context.tr('Search message payloads'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              suffixIcon: _search.text.isEmpty ? null : IconButton(
+                tooltip: context.tr('Clear search'),
+                icon: const GlyphIcon(AppGlyphs.close, size: 16),
+                onPressed: () {
+                  _search.clear();
+                  setState(() => _limit = _pageSize);
+                },
+              ),
+            ),
+          ),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            _chip(
+              keyId: 'stream-dir-all',
+              label: context.tr('All'),
+              selected: _direction.isEmpty,
+              onPressed: () => setState(() { _direction = ''; _limit = _pageSize; }),
+            ),
+            _chip(
+              keyId: 'stream-dir-client',
+              label: '↑ ${context.tr('Client')}',
+              selected: _direction == 'client',
+              onPressed: () => setState(() { _direction = _direction == 'client' ? '' : 'client'; _limit = _pageSize; }),
+            ),
+            _chip(
+              keyId: 'stream-dir-server',
+              label: '↓ ${context.tr('Server')}',
+              selected: _direction == 'server',
+              onPressed: () => setState(() { _direction = _direction == 'server' ? '' : 'server'; _limit = _pageSize; }),
+            ),
+            if (widget.websocket) ...[
+              _chip(
+                keyId: 'stream-opcode-text',
+                label: context.tr('Text'),
+                selected: _opcode == 1,
+                onPressed: () => setState(() { _opcode = _opcode == 1 ? 0 : 1; _limit = _pageSize; }),
+              ),
+              _chip(
+                keyId: 'stream-opcode-binary',
+                label: context.tr('Binary'),
+                selected: _opcode == 2,
+                onPressed: () => setState(() { _opcode = _opcode == 2 ? 0 : 2; _limit = _pageSize; }),
+              ),
+            ],
+            _chip(
+              keyId: 'stream-order-toggle',
+              label: context.tr(_oldestFirst ? 'Oldest first' : 'Newest first'),
+              selected: false,
+              onPressed: () => setState(() => _oldestFirst = !_oldestFirst),
+            ),
+            if (widget.canInject)
+              _chip(
+                keyId: 'stream-timeline-inject',
+                label: context.tr('Inject message'),
+                selected: false,
+                onPressed: () => openPage(
+                  context,
+                  StreamInjectionPage(
+                    streamId: widget.streamId,
+                    websocket: widget.websocket,
+                    direction: _direction == 'server' ? 'server' : 'client',
+                    opcode: _opcode == 2 ? 2 : 1,
+                  ),
+                ),
+              ),
+          ]),
+        ]),
+      ),
+      CapturePoll(
+        method: 'capture.query',
+        load: loadCapturePage,
+        identity: widget.parentId,
+        arguments: arguments,
+        builder: (context, snapshot, error, refresh) {
+          final page = json(snapshot?['page']);
+          final items = page['items'] as List<Json>? ?? const [];
+          final total = (page['total'] as num?)?.toInt() ?? items.length;
+          final stats = summarizeStreamMessages(items, total: total);
+          final sectionTitle = snapshot == null
+            ? context.tr('Messages')
+            : '${context.tr('Messages')} (${stats.total}) · ↑ ${stats.clientCount} · ↓ ${stats.serverCount} · ${bytes(stats.totalBytes)}';
+          return generateSection(
+            title: sectionTitle,
+            items: [
+              if (error != null) ErrorState(error, retry: refresh),
+              if (snapshot == null && error == null) const Center(child: ActivityIndicator()),
+              if (snapshot != null && items.isEmpty)
+                ListItem(title: Text(context.tr(hasFilter ? 'No matching messages' : 'No stream messages captured yet'))),
+              for (var i = 0; i < items.length && i < _limit; i++)
+                _messageItem(context, items[i], _oldestFirst ? i + 1 : math.max(1, total - i)),
+              if (page['hasMore'] == true)
+                TextButton(
+                  key: const ValueKey('stream-messages-more'),
+                  onPressed: () => setState(() => _limit += _pageSize),
+                  child: Text(context.tr('Show more')),
+                ),
+            ],
+          );
+        },
+      ),
+    ]);
   }
 }
 

@@ -823,6 +823,16 @@ const _zh = <String, String>{
   "Expand all": "全部展开",
   "Collapse all": "全部折叠",
   "Copied path": "已复制路径",
+  "Messages": "消息",
+  "View messages": "查看消息",
+  "Search message payloads": "搜索消息正文",
+  "Client": "客户端",
+  "Server": "服务端",
+  "Binary": "二进制",
+  "Oldest first": "最早优先",
+  "Newest first": "最新优先",
+  "No matching messages": "无匹配消息",
+  "No stream messages captured yet": "暂未捕获流消息",
 };
 
 extension BoxLocalization on BuildContext {
