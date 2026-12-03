@@ -35,6 +35,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
     private val injectTasks = CaptureInjectTasks()
     private val replayTasks = CaptureReplayTasks()
     private val breakpointBridge = CaptureBreakpointBridge(store = CaptureBreakpointStore(directory))
+    private val throttleBridge = CaptureThrottleBridge(store = CaptureThrottleStore(directory))
     private val captureTasks = CaptureTasks(bodyReaders, injectTasks, replayTasks)
 
     private companion object {
@@ -59,6 +60,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         if (method == "capture.replay") return replay(args)
         if (method == "capture.compose") return compose(args)
         if (method.startsWith("capture.breakpoint")) return breakpoints(method, args)
+        if (method == "capture.throttle" || method == "capture.throttle.set") return throttle(method, args)
         if (method == "capture.inject") {
             val opcode = args["opcode"]?.let { raw ->
                 val value = raw as? Number ?: error("Invalid stream message opcode")
@@ -231,6 +233,16 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
             )
         }
         else -> error("Unknown breakpoint operation")
+    }
+
+    /** Throttling parameters persist on disk (restored disabled on restart); active shaping remains local core process state. */
+    private suspend fun throttle(method: String, args: Map<String, Any?>): Any? = when (method) {
+        "capture.throttle" -> jsonObject(JSONObject(throttleBridge.read()))
+        "capture.throttle.set" -> {
+            val config = args["config"] as? Map<*, *> ?: error("Missing throttle settings")
+            jsonObject(JSONObject(throttleBridge.set(JSONObject(config).toString())))
+        }
+        else -> error("Unknown throttle operation")
     }
 
     fun cancelBodyReads() = captureTasks.cancelAll()

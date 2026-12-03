@@ -13,6 +13,7 @@ import '../components/record.dart';
 import 'breakpoints.dart';
 import 'request_composer.dart';
 import 'request_diff.dart';
+import 'request_throttle.dart';
 import 'request_replay.dart';
 import 'request_rule_actions.dart';
 import 'request_settings.dart';
@@ -97,6 +98,11 @@ class _RequestsPageState extends State<RequestsPage> {
 
   Future<void> _breakpoints() async {
     await openPage(context, const BreakpointsPage());
+    if (mounted) setState(() => _revision++);
+  }
+
+  Future<void> _throttle() async {
+    await openPage(context, const RequestThrottlePage());
     if (mounted) setState(() => _revision++);
   }
 
@@ -195,6 +201,7 @@ class _RequestsPageState extends State<RequestsPage> {
       PopupMenuItem(glyph: AppGlyphs.sliders, label: context.tr('Capture settings'),
         onPressed: _busy || view.capturing || !view.loaded ? null : _settings),
       PopupMenuItem(glyph: AppGlyphs.playPause(1), label: context.tr('Breakpoints'), onPressed: _breakpoints),
+      PopupMenuItem(glyph: AppGlyphs.speed, label: context.tr('Network throttling'), onPressed: _throttle),
       PopupMenuItem(glyph: AppGlyphs.arrowDown, label: context.tr('Export HAR'),
         onPressed: _busy || (view.page['harCount'] as num? ?? 0) == 0 ? null : () => _exportHar(view)),
       PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Clear captured requests'),
@@ -288,6 +295,7 @@ class _RequestsPageState extends State<RequestsPage> {
     final canToggle = !_busy && view.loaded && box.running && !box.transitioning;
     final state = json(view.snapshot?['state']);
     final rules = state['breakpointRules'] as num? ?? 0, paused = state['pausedMessages'] as num? ?? 0;
+    final throttleActive = state['throttleActive'] == true;
     return [
       generateGroup([
         ListItem.toggle(key: const ValueKey('capture-toggle'), title: Text(context.tr('Capture requests')),
@@ -295,6 +303,13 @@ class _RequestsPageState extends State<RequestsPage> {
           onChanged: canToggle ? (_) => _act(capturing ? 'capture.stop' : 'capture.start') : null),
         if (rules > 0 || paused > 0) ListItem(key: const ValueKey('capture-breakpoints'), title: Text(context.tr('Breakpoints')),
           subtitle: Text('$rules ${context.tr('active rules')} · $paused ${context.tr('paused')}'), onTap: _breakpoints),
+        if (throttleActive) ListItem(key: const ValueKey('capture-throttle'), title: Text(context.tr('Network throttling')),
+          subtitle: Text(formatThrottleSummary(
+            context,
+            downloadKBps: (state['throttleDownloadKBps'] as num? ?? 0).toInt(),
+            uploadKBps: (state['throttleUploadKBps'] as num? ?? 0).toInt(),
+            latencyMs: (state['throttleLatencyMs'] as num? ?? 0).toInt(),
+          )), onTap: _throttle),
       ]),
       if (!box.running) Padding(padding: const EdgeInsets.all(12),
         child: Text(context.tr('Start the local service before capturing requests'))),

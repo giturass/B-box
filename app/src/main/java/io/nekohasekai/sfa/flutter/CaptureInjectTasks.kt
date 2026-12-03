@@ -276,3 +276,79 @@ internal class CaptureBreakpointBridge(
         }
     }
 }
+
+internal interface CaptureThrottleNative {
+    fun read(): String
+    fun set(configJSON: String): String
+}
+
+internal object LibboxCaptureThrottle : CaptureThrottleNative {
+    override fun read(): String = Libbox.readUICaptureThrottle()
+    override fun set(configJSON: String): String = Libbox.setUICaptureThrottle(configJSON)
+}
+
+/**
+ * Throttling presets/parameters persist locally (always disabled across
+ * restarts), while active shaping remains process state of the local core.
+ */
+internal class CaptureThrottleBridge(
+    private val localSession: () -> Long = CommandTarget::localSession,
+    private val checkSession: (Long) -> Unit = CommandTarget::requireLocalSession,
+    private val native: CaptureThrottleNative = LibboxCaptureThrottle,
+    private val store: CaptureThrottleStore? = null,
+) {
+    private val restoreLock = Any()
+    @Volatile private var restored = false
+
+    private fun parseConfig(raw: String): JsonObject? = runCatching {
+        Json.parseToJsonElement(raw) as? JsonObject
+    }.getOrNull()
+
+    private fun isDefault(config: JsonObject?): Boolean {
+        if (config == null) return true
+        val enabled = runCatching { config["enabled"]?.jsonPrimitive?.booleanOrNull == true }.getOrDefault(false)
+        val preset = runCatching { config["preset"]?.jsonPrimitive?.content.orEmpty() }.getOrDefault("")
+        val download = runCatching { config["downloadKBps"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0 }.getOrDefault(0)
+        val upload = runCatching { config["uploadKBps"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0 }.getOrDefault(0)
+        val latency = runCatching { config["latencyMs"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0 }.getOrDefault(0)
+        val hosts = (config["hosts"] as? JsonArray)?.size ?: 0
+        return !enabled && preset.isEmpty() && download == 0 && upload == 0 && latency == 0 && hosts == 0
+    }
+
+    private fun restoreIfNeeded() {
+        val persistence = store ?: return
+        if (restored) return
+        synchronized(restoreLock) {
+            if (restored) return
+            val current = runCatching { parseConfig(native.read()) }.getOrNull()
+            if (isDefault(current)) {
+                persistence.loadDisabledConfig()?.let { saved ->
+                    runCatching { native.set(saved) }
+                }
+            }
+            restored = true
+        }
+    }
+
+    private suspend fun <T> runLocal(work: () -> T): T {
+        val session = localSession()
+        return withContext(Dispatchers.IO) {
+            checkSession(session)
+            val result = work()
+            checkSession(session)
+            result
+        }
+    }
+
+    suspend fun read(): String = runLocal {
+        restoreIfNeeded()
+        native.read()
+    }
+
+    suspend fun set(configJSON: String): String = runLocal {
+        val normalized = native.set(configJSON)
+        restored = true
+        store?.saveConfig(normalized)
+        normalized
+    }
+}

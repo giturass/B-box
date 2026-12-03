@@ -113,6 +113,44 @@ internal class CaptureBreakpointStore(
     }
 }
 
+/**
+ * Persists network throttling parameters on disk while forcing `enabled` to
+ * false so a process restart never silently slows down live traffic until the
+ * user explicitly turns throttling back on.
+ */
+internal class CaptureThrottleStore(
+    private val directory: File,
+    private val validate: (String) -> String = Libbox::validateUICaptureThrottle,
+    private val readFile: (File) -> String? = ::readAtomicCaptureFile,
+    private val writeFile: (File, String) -> Unit = { target, content -> writeCaptureFile(AtomicFile(target), content) },
+) {
+    private val target = File(directory, "throttle.json")
+    private val access = Any()
+
+    private fun withDisabledEnabled(configJSON: String): JsonObject {
+        val parsed = Json.parseToJsonElement(configJSON) as? JsonObject
+            ?: throw IllegalArgumentException("Throttle config must be a JSON object")
+        val updated = parsed.toMutableMap()
+        updated["enabled"] = JsonPrimitive(false)
+        return JsonObject(updated)
+    }
+
+    fun loadDisabledConfig(): String? = synchronized(access) {
+        val content = runCatching { readFile(target) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        val normalized = runCatching {
+            val disabled = withDisabledEnabled(content)
+            withDisabledEnabled(validate(disabled.toString()))
+        }.getOrNull() ?: return null
+        normalized.toString()
+    }
+
+    fun saveConfig(configJSON: String) = synchronized(access) {
+        val disabled = withDisabledEnabled(configJSON)
+        val validated = withDisabledEnabled(validate(disabled.toString()))
+        writeFile(target, validated.toString())
+    }
+}
+
 private fun readAtomicCaptureFile(target: File): String? {
     val file = AtomicFile(target)
     val input = try {
