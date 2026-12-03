@@ -8,6 +8,7 @@ import '../common/network_activity.dart';
 import '../common/capture_page.dart';
 import '../common/request_codegen.dart';
 import '../common/stream_messages.dart';
+import '../common/tls_inspector.dart';
 import '../components/capture_poll.dart';
 import '../components/captured_body.dart';
 import '../components/connection_record.dart';
@@ -528,6 +529,7 @@ class _Capture {
   bool get streamActive => detail?['streamActive'] == true;
   num? get startedAt => detail?['startedAt'] as num?;
   String get connectionId => metadata['connectionId']?.toString() ?? '';
+  TlsInspection? get tlsInspection => parseTlsInspection(json(metadata['tls']));
   Json? get timings => detail?['timings'] is Map ? json(detail?['timings']) : null;
   int get durationMs => (detail?['durationMs'] as num?)?.toInt() ?? 0;
 
@@ -1018,6 +1020,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         onPressed: capture.exportable && !_busy ? _exportCurl : null),
     ], menuItems: [
       if (linked) _partItem('Connection'),
+      if (capture.tlsInspection != null) _partItem('TLS'),
       if (!capture.domainOnly) ...[
         if (capture.streamMessage) _partItem('Message')
         else for (final part in ['Request', 'Response', if (!capture.stream) 'Cookies', if (capture.streamParent) 'Messages'])
@@ -1047,6 +1050,8 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       if (!loaded && error == null) const Center(child: ActivityIndicator()),
       if (loaded) ...(_part == 'Connection'
         ? _connectionPart(capture, connection, present)
+        : _part == 'TLS' && capture.tlsInspection != null
+          ? _tlsPart(capture.tlsInspection!)
         : _part == 'Messages' && capture.streamParent
           ? _messagesPart(box, capture, connection)
           : _messagePart(box, capture)),
@@ -1061,6 +1066,106 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ], footer: context.tr('The original connection is no longer in recent history. Saved request information remains available.')),
     _RelatedRequests(connectionId: capture.connectionId, connection: connection, currentId: widget.id),
   ];
+
+  List<Widget> _tlsPart(TlsInspection tls) {
+    final colors = context.colorScheme;
+    final validity = tls.validity();
+    final (validityLabel, validityColor) = switch (validity) {
+      CertificateValidity.valid => ('Valid', colors.primary),
+      CertificateValidity.expiringSoon => ('Expires soon', colors.tertiary),
+      CertificateValidity.expired => ('Expired', colors.error),
+      CertificateValidity.notYetValid => ('Not yet valid', colors.error),
+      CertificateValidity.unknown => ('', colors.onSurfaceVariant),
+    };
+    final sans = tls.allSans;
+    return [
+      KeyedSubtree(
+        key: const ValueKey('tls-handshake-section'),
+        child: generateSection(
+          title: context.tr('TLS handshake'),
+          items: [
+            if (tls.serverName.isNotEmpty)
+              DetailRow.text(title: context.tr('Server name (SNI)'), value: tls.serverName, stacked: true),
+            if (tls.upstreamServerName.isNotEmpty && tls.upstreamServerName != tls.serverName)
+              DetailRow.text(title: context.tr('Upstream SNI'), value: tls.upstreamServerName, stacked: true),
+            if (tls.clientVersion.isNotEmpty)
+              DetailRow.text(title: context.tr('Client TLS'), value: tls.clientVersion),
+            if (tls.clientCipherSuite.isNotEmpty)
+              DetailRow.text(title: context.tr('Client cipher'), value: tls.clientCipherSuite, stacked: true),
+            if (tls.clientAlpn.isNotEmpty)
+              DetailRow.text(title: context.tr('Client ALPN'), value: tls.clientAlpn),
+            if (tls.upstreamVersion.isNotEmpty)
+              DetailRow.text(title: context.tr('Upstream TLS'), value: tls.upstreamVersion),
+            if (tls.upstreamCipherSuite.isNotEmpty)
+              DetailRow.text(title: context.tr('Upstream cipher'), value: tls.upstreamCipherSuite, stacked: true),
+            if (tls.upstreamAlpnKnown)
+              DetailRow.text(
+                title: context.tr('Upstream ALPN'),
+                value: tls.upstreamAlpn.isEmpty ? context.tr('None') : tls.upstreamAlpn,
+              ),
+            ListItem(
+              key: const ValueKey('tls-copy-report'),
+              leading: const GlyphIcon(AppGlyphs.copy),
+              title: Text(context.tr('Copy TLS report')),
+              onTap: () => _copy(tls.toCopyText()),
+            ),
+          ],
+        ),
+      ),
+      if (tls.hasCertificate)
+        KeyedSubtree(
+          key: const ValueKey('tls-cert-section'),
+          child: generateSection(
+            title: context.tr('Upstream certificate'),
+            items: [
+              if (validityLabel.isNotEmpty)
+                DetailRow(
+                  title: context.tr('Certificate status'),
+                  value: Text(context.tr(validityLabel), style: TextStyle(color: validityColor)),
+                  copyText: context.tr(validityLabel),
+                ),
+              if (tls.subject.isNotEmpty)
+                DetailRow.text(title: context.tr('Subject'), value: tls.subject, stacked: true),
+              if (tls.issuer.isNotEmpty)
+                DetailRow.text(title: context.tr('Issuer'), value: tls.issuer, stacked: true),
+              if (tls.notBeforeMs != null && tls.notBeforeMs! > 0)
+                DetailRow.text(title: context.tr('Valid from'), value: localDate(tls.notBeforeMs)),
+              if (tls.notAfterMs != null && tls.notAfterMs! > 0)
+                DetailRow.text(title: context.tr('Valid until'), value: localDate(tls.notAfterMs)),
+              if (tls.serialNumber.isNotEmpty)
+                DetailRow.text(title: context.tr('Serial number'), value: tls.serialNumber, stacked: true),
+              if (tls.publicKeyAlgorithm.isNotEmpty)
+                DetailRow.text(title: context.tr('Public key'), value: tls.publicKeyAlgorithm),
+              if (tls.signatureAlgorithm.isNotEmpty)
+                DetailRow.text(title: context.tr('Signature algorithm'), value: tls.signatureAlgorithm, stacked: true),
+              if (tls.chainLength > 0)
+                DetailRow.text(title: context.tr('Certificate chain'), value: '${tls.chainLength}'),
+              if (tls.formattedFingerprint.isNotEmpty)
+                DetailRow.text(
+                  key: const ValueKey('tls-cert-sha256'),
+                  title: context.tr('SHA-256 fingerprint'),
+                  value: tls.formattedFingerprint,
+                  stacked: true,
+                ),
+            ],
+          ),
+        ),
+      if (sans.isNotEmpty)
+        KeyedSubtree(
+          key: const ValueKey('tls-san-section'),
+          child: generateSection(
+            title: '${context.tr('Subject Alternative Names')} (${sans.length})',
+            items: [
+              for (final san in sans)
+                ListItem(
+                  title: Text(san, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13)),
+                  onTap: () => _copy(san),
+                ),
+            ],
+          ),
+        ),
+    ];
+  }
 
   List<Widget> _messagesPart(BoxController box, _Capture capture, Json? connection) => [
     _StreamMessages(
@@ -1085,6 +1190,12 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
           key: const ValueKey('view-stream-messages'),
           title: Text(context.tr('View messages')),
           onTap: () => setState(() => _part = 'Messages'),
+        ),
+        if (capture.tlsInspection != null) ListItem(
+          key: const ValueKey('view-tls-details'),
+          title: Text(context.tr('View TLS & certificate')),
+          subtitle: capture.tlsInspection!.summaryBadge.isEmpty ? null : Text(capture.tlsInspection!.summaryBadge),
+          onTap: () => setState(() => _part = 'TLS'),
         ),
         if (capture.connectionId.isNotEmpty) ListItem(title: Text(context.tr('View connection')),
           onTap: () => setState(() => _part = 'Connection')),
