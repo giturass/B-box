@@ -813,6 +813,107 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       DetailRow.text(title: trailer['name']?.toString() ?? '', value: trailer['value']?.toString() ?? '', stacked: true),
   ], footer: message['trailersTruncated'] == true ? context.tr('Headers truncated') : null);
 
+  String? _previewTextForJwt(Json preview) {
+    if (preview['displayText'] is String) return preview['displayText'] as String;
+    if (preview['encoding'] == 'text' && preview['text'] is String) return preview['text'] as String;
+    return null;
+  }
+
+  String _formatJwtTime(DateTime utc) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${utc.year}-${two(utc.month)}-${two(utc.day)} ${two(utc.hour)}:${two(utc.minute)}:${two(utc.second)} UTC';
+  }
+
+  Widget _jwtSection(Json message, Json preview, bool response) {
+    final tokens = extractCapturedJwts(
+      headers: rows(message['headers']),
+      response: response,
+      url: response ? null : message['url']?.toString(),
+      bodyText: _previewTextForJwt(preview),
+    );
+    if (tokens.isEmpty) return const SizedBox.shrink();
+    final now = DateTime.now().toUtc();
+    final colors = context.colorScheme;
+    final mono = AppTextStyle.footnote.of(context).toJetBrainsMono.copyWith(height: 1.5, color: colors.onSurface);
+    final titleStyle = AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.onSurface);
+    final labelStyle = AppTextStyle.caption1.of(context, emphasized: true).copyWith(color: colors.onSurfaceVariant);
+    final divider = colors.outlineVariant;
+    return Column(key: const ValueKey('request-jwt-section'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ListHeader(title: 'JWT', trailing: Text('${tokens.length}', style: context.listCaptionStyle)),
+      Card(shape: AppShape.xl, padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (var i = 0; i < tokens.length; i++)
+          DecoratedBox(
+            decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: divider, width: 0.5))),
+            child: Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 12, bottom: i == tokens.length - 1 ? 0 : 12),
+              child: Builder(builder: (context) {
+                final token = tokens[i];
+                final expired = token.isExpiredAt(now);
+                final notYet = !expired && token.isNotYetValidAt(now);
+                final hasWindow = token.expiresAt != null || token.notBefore != null;
+                final statusLabel = expired ? 'Expired' : notYet ? 'Not yet valid' : 'Valid';
+                final statusColor = expired ? colors.error : notYet ? colors.warning : colors.success;
+                final meta = [
+                  token.algorithm,
+                  if (token.tokenType.isNotEmpty) token.tokenType,
+                  if (token.keyId.isNotEmpty) 'kid=${token.keyId}',
+                ].join(' · ');
+                final claims = <(String, String)>[
+                  if (token.subject.isNotEmpty) ('Subject', token.subject),
+                  if (token.issuer.isNotEmpty) ('Issuer', token.issuer),
+                  if (token.audience.isNotEmpty) ('Audience', token.audience),
+                  if (token.issuedAt != null) ('Issued at', _formatJwtTime(token.issuedAt!)),
+                  if (token.notBefore != null) ('Not before', _formatJwtTime(token.notBefore!)),
+                  if (token.expiresAt != null) ('Expires at', _formatJwtTime(token.expiresAt!)),
+                ];
+                return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+                  Row(spacing: 8, children: [
+                    Expanded(child: SelectableText(token.source.isEmpty ? 'JWT #${i + 1}' : token.source, style: titleStyle)),
+                    if (hasWindow) Text(
+                      context.tr(statusLabel),
+                      style: AppTextStyle.caption1.of(context, emphasized: true).copyWith(color: statusColor),
+                    ),
+                    GestureDetector(
+                      onTap: () => _copy(token.raw),
+                      child: GlyphIcon(AppGlyphs.copy, size: 14, color: colors.onSurfaceVariant),
+                    ),
+                  ]),
+                  Text(meta, style: context.listCaptionStyle),
+                  if (claims.isNotEmpty)
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+                      for (final (label, value) in claims)
+                        SelectableText('${context.tr(label)}: $value', style: context.listCaptionStyle),
+                    ]),
+                  Row(spacing: 8, children: [
+                    Expanded(child: Text(context.tr('Header'), style: labelStyle)),
+                    GestureDetector(
+                      onTap: () => _copy(token.headerJson),
+                      child: GlyphIcon(AppGlyphs.copy, size: 14, color: colors.onSurfaceVariant),
+                    ),
+                  ]),
+                  Directionality(textDirection: TextDirection.ltr, child: SelectableText(token.headerJson, style: mono)),
+                  Row(spacing: 8, children: [
+                    Expanded(child: Text(context.tr('Payload'), style: labelStyle)),
+                    GestureDetector(
+                      onTap: () => _copy(token.payloadJson),
+                      child: GlyphIcon(AppGlyphs.copy, size: 14, color: colors.onSurfaceVariant),
+                    ),
+                  ]),
+                  Directionality(textDirection: TextDirection.ltr, child: SelectableText(token.payloadJson, style: mono)),
+                  Text(
+                    '${context.tr('Signature')}: ${token.signature.isEmpty ? context.tr('Unsigned') : token.signature}',
+                    style: context.listCaptionStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ]);
+              }),
+            ),
+          ),
+      ])),
+    ]);
+  }
+
   @override Widget build(BuildContext context) {
     final box = context.watchBox(BoxAspect.connections);
     if (widget.id != null && box.remote) {
@@ -971,6 +1072,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         if (!capture.stream) _timingSection(capture),
         if (!capture.stream && !response) _queryParams(capture.request),
         if (!capture.stream) _headers(message, response),
+        if (!capture.stream) _jwtSection(message, capture.preview(response: response), response),
         CapturedBody(key: ValueKey('body-${widget.id}-${response ? 'response' : 'request'}'), message: message, preview: capture.preview(response: response),
           captureId: widget.id, direction: response ? 'response' : 'request'),
         if (!capture.stream && rows(message['trailers']).isNotEmpty) _trailers(message),

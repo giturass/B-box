@@ -407,3 +407,317 @@ List<CapturedSseEvent> parseSseEvents(String text) {
   flush();
   return events;
 }
+
+const _maxJwtLength = 32768;
+const _maxExtractedJwts = 8;
+const _maxJwtBodyScanBytes = 65536;
+const _maxJwtJsonNodes = 128;
+const _maxJwtJsonDepth = 4;
+const _maxEpochSeconds = 253402300799; // 9999-12-31T23:59:59Z
+final _base64UrlSegment = RegExp(r'^[A-Za-z0-9_-]+$');
+final _jwtPrefix = RegExp(r'^(?:bearer|jwt|token)\s+', caseSensitive: false);
+const _prettyJson = JsonEncoder.withIndent('  ');
+
+class CapturedJwt {
+  const CapturedJwt({
+    required this.source,
+    required this.raw,
+    required this.header,
+    required this.payload,
+    required this.headerJson,
+    required this.payloadJson,
+    required this.signature,
+    required this.algorithm,
+    this.tokenType = '',
+    this.keyId = '',
+    this.issuer = '',
+    this.subject = '',
+    this.audience = '',
+    this.issuedAt,
+    this.notBefore,
+    this.expiresAt,
+  });
+
+  final String source, raw, headerJson, payloadJson, signature, algorithm;
+  final String tokenType, keyId, issuer, subject, audience;
+  final Map<String, dynamic> header, payload;
+  final DateTime? issuedAt, notBefore, expiresAt;
+
+  bool isExpiredAt(DateTime now) => expiresAt != null && !now.isBefore(expiresAt!);
+  bool isNotYetValidAt(DateTime now) => notBefore != null && now.isBefore(notBefore!);
+}
+
+Map<String, dynamic>? _decodeJwtSegment(String segment) {
+  if (segment.isEmpty || !_base64UrlSegment.hasMatch(segment)) return null;
+  final padded = segment.padRight((segment.length + 3) ~/ 4 * 4, '=');
+  try {
+    final decoded = utf8.decode(base64Url.decode(padded));
+    final parsed = jsonDecode(decoded);
+    if (parsed is Map) return Map<String, dynamic>.from(parsed);
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    return null;
+  }
+  return null;
+}
+
+DateTime? _jwtTimestamp(dynamic raw) {
+  if (raw is! num || !raw.isFinite || raw < 0 || raw > _maxEpochSeconds) return null;
+  return DateTime.fromMillisecondsSinceEpoch((raw * 1000).round(), isUtc: true);
+}
+
+String _jwtAudience(dynamic raw) {
+  if (raw is String) return raw;
+  if (raw is List) return raw.map((item) => item?.toString() ?? '').where((s) => s.isNotEmpty).join(', ');
+  return '';
+}
+
+/// Decodes a compact JWS/JWT token (`header.payload.signature`).
+/// Accepts optional leading auth schemes such as `Bearer `.
+CapturedJwt? parseJwt(String candidate, {String source = ''}) {
+  var token = candidate.trim();
+  if (token.isEmpty || token.length > _maxJwtLength) return null;
+  token = token.replaceFirst(_jwtPrefix, '').trim();
+  if (token.length >= 2 &&
+      ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'")))) {
+    token = token.substring(1, token.length - 1).trim();
+  }
+  final parts = token.split('.');
+  if (parts.length != 3) return null;
+  if (parts[0].isEmpty || parts[1].isEmpty) return null;
+  if (parts[2].isNotEmpty && !_base64UrlSegment.hasMatch(parts[2])) return null;
+  final header = _decodeJwtSegment(parts[0]);
+  if (header == null) return null;
+  final alg = header['alg'];
+  if (alg is! String || alg.trim().isEmpty) return null;
+  final payload = _decodeJwtSegment(parts[1]);
+  if (payload == null) return null;
+  return CapturedJwt(
+    source: source,
+    raw: token,
+    header: header,
+    payload: payload,
+    headerJson: _prettyJson.convert(header),
+    payloadJson: _prettyJson.convert(payload),
+    signature: parts[2],
+    algorithm: alg.trim(),
+    tokenType: header['typ'] is String ? (header['typ'] as String).trim() : '',
+    keyId: header['kid'] is String ? (header['kid'] as String).trim() : '',
+    issuer: payload['iss'] is String ? payload['iss'] as String : '',
+    subject: payload['sub'] is String ? payload['sub'] as String : '',
+    audience: _jwtAudience(payload['aud']),
+    issuedAt: _jwtTimestamp(payload['iat']),
+    notBefore: _jwtTimestamp(payload['nbf']),
+    expiresAt: _jwtTimestamp(payload['exp']),
+  );
+}
+
+/// Scans headers, cookies, URL query parameters, and bounded JSON/text bodies for JWTs.
+List<CapturedJwt> extractCapturedJwts({
+  required Iterable<Map<String, dynamic>> headers,
+  required bool response,
+  String? url,
+  String? bodyText,
+}) {
+  final results = <CapturedJwt>[];
+  final seen = <String>{};
+
+  void addCandidate(String value, String source) {
+    if (results.length >= _maxExtractedJwts || value.isEmpty) return;
+    final parsed = parseJwt(value, source: source);
+    if (parsed != null && seen.add(parsed.raw)) {
+      results.add(parsed);
+    }
+  }
+
+  for (final header in headers) {
+    if (results.length >= _maxExtractedJwts) break;
+    final name = header['name']?.toString() ?? '';
+    final lower = name.toLowerCase();
+    final value = header['value']?.toString() ?? '';
+    if (lower == 'cookie' || lower == 'set-cookie') continue;
+    final direct = parseJwt(value, source: name);
+    if (direct != null) {
+      if (seen.add(direct.raw)) results.add(direct);
+    } else if (value.contains(',')) {
+      for (final part in value.split(',')) {
+        addCandidate(part, name);
+      }
+    }
+  }
+
+  final cookiePrefix = response ? 'Set-Cookie' : 'Cookie';
+  for (final cookie in capturedCookies(headers, response: response)) {
+    if (results.length >= _maxExtractedJwts) break;
+    addCandidate(cookie.value, '$cookiePrefix: ${cookie.name}');
+  }
+
+  if (!response && url != null && url.isNotEmpty) {
+    for (final param in capturedQueryParams(url)) {
+      if (results.length >= _maxExtractedJwts) break;
+      addCandidate(param.value, 'Query: ${param.name}');
+    }
+  }
+
+  if (results.length < _maxExtractedJwts && bodyText != null && bodyText.isNotEmpty && bodyText.length <= _maxJwtBodyScanBytes) {
+    final trimmed = bodyText.trim();
+    final direct = parseJwt(trimmed, source: 'Body');
+    if (direct != null) {
+      if (seen.add(direct.raw)) results.add(direct);
+    } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        var visited = 0;
+        void walk(dynamic node, String path, int depth) {
+          if (results.length >= _maxExtractedJwts || visited >= _maxJwtJsonNodes || depth > _maxJwtJsonDepth) return;
+          visited++;
+          if (node is String) {
+            if (node.contains('.')) {
+              addCandidate(node, path.isEmpty ? 'Body' : 'Body: $path');
+            }
+          } else if (node is Map) {
+            for (final entry in node.entries) {
+              if (results.length >= _maxExtractedJwts || visited >= _maxJwtJsonNodes) break;
+              final key = entry.key.toString();
+              walk(entry.value, path.isEmpty ? key : '$path.$key', depth + 1);
+            }
+          } else if (node is List) {
+            for (var i = 0; i < node.length && results.length < _maxExtractedJwts && visited < _maxJwtJsonNodes; i++) {
+              walk(node[i], '$path[$i]', depth + 1);
+            }
+          }
+        }
+        walk(decoded, '', 0);
+      } on FormatException {
+        // Non-JSON body; ignore.
+      }
+    }
+  }
+
+  return results;
+}
+
+class CapturedGraphqlOperation {
+  const CapturedGraphqlOperation({
+    required this.operationType,
+    required this.operationName,
+    required this.query,
+    this.variablesJson,
+    this.extensionsJson,
+  });
+
+  final String operationType;
+  final String operationName;
+  final String query;
+  final String? variablesJson;
+  final String? extensionsJson;
+}
+
+const _maxGraphqlBatchSize = 32;
+final _graphqlLeadingComments = RegExp(r'^(?:\s|#[^\n]*(?:\n|$))+');
+final _graphqlOpHeader = RegExp(r'^(query|mutation|subscription)\b(?:\s+([A-Za-z_][A-Za-z0-9_]*))?');
+final _graphqlDocStart = RegExp(r'^(?:(?:query|mutation|subscription|fragment)\b|\{)');
+
+bool _looksLikeGraphqlDocument(String query) {
+  final stripped = query.replaceFirst(_graphqlLeadingComments, '').trim();
+  if (stripped.isEmpty || !_graphqlDocStart.hasMatch(stripped)) return false;
+  return stripped.contains('{') && stripped.contains('}');
+}
+
+(String, String) _inferGraphqlOperation(String query) {
+  final stripped = query.replaceFirst(_graphqlLeadingComments, '').trim();
+  final match = _graphqlOpHeader.firstMatch(stripped);
+  if (match != null) {
+    return (match.group(1)!, match.group(2) ?? '');
+  }
+  return ('query', '');
+}
+
+CapturedGraphqlOperation? _parseGraphqlMap(dynamic node) {
+  if (node is! Map) return null;
+  if (node.length > 6) return null;
+  final rawQuery = node['query'];
+  if (rawQuery is! String) return null;
+  final query = rawQuery.trim();
+  if (!_looksLikeGraphqlDocument(query)) return null;
+
+  final rawOpName = node['operationName'];
+  if (rawOpName != null && rawOpName is! String) return null;
+  final (opType, inferredName) = _inferGraphqlOperation(query);
+  final explicitName = (rawOpName as String?)?.trim() ?? '';
+  final operationName = explicitName.isNotEmpty ? explicitName : inferredName;
+
+  String? variablesJson;
+  final rawVars = node['variables'];
+  if (rawVars != null) {
+    if (rawVars is Map) {
+      if (rawVars.isNotEmpty) variablesJson = _prettyJson.convert(rawVars);
+    } else if (rawVars is String) {
+      final trimmedVars = rawVars.trim();
+      if (trimmedVars.isNotEmpty) {
+        try {
+          final parsedVars = jsonDecode(trimmedVars);
+          if (parsedVars is Map) {
+            if (parsedVars.isNotEmpty) variablesJson = _prettyJson.convert(parsedVars);
+          } else {
+            return null;
+          }
+        } on FormatException {
+          return null;
+        }
+      }
+    } else {
+      return null;
+    }
+  }
+
+  String? extensionsJson;
+  final rawExt = node['extensions'];
+  if (rawExt != null) {
+    if (rawExt is! Map) return null;
+    if (rawExt.isNotEmpty) extensionsJson = _prettyJson.convert(rawExt);
+  }
+
+  return CapturedGraphqlOperation(
+    operationType: opType,
+    operationName: operationName,
+    query: query,
+    variablesJson: variablesJson,
+    extensionsJson: extensionsJson,
+  );
+}
+
+/// Parses a GraphQL HTTP request body: either `application/graphql` raw query text,
+/// a single JSON GraphQL payload, or a batched JSON array of GraphQL operations.
+List<CapturedGraphqlOperation> parseGraphqlBody(String text, {String mime = ''}) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return const [];
+  final lowerMime = mime.split(';').first.trim().toLowerCase();
+  if (lowerMime == 'application/graphql') {
+    if (!_looksLikeGraphqlDocument(trimmed)) return const [];
+    final (opType, opName) = _inferGraphqlOperation(trimmed);
+    return [CapturedGraphqlOperation(operationType: opType, operationName: opName, query: trimmed)];
+  }
+  final jsonLikeMime = lowerMime.isEmpty || lowerMime == 'application/json' || lowerMime == 'text/json' || lowerMime.endsWith('+json');
+  if (!jsonLikeMime || !(trimmed.startsWith('{') || trimmed.startsWith('['))) return const [];
+  try {
+    final decoded = jsonDecode(trimmed);
+    if (decoded is Map) {
+      final op = _parseGraphqlMap(decoded);
+      return op == null ? const [] : [op];
+    }
+    if (decoded is List && decoded.isNotEmpty && decoded.length <= _maxGraphqlBatchSize) {
+      final ops = <CapturedGraphqlOperation>[];
+      for (final item in decoded) {
+        final op = _parseGraphqlMap(item);
+        if (op == null) return const [];
+        ops.add(op);
+      }
+      return ops;
+    }
+  } on FormatException {
+    return const [];
+  }
+  return const [];
+}

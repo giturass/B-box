@@ -101,6 +101,12 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
       '#${event.index}${event.event.isNotEmpty ? ' ${event.event}' : ''}${event.id.isNotEmpty ? ' id=${event.id}' : ''}',
       event.data,
     ].join('\n')).join('\n\n'),
+    'graphql' => _reader.graphqlOperations.map((op) => [
+      '${op.operationType.toUpperCase()}${op.operationName.isNotEmpty ? ' ${op.operationName}' : ''}',
+      op.query,
+      if (op.variablesJson != null) 'Variables:\n${op.variablesJson}',
+      if (op.extensionsJson != null) 'Extensions:\n${op.extensionsJson}',
+    ].join('\n\n')).join('\n\n---\n\n'),
     _ => _reader.shownText,
   };
 
@@ -119,7 +125,7 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     final canToggleStructured = view == CapturedBodyView.content &&
       reader.structuredKind != null && reader.content.kind == CapturedBodyKind.text;
     return [
-      if (view == CapturedBodyView.content && reader.canFormatJson) IconButtonData(glyph: AppGlyphs.code,
+      if (view == CapturedBodyView.content && reader.canFormatJson && reader.structuredKind != 'graphql') IconButtonData(glyph: AppGlyphs.code,
         tooltip: context.tr(reader.formatted ? 'Show original' : 'Format JSON'), isSelected: reader.formatted,
         onPressed: reader.loading ? null : reader.toggleFormatted),
       if (canToggleStructured) IconButtonData(glyph: AppGlyphs.code,
@@ -150,7 +156,7 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
       '${bytes(message['capturedBytes'] as num? ?? 0)} / ${bytes(message['bodyBytes'] as num? ?? 0)}',
       if (view == CapturedBodyView.base64) 'Base64',
       if (reader.usingDerived) context.tr('Derived view'),
-      if (reader.showsFormattedPage) 'JSON',
+      if (reader.showsFormattedPage && reader.structuredKind != 'graphql') 'JSON',
       if (view == CapturedBodyView.content && (reader.usingDerived || content.format != CapturedBodyFormat.plain || reader.structuredKind != null))
         context.tr(reader.contentLabel),
     ].join(' · ');
@@ -195,6 +201,7 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
         'form' => _BodyForm(fields: reader.formFields, maxHeight: maxHeight, scroll: _scroll, onCopy: _copy),
         'multipart' => _BodyMultipart(parts: reader.multipartParts, maxHeight: maxHeight, scroll: _scroll, onCopy: _copy),
         'sse' => _BodySse(events: reader.sseEvents, maxHeight: maxHeight, scroll: _scroll, onCopy: _copy),
+        'graphql' => _BodyGraphql(operations: reader.graphqlOperations, maxHeight: maxHeight, scroll: _scroll, onCopy: _copy),
         _ => _BodyText(text: reader.shownText, wrap: _wrap, maxHeight: maxHeight, vertical: _scroll, horizontal: _horizontal),
       };
     }
@@ -527,6 +534,89 @@ class _BodySse extends StatelessWidget {
                         )
                       else
                         Text(context.tr('Empty value'), style: context.listCaptionStyle),
+                    ]);
+                  }),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _BodyGraphql extends StatelessWidget {
+  const _BodyGraphql({required this.operations, required this.maxHeight, required this.scroll, required this.onCopy});
+  final List<CapturedGraphqlOperation> operations;
+  final double maxHeight;
+  final ScrollController scroll;
+  final Future<void> Function([String?]) onCopy;
+
+  @override Widget build(BuildContext context) {
+    final mono = _monospace(context);
+    final colors = context.colorScheme;
+    final badgeStyle = AppTextStyle.caption1.of(context, emphasized: true).copyWith(color: colors.primary);
+    final nameStyle = AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.onSurface);
+    final sectionStyle = AppTextStyle.caption1.of(context, emphasized: true).copyWith(color: colors.onSurfaceVariant);
+    final divider = colors.outlineVariant;
+    final batch = operations.length > 1;
+    return ConstrainedBox(
+      key: const ValueKey('captured-body-graphql'),
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Scrollbar(
+        controller: scroll,
+        child: SingleChildScrollView(
+          controller: scroll,
+          primary: false,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var i = 0; i < operations.length; i++)
+              DecoratedBox(
+                decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: divider, width: 0.5))),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Builder(builder: (context) {
+                    final op = operations[i];
+                    final title = op.operationName.isNotEmpty ? op.operationName : context.tr('Anonymous operation');
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+                      Row(spacing: 8, children: [
+                        if (batch) Text('#${i + 1}', style: context.listCaptionStyle),
+                        Text(op.operationType.toUpperCase(), style: badgeStyle),
+                        Expanded(child: SelectableText(title, style: nameStyle)),
+                        GestureDetector(
+                          onTap: () => onCopy(op.query),
+                          child: GlyphIcon(AppGlyphs.copy, size: 14, color: colors.onSurfaceVariant),
+                        ),
+                      ]),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: SelectableText(op.query, style: mono),
+                      ),
+                      if (op.variablesJson != null) ...[
+                        Row(spacing: 8, children: [
+                          Expanded(child: Text(context.tr('Variables'), style: sectionStyle)),
+                          GestureDetector(
+                            onTap: () => onCopy(op.variablesJson!),
+                            child: GlyphIcon(AppGlyphs.copy, size: 14, color: colors.onSurfaceVariant),
+                          ),
+                        ]),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: SelectableText(op.variablesJson!, style: mono),
+                        ),
+                      ],
+                      if (op.extensionsJson != null) ...[
+                        Row(spacing: 8, children: [
+                          Expanded(child: Text(context.tr('Extensions'), style: sectionStyle)),
+                          GestureDetector(
+                            onTap: () => onCopy(op.extensionsJson!),
+                            child: GlyphIcon(AppGlyphs.copy, size: 14, color: colors.onSurfaceVariant),
+                          ),
+                        ]),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: SelectableText(op.extensionsJson!, style: mono),
+                        ),
+                      ],
                     ]);
                   }),
                 ),

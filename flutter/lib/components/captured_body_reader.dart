@@ -115,6 +115,7 @@ class CapturedBodyReader extends ChangeNotifier {
   List<CapturedQueryParam> _formFields = const [];
   List<CapturedMultipartPart> _multipartParts = const [];
   List<CapturedSseEvent> _sseEvents = const [];
+  List<CapturedGraphqlOperation> _graphqlOperations = const [];
 
   // The complete-file format recognised from the first page, and the snapshot that named it.
   String? _automaticFormat;
@@ -178,6 +179,7 @@ class CapturedBodyReader extends ChangeNotifier {
     _formFields = const [];
     _multipartParts = const [];
     _sseEvents = const [];
+    _graphqlOperations = const [];
     if (_page['source'] == 'raw' || _content.error != null) return;
     final mime = _contentType.split(';').first.trim().toLowerCase();
     if (mime == 'application/x-www-form-urlencoded' && _content.kind == CapturedBodyKind.text && _content.text.isNotEmpty) {
@@ -188,6 +190,8 @@ class CapturedBodyReader extends ChangeNotifier {
       final boundary = multipartBoundary(_contentType);
       if (boundary != null && _content.bytes.isNotEmpty) {
         _multipartParts = parseMultipartFormData(_content.bytes, boundary);
+      } else if (_content.kind == CapturedBodyKind.text && _content.complete && _content.text.isNotEmpty) {
+        _graphqlOperations = parseGraphqlBody(_content.text, mime: mime);
       }
     }
   }
@@ -195,12 +199,14 @@ class CapturedBodyReader extends ChangeNotifier {
   List<CapturedQueryParam> get formFields { _ensureStructured(); return usingDerived ? const [] : _formFields; }
   List<CapturedMultipartPart> get multipartParts { _ensureStructured(); return usingDerived ? const [] : _multipartParts; }
   List<CapturedSseEvent> get sseEvents { _ensureStructured(); return usingDerived ? const [] : _sseEvents; }
+  List<CapturedGraphqlOperation> get graphqlOperations { _ensureStructured(); return usingDerived ? const [] : _graphqlOperations; }
 
   String? get structuredKind {
     if (usingDerived) return null;
     if (formFields.isNotEmpty) return 'form';
     if (multipartParts.isNotEmpty) return 'multipart';
     if (sseEvents.isNotEmpty) return 'sse';
+    if (graphqlOperations.isNotEmpty) return 'graphql';
     return null;
   }
 
@@ -286,7 +292,9 @@ class CapturedBodyReader extends ChangeNotifier {
     return _previewContent!;
   }
 
-  String get contentLabel => switch (usingDerived ? _nativeViewFormat :
+  String get contentLabel {
+    if (structuredKind == 'graphql') return 'GraphQL';
+    return switch (usingDerived ? _nativeViewFormat :
       _nativeFormat != _failedDerivedFormat ? _nativeFormat : null) {
     'image' => 'Image', 'protobuf' => 'Protobuf', 'grpc' => 'gRPC', 'json' => 'JSON',
     _ => _content.kind == CapturedBodyKind.image ? 'Image' : switch (_content.format) {
@@ -296,9 +304,11 @@ class CapturedBodyReader extends ChangeNotifier {
       'form' => 'Form',
       'multipart' => 'Multipart',
       'sse' => 'SSE',
+      'graphql' => 'GraphQL',
       _ => _pretty != null || _content.complete && _content.viewFormat == 'json' ? 'JSON' : 'Text',
     },
   }};
+  }
 
   /// Binds the session this body was opened in.
   void attach(BoxController box) {

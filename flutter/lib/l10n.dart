@@ -781,6 +781,20 @@ const _zh = <String, String>{
   "Import HAR": "导入 HAR",
   "Imported {count} requests": "已导入 {count} 条请求",
   "Imported {count} requests ({skipped} skipped)": "已导入 {count} 条请求（跳过 {skipped} 条）",
+  "Anonymous operation": "匿名操作",
+  "Variables": "变量",
+  "Extensions": "扩展",
+  "Expired": "已过期",
+  "Not yet valid": "尚未生效",
+  "Valid": "有效",
+  "Payload": "载荷",
+  "Signature": "签名",
+  "Unsigned": "无签名",
+  "Issuer": "签发者",
+  "Audience": "受众",
+  "Issued at": "签发时间",
+  "Not before": "生效时间",
+  "Expires at": "过期时间",
 };
 
 extension BoxLocalization on BuildContext {
