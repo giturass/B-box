@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import '../widgets.dart';
+import 'endpoint_probe.dart';
 import 'route_match.dart';
 
 class DnsLookupPage extends StatefulWidget {
@@ -203,7 +204,7 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
             tooltip: context.tr('Clear DNS cache'),
             onPressed: _clearing ? null : _clearCache,
           ),
-        if (routeTarget.isNotEmpty)
+        if (routeTarget.isNotEmpty) ...[
           IconButtonData(
             glyph: AppGlyphs.target,
             tooltip: context.tr('Test route match'),
@@ -212,6 +213,15 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
               RouteMatchPage(initialTarget: routeTarget),
             ),
           ),
+          IconButtonData(
+            glyph: AppGlyphs.lock,
+            tooltip: context.tr('Endpoint & TLS probe'),
+            onPressed: () => openPage(
+              context,
+              EndpointProbePage(initialTarget: routeTarget),
+            ),
+          ),
+        ],
         if (result != null)
           IconButtonData(
             glyph: AppGlyphs.copy,

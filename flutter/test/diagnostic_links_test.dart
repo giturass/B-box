@@ -6,6 +6,7 @@ import 'package:b_box_ui/common/diagnostic_target.dart';
 import 'package:b_box_ui/main.dart';
 import 'package:b_box_ui/pages/codec_tools.dart';
 import 'package:b_box_ui/pages/dns_lookup.dart';
+import 'package:b_box_ui/pages/endpoint_probe.dart';
 import 'package:b_box_ui/pages/requests.dart';
 import 'package:b_box_ui/pages/route_match.dart';
 import 'package:b_box_ui/widgets.dart';
@@ -180,6 +181,7 @@ void main() {
       final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
       final routeItem = scaffold.menuItems.singleWhere((i) => i.label == 'Test route match');
       final dnsItem = scaffold.menuItems.singleWhere((i) => i.label == 'DNS lookup');
+      final probeItem = scaffold.menuItems.singleWhere((i) => i.label == 'Endpoint & TLS probe');
 
       routeItem.onPressed!();
       await tester.pumpAndSettle();
@@ -200,6 +202,16 @@ void main() {
       final dnsPage = tester.widget<DnsLookupPage>(find.byType(DnsLookupPage));
       expect(dnsPage.initialDomain, '1.1.1.1');
       expect(dnsPage.initialRecordType, 'PTR');
+
+      Navigator.of(tester.element(find.byType(DnsLookupPage))).pop();
+      await tester.pumpAndSettle();
+
+      probeItem.onPressed!();
+      await tester.pumpAndSettle();
+      expect(find.byType(EndpointProbePage), findsOneWidget);
+      final probePage = tester.widget<EndpointProbePage>(find.byType(EndpointProbePage));
+      expect(probePage.initialTarget, '1.1.1.1');
+      expect(probePage.initialPort, '53');
       expect(tester.takeException(), isNull);
     });
 
@@ -228,8 +240,18 @@ void main() {
       final diagMenu = scaffold.menuItems.singleWhere((i) => i.label == 'Diagnostics');
       expect(
         diagMenu.subItems.map((i) => i.label),
-        ['Test route match', 'DNS lookup', 'Open in Codec'],
+        ['Test route match', 'DNS lookup', 'Endpoint & TLS probe', 'Open in Codec'],
       );
+
+      diagMenu.subItems.singleWhere((i) => i.label == 'Endpoint & TLS probe').onPressed!();
+      await tester.pumpAndSettle();
+      expect(find.byType(EndpointProbePage), findsOneWidget);
+      expect(
+        tester.widget<EndpointProbePage>(find.byType(EndpointProbePage)).initialTarget,
+        'https://api.example.com:8443/v1/me',
+      );
+      Navigator.of(tester.element(find.byType(EndpointProbePage))).pop();
+      await tester.pumpAndSettle();
 
       diagMenu.subItems.singleWhere((i) => i.label == 'Open in Codec').onPressed!();
       await tester.pumpAndSettle();

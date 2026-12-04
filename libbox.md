@@ -28,6 +28,7 @@
 | 远程规则集手动更新 | [ui_rule_set.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_rule_set.go)、[rule_set_remote.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_remote.go) | 更新运行实例的远程规则集，复用 transport、校验、缓存及回调，串行下载并支持取消和退出等待 |
 | 路由规则实时匹配测试 | [ui_route_match.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_route_match.go) | 对运行中的本地路由实例执行无副作用规则匹配，支持域名/IP/URL/端口/协议/包名、可选 DNS 解析及出站组链路追踪 |
 | DNS 实时查询与缓存诊断 | [ui_dns_lookup.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_dns_lookup.go) | 列出运行中本地实例的 DNS 传输、按 DNS 路由规则或指定服务器执行多记录类型（含 PTR 反向）查询，并支持禁用缓存与一键清空 DNS 缓存 |
+| 端点与 TLS 握手探测 | [ui_endpoint_probe.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_endpoint_probe.go) | 经运行中本地路由规则或指定出站执行 TCP/TLS/HTTP(S) 连通性探测，返回分阶段耗时、TLS 协商参数、叶证书详情与 SHA-256 指纹及 HTTP 响应头摘要 |
 | 出口探测绑定 | [ui_egress.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_egress.go) | 可取消的设备网络/运行中路由探测、出口 IP 多源查询与质量请求传输 |
 | 路由生命周期 | [ui_route.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_route.go) | 出口探测与脚本共用路由准入、取消及退出等待，包含脚本指定出站的拨号 |
 | 正则取消 | [regexp2-cancel.patch](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/regexp2-cancel.patch)、[goja-regexp-cancel.patch](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/goja-regexp-cancel.patch) | 将请求取消和 VM 中断传入回溯执行，不对不同请求共用可变期限 |
@@ -670,6 +671,7 @@ HTTP 调试的 MITM 域名判断由 [mitm_hosts.go](https://github.com/giturass/
 - [ui_route_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_route_test.go)：停服等待路由和指定出站的拨号退出，以及准入与关闭的竞争。
 - [ui_route_match_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_route_match_test.go)：覆盖运行中本地实例的域名、URL、IP-CIDR、协议、包名与默认兜底路由匹配、中间规则步骤记录、出站组链路解析，以及停服和非法参数拒绝。
 - [ui_dns_lookup_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_dns_lookup_test.go)：覆盖运行中本地实例的 DNS 传输列表、预定义 DNS 规则命中、本地模拟 UDP DNS 服务器的 A/TXT/PTR（含 IPv4 自动反向）查询、缓存命中与 `disableCache` 绕过、清空缓存生效及异常校验。
+- [ui_endpoint_probe_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_endpoint_probe_test.go)：覆盖运行中本地实例经指定出站或路由规则的 TCP/HTTP/严格与不安全 TLS/HTTPS 探测、证书详情与 SHA-256 指纹、路由拒绝阶段及停服/非法参数校验。
 - [ui_lan_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_lan_test.go)：监听地址、开关保留原生配置、创建/停用 mixed 入站、新监听冲突与校验。
 - [ui_masque_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_masque_test.go)：WARP 配置校验/格式化、非法账号拒绝、VPN 示例，以及真实 IP 栈经 HTTP/2 出站传输 UDP 和网络重置；步骤 3 另在 `with_quic` 构建中运行。
 - [ui_warp_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp_test.go)：MASQUE POST/PATCH 与 WireGuard 单 POST、P-256 DER/Curve25519 私钥和分配地址、peer 地址选择及 client_id reserved 数值、原生端点追加/代理组/本地标记/重复保存、完整配置校验、非法响应和错误状态、响应上限、拒绝重定向、任务单次调用及关闭/完成边界取消；步骤 3 另以 `with_quic,with_wireguard` 和 race 运行。无 `with_wireguard` 的基础检查仍验证注册请求及端点选项解码，追加/完整配置子测试在包含 WireGuard 的核心中运行。

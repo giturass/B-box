@@ -19,6 +19,7 @@ import '../components/record.dart';
 import 'breakpoints.dart';
 import 'codec_tools.dart';
 import 'dns_lookup.dart';
+import 'endpoint_probe.dart';
 import 'request_analytics.dart';
 import 'request_composer.dart';
 import 'request_diff.dart';
@@ -989,6 +990,17 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
             ),
           ),
         ),
+        PopupMenuItem(
+          glyph: AppGlyphs.lock,
+          label: context.tr('Endpoint & TLS probe'),
+          onPressed: () => openPage(
+            context,
+            EndpointProbePage(
+              initialTarget: target.host,
+              initialPort: target.port,
+            ),
+          ),
+        ),
       ],
     ], children: [
       ConnectionInfo(connection: connection, present: present),
@@ -1077,6 +1089,22 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
                       initialRecordType: diagTarget.defaultDnsRecordType,
                     ),
                   )
+              : null,
+        ),
+        PopupMenuItem(
+          glyph: AppGlyphs.lock,
+          label: context.tr('Endpoint & TLS probe'),
+          onPressed: !_busy
+              ? () {
+                  final captureUrl = (capture.request['url'] ?? '').toString().trim();
+                  openPage(
+                    context,
+                    EndpointProbePage(
+                      initialTarget: captureUrl.contains('://') ? captureUrl : diagTarget.host,
+                      initialPort: captureUrl.contains('://') ? '' : diagTarget.port,
+                    ),
+                  );
+                }
               : null,
         ),
       ],

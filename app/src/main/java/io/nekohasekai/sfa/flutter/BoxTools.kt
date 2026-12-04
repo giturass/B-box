@@ -236,6 +236,22 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 withContext(Dispatchers.IO) { server.clearUIDNSCache() }
                 return true
             }
+            "diagnostics.endpointProbe" -> {
+                require(!CommandTarget.isRemote) { "Endpoint probe is only available for the local service" }
+                require(activity.serviceStatus.value == Status.Started) { "Start the local service before probing endpoints" }
+                val server = BoxService.dashboardServer ?: error("Local service is not running")
+                val payload = JSONObject().apply {
+                    put("target", (args["target"] as? String ?: "").trim())
+                    (args["mode"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("mode", it) }
+                    (args["port"] as? Number)?.toInt()?.takeIf { it in 1..65535 }?.let { put("port", it) }
+                    (args["sni"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sni", it) }
+                    (args["outbound"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("outbound", it) }
+                    put("insecure", args["insecure"] == true)
+                    (args["timeoutMs"] as? Number)?.toInt()?.takeIf { it > 0 }?.let { put("timeoutMs", it) }
+                }
+                val raw = withContext(Dispatchers.IO) { server.probeUIEndpoint(payload.toString()) }
+                return jsonObject(JSONObject(raw))
+            }
             "tailscale.exit" -> {
                 val endpoint = tailscale.endpoint(string("endpoint")) ?: error("Endpoint no longer exists")
                 val stableID = string("peer")

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../common/diagnostic_target.dart';
 import '../widgets.dart';
 import 'dns_lookup.dart';
+import 'endpoint_probe.dart';
 
 class RouteMatchPage extends StatefulWidget {
   const RouteMatchPage({
@@ -184,10 +185,12 @@ class _RouteMatchPageState extends State<RouteMatchPage> {
                 ? resolvedIps.first
                 : DiagnosticTarget.splitHostPort((result['destination'] ?? '').toString()).$1;
 
+    final resultPort = (result?['port'] as num?)?.toInt() ?? 0;
+
     return BoxPage(
       title: 'Route match test',
       actions: [
-        if (dnsTarget.isNotEmpty)
+        if (dnsTarget.isNotEmpty) ...[
           IconButtonData(
             glyph: AppGlyphs.dns,
             tooltip: context.tr('DNS lookup'),
@@ -199,6 +202,19 @@ class _RouteMatchPageState extends State<RouteMatchPage> {
               ),
             ),
           ),
+          IconButtonData(
+            glyph: AppGlyphs.lock,
+            tooltip: context.tr('Endpoint & TLS probe'),
+            onPressed: () => openPage(
+              context,
+              EndpointProbePage(
+                initialTarget: dnsTarget,
+                initialPort: resultPort > 0 ? resultPort.toString() : '',
+                initialOutbound: outbound,
+              ),
+            ),
+          ),
+        ],
         if (result != null)
           IconButtonData(
             glyph: AppGlyphs.copy,
