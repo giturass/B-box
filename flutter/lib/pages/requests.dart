@@ -276,9 +276,9 @@ class _RequestsPageState extends State<RequestsPage> {
           onPressed: () => openPage(context, const CodecToolsPage())),
         PopupMenuItem(glyph: AppGlyphs.importFile, label: context.tr('Import HAR'),
           onPressed: _busy ? null : () => _importHar(view)),
+        PopupMenuItem(glyph: AppGlyphs.arrowDown, label: context.tr('Export HAR'),
+          onPressed: _busy || (view.page['harCount'] as num? ?? 0) == 0 ? null : () => _exportHar(view)),
       ]),
-      PopupMenuItem(glyph: AppGlyphs.arrowDown, label: context.tr('Export HAR'),
-        onPressed: _busy || (view.page['harCount'] as num? ?? 0) == 0 ? null : () => _exportHar(view)),
       PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Clear captured requests'),
         onPressed: _busy || !view.loaded ? null : () => _clearCaptures(view)),
     ],
@@ -286,21 +286,36 @@ class _RequestsPageState extends State<RequestsPage> {
 
   Widget _header(BuildContext context, _Activity view) {
     final remote = view.box.remote;
-    return Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(padding: const EdgeInsets.only(bottom: 12), child: Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final option in ['All', 'Active', if (!remote) 'Captured', 'Finished'])
-            _filterChip(context, option, selected: option == view.filter),
-          if (!remote) _structuredFiltersChip(context),
-        ])),
-        if (!remote && !_filters.isEmpty) _activeFilterChips(context),
-        if (remote) Padding(padding: const EdgeInsets.only(bottom: 12),
-          child: Text(context.tr('HTTP debugging is only available for the local service'), style: context.listSubtitleStyle))
-        else ..._captureStatus(context, view),
-        if ((remote || view.loaded) && view.entries.isEmpty) _emptyState(view),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(spacing: 6, children: [
+              for (final option in ['All', 'Active', if (!remote) 'Captured', 'Finished'])
+                _filterChip(context, option, selected: option == view.filter),
+              if (!remote) _structuredFiltersChip(context),
+            ]),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!remote && !_filters.isEmpty) _activeFilterChips(context),
+              if (remote) Padding(padding: const EdgeInsets.only(bottom: 12),
+                child: Text(context.tr('HTTP debugging is only available for the local service'), style: context.listSubtitleStyle))
+              else ..._captureStatus(context, view),
+              if ((remote || view.loaded) && view.entries.isEmpty) _emptyState(view),
+            ],
+          ),
+        ),
       ],
-    ));
+    );
   }
 
   Widget _structuredFiltersChip(BuildContext context) {
@@ -311,7 +326,7 @@ class _RequestsPageState extends State<RequestsPage> {
       key: const ValueKey('activity-structured-filters'), shape: AppShape.full,
       fill: active ? colors.primary : context.raisedSurfaceLevel.colorOf(colors),
       onPressed: _openFilters,
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         child: Text(label, style: context.listSubtitleStyle.copyWith(
           color: active ? colors.onPrimary : colors.onSurface))),
     ));
@@ -358,7 +373,7 @@ class _RequestsPageState extends State<RequestsPage> {
       key: ValueKey('activity-filter-$option'), shape: AppShape.full,
       fill: selected ? colors.primary : context.raisedSurfaceLevel.colorOf(colors),
       onPressed: () => _restart(() => _filter = option),
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         child: Text(context.tr(option), style: context.listSubtitleStyle.copyWith(
           color: selected ? colors.onPrimary : colors.onSurface))),
     ));
@@ -464,23 +479,69 @@ class _RequestsPageState extends State<RequestsPage> {
     );
   }
 
+  Future<void> _addHostToMitm(_Activity view, String host) async {
+    final box = view.box;
+    if (_busy || box.remote || host.isEmpty || view.session != box.sessionRevision) return;
+    setState(() => _busy = true);
+    try {
+      await addHostToMitm(context, box, host);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _mitmHost(ActivityEntry entry) {
+    final capture = entry.capture;
+    if (capture != null) {
+      final host = extractCaptureHost(
+        {'host': capture['host'], 'destination': capture['destination']},
+        {'url': capture['url']},
+      );
+      if (host.isNotEmpty) return host;
+    }
+    final conn = entry.connection;
+    if (conn != null) {
+      for (final field in const ['domain', 'displayDestination', 'destination']) {
+        final raw = (conn[field] as String? ?? '').trim();
+        if (raw.isEmpty) continue;
+        final host = extractCaptureHost({'destination': raw}, const {});
+        if (host.isNotEmpty) return host;
+      }
+    }
+    return '';
+  }
+
   Widget _row(BuildContext context, _Activity view, ActivityEntry entry) {
     final box = view.box, capture = entry.capture;
     void open() => openPage(context, RequestDetailPage(id: capture?['id']?.toString(), connection: entry.connection));
     void close() {
       if (view.session == box.sessionRevision) box.act('connections.close', {'id': entry.connectionId});
     }
-    return Padding(key: ValueKey(entry.key), padding: const EdgeInsets.only(bottom: recordListGap), child: capture != null
-      ? _RequestRecord(item: capture, onOpen: open, onKeyword: _keywords.add)
-      : ConnectionRecord(connection: entry.connection!, onOpen: open, onKeyword: _keywords.add,
-          onClose: entry.active && box.running ? close : null));
+    final host = box.remote ? '' : _mitmHost(entry);
+    Widget buildCard([VoidCallback? onLongPress]) => capture != null
+      ? _RequestRecord(item: capture, onOpen: open, onLongPress: onLongPress, onKeyword: _keywords.add)
+      : ConnectionRecord(connection: entry.connection!, onOpen: open, onLongPress: onLongPress,
+          onKeyword: _keywords.add, onClose: entry.active && box.running ? close : null);
+    final child = host.isEmpty ? buildCard() : PopupAnchor(
+      targetBuilder: (openMenu) => buildCard(_busy ? null : openMenu),
+      popupBuilder: (_) => PopupMenu(items: [
+        PopupMenuItem(
+          glyph: AppGlyphs.lock,
+          label: context.tr('Add to MITM'),
+          subtitle: host,
+          onPressed: _busy ? null : () => _addHostToMitm(view, host),
+        ),
+      ]),
+    );
+    return Padding(key: ValueKey(entry.key), padding: const EdgeInsets.only(bottom: recordListGap), child: child);
   }
 }
 
 class _RequestRecord extends StatelessWidget {
-  const _RequestRecord({required this.item, required this.onOpen, this.onKeyword});
+  const _RequestRecord({required this.item, required this.onOpen, this.onLongPress, this.onKeyword});
   final Json item;
   final VoidCallback onOpen;
+  final VoidCallback? onLongPress;
   final ValueChanged<String>? onKeyword;
 
   bool get _hasStatus => (item['status'] as num? ?? 0) > 0;
@@ -499,7 +560,7 @@ class _RequestRecord extends StatelessWidget {
     final typeBadge = contentTypeBadge(item['contentType']?.toString());
     final rule = item['rule'] as String? ?? '', error = item['error'] as String? ?? '';
     final packages = item['packages'] as List? ?? const [];
-    return RecordListItem(onTap: onOpen, header: RecordHeader(children: [
+    return RecordListItem(onTap: onOpen, onLongPress: onLongPress, header: RecordHeader(children: [
       RecordTimestamp(recordTime(item['startedAt'])),
       RecordLabel(label: method, onPressed: () => onKeyword?.call(method)),
       RecordLabel(label: _state(context)),

@@ -91,6 +91,7 @@ void main() {
     final diagnostics = find.descendant(of: find.byType(ToolsPage), matching: find.text('Network diagnostics'));
     expect(tester.getCenter(terminal).dy, lessThan(tester.getCenter(warp).dy));
     expect(tester.getCenter(warp).dy, lessThan(tester.getCenter(diagnostics).dy));
+    expect(find.descendant(of: find.byType(ToolsPage), matching: find.text('Codec workbench')), findsNothing);
     await _open(tester);
     final field = find.byKey(const ValueKey('warp-name'));
     final action = find.byKey(const ValueKey('warp-register'));

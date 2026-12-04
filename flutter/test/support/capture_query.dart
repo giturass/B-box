@@ -16,7 +16,11 @@ Json captureQueryResult(Json snapshot, Json arguments, List<Json> connections) {
   final selected = matched.take(limit).map((entry) => entry.capture!).toList();
   final versions = {for (final item in selected) item['id'].toString(): jsonEncode(item)};
   final known = json(arguments['known']);
-  final parents = json(arguments['parents']);
+  final rawParents = arguments['parents'];
+  if (rawParents != null && rawParents is! Map) {
+    throw ArgumentError.value(rawParents, 'parents', 'CaptureQuery.parents must be a JSON object map');
+  }
+  final parents = json(rawParents);
   return {...snapshot, 'page': {
     ...source, 'total': matched.length, 'capturedTotal': rows(source['items']).length,
     'ids': [for (final item in selected) item['id']], 'versions': versions,

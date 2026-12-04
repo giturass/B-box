@@ -100,6 +100,8 @@ void main() {
         };
       }
       if (call.method == 'capture.query') {
+        final args = Map<Object?, Object?>.from(call.arguments as Map);
+        expect(args['parents'], anyOf(isNull, isA<Map<Object?, Object?>>()));
         return {
           'state': {'active': false},
           'page': {

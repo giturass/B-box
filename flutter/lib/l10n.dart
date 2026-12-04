@@ -268,7 +268,7 @@ const _zh = <String, String>{
   "HTTP debugging is only available for the local service": "HTTP 调试仅支持本地服务",
   "No captured requests": "暂无抓包请求",
   "Request details": "请求详情",
-  "Captured": "抓取记录",
+  "Captured": "请求",
   "Finished": "已结束",
   "Connection": "连接",
   "Original connection": "原连接",

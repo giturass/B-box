@@ -198,7 +198,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('MITM'), findsNothing);
     expect(find.text('Capture logs'), findsNothing);
-    Navigator.pop(tester.element(find.text('Export HAR').last));
+    expect(find.text('Export HAR'), findsNothing);
+    Navigator.pop(tester.element(find.text('Clear captured requests').last));
     await tester.pumpAndSettle();
     expect(calls.where((call) => call.method == 'capture.start'), isEmpty);
     await capture(tester, 'requests-recording-off');
@@ -353,8 +354,10 @@ void main() {
     scaffold.searchState!.onSearch('record-300');
     await tester.pumpAndSettle();
     expect(find.text('https://history.test/record-300'), findsOneWidget);
-    await tester.tap(find.byTooltip('More').last); await tester.pumpAndSettle();
-    await tester.tap(find.text('Export HAR').last); await tester.pumpAndSettle();
+    tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first)
+      .menuItems.singleWhere((item) => item.label == 'Tools')
+      .subItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
+    await tester.pumpAndSettle();
     expect(json(json(calls.lastWhere((call) => call.method == 'capture.export').arguments)['selection'])['query'], 'record-300');
   });
 
@@ -365,8 +368,10 @@ void main() {
     await open(tester, const RequestsPage());
     final scaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first);
     scaffold.searchState!.onSearch('api.test'); await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('More').last); await tester.pumpAndSettle();
-    await tester.tap(find.text('Export HAR').last); await tester.pumpAndSettle();
+    tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first)
+      .menuItems.singleWhere((item) => item.label == 'Tools')
+      .subItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
+    await tester.pumpAndSettle();
     final exports = calls.where((call) => call.method == 'capture.export').map((call) => json(call.arguments)).toList();
     expect(exports.single, {'format': 'har', 'selection': {'query': 'api.test', 'filter': 'All', 'sort': 'Created', 'parents': {}}});
     expect(find.text('Capture statistics'), findsNothing);
@@ -404,8 +409,10 @@ void main() {
     expect(find.text('https://api.test/one'), findsNothing);
     expect(find.text('https://api.test/two'), findsOneWidget);
     expect(find.text('udp.test:123'), findsOneWidget);
-    await tester.tap(find.byTooltip('More').last); await tester.pumpAndSettle();
-    await tester.tap(find.text('Export HAR').last); await tester.pumpAndSettle();
+    tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first)
+      .menuItems.singleWhere((item) => item.label == 'Tools')
+      .subItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
+    await tester.pumpAndSettle();
     expect(json(json(calls.lastWhere((call) => call.method == 'capture.export').arguments)['selection'])['filter'], 'Active');
     await tester.tap(find.text('Capture requests')); await tester.pumpAndSettle();
     expect(find.text('Capture stopped'), findsOneWidget);
@@ -1535,7 +1542,13 @@ void main() {
     await open(tester, const RequestsPage());
     expect(find.textContaining('HTTP/2.0 · JSON · 640 ms'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('activity-structured-filters')));
+    final filtersChip = find.byKey(const ValueKey('activity-structured-filters'));
+    expect(
+      tester.getCenter(filtersChip).dy,
+      tester.getCenter(find.byKey(const ValueKey('activity-filter-All'))).dy,
+    );
+    await tester.ensureVisible(filtersChip);
+    await tester.tap(filtersChip);
     await tester.pumpAndSettle();
     final formScrollable = find.descendant(of: find.byType(FormPage), matching: find.byType(Scrollable)).first;
     Future<void> tapInForm(String key) async {
@@ -1585,6 +1598,21 @@ void main() {
     sortItem('Status').onPressed!();
     await tester.pumpAndSettle();
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['sort'], 'Status');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Chinese RequestsPage labels Captured as 请求 and keeps Filters on the same row', (tester) async {
+    await mount(tester, language: 'zh');
+    await open(tester, const RequestsPage());
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('activity-filter-Captured')), matching: find.text('请求')),
+      findsOneWidget,
+    );
+    expect(find.text('抓取记录'), findsNothing);
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('activity-structured-filters'))).dy,
+      tester.getCenter(find.byKey(const ValueKey('activity-filter-All'))).dy,
+    );
     expect(tester.takeException(), isNull);
   });
 

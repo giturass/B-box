@@ -41,7 +41,7 @@ class _RequestComparePickerPageState extends State<RequestComparePickerPage> {
     try {
       final result = await loadCapturePage(
         box,
-        const {'query': '', 'filter': 'Captured', 'sort': 'Created', 'limit': 100, 'parents': <String>[]},
+        const {'query': '', 'filter': 'Captured', 'sort': 'Created', 'limit': 100, 'parents': <String, String>{}},
         null,
       );
       if (!mounted || box.remote || _session != box.sessionRevision) return;

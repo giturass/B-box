@@ -354,6 +354,74 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('RequestsPage long-pressing a request or connection card offers Add to MITM', (tester) async {
+    await mount(tester);
+    extra = (call) async {
+      if (call.method == 'capture.query') {
+        return {
+          'state': {'active': false},
+          'page': {
+            'ids': ['req-1'],
+            'versions': {'req-1': '1'},
+            'items': [
+              {
+                'id': 'req-1',
+                'method': 'GET',
+                'url': 'https://api.example.com/v1/items',
+                'protocol': 'HTTP/2.0',
+                'status': 200,
+                'complete': true,
+              },
+            ],
+            'represented': const [],
+            'hasMore': false,
+            'harCount': 1,
+            'capturedTotal': 1,
+            'storedBytes': 128,
+          },
+        };
+      }
+      return null;
+    };
+    events.add({
+      'type': 'connections',
+      'value': [
+        {
+          'id': 'conn-1',
+          'displayDestination': 'stream.example.org:443',
+          'destination': 'stream.example.org:443',
+          'network': 'tcp',
+          'createdAt': 2,
+          'outbound': 'direct',
+        },
+      ],
+    });
+    await tester.pumpAndSettle();
+    await open(tester, const RequestsPage());
+
+    // Long press captured request card -> Add to MITM
+    await tester.longPress(find.byKey(const ValueKey('request:req-1')));
+    await tester.pumpAndSettle();
+    expect(find.byType(RequestDetailPage), findsNothing);
+    expect(find.text('Add to MITM'), findsOneWidget);
+    await tester.tap(find.text('Add to MITM').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Added to MITM domains: api.example.com'), findsOneWidget);
+
+    // Long press connection card -> Add to MITM
+    await tester.longPress(find.byKey(const ValueKey('connection:conn-1')));
+    await tester.pumpAndSettle();
+    expect(find.byType(RequestDetailPage), findsNothing);
+    expect(find.text('Add to MITM'), findsOneWidget);
+    await tester.tap(find.text('Add to MITM').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Added to MITM domains: stream.example.org'), findsOneWidget);
+
+    final saved = jsonDecode(profileConfig) as Map<String, dynamic>;
+    expect(saved['experimental']['mitm']['hosts'], ['api.example.com', 'stream.example.org']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('profile-based rule actions ask to select a profile first when none is selected', (tester) async {
     await mount(tester, selectedProfileId: -1);
     await open(tester, const RequestDetailPage(id: 'req-1'));

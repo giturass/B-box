@@ -101,7 +101,7 @@ void main() {
     final toolsMenu = scaffold.menuItems.singleWhere((item) => item.label == 'Tools');
     expect(
       toolsMenu.subItems.map((i) => i.label),
-      ['Saved requests', 'Traffic analytics', 'Network throttling', 'Codec workbench', 'Import HAR'],
+      ['Saved requests', 'Traffic analytics', 'Network throttling', 'Codec workbench', 'Import HAR', 'Export HAR'],
     );
 
     toolsMenu.subItems.singleWhere((i) => i.label == 'Import HAR').onPressed!();
