@@ -15,6 +15,7 @@ import io.nekohasekai.sfa.backend.tools.TaildropViewModel
 import io.nekohasekai.sfa.backend.tools.TailscalePingViewModel
 import io.nekohasekai.sfa.backend.tools.TailscaleStatusViewModel
 import io.nekohasekai.sfa.backend.usbip.USBIPStatusViewModel
+import io.nekohasekai.sfa.bg.BoxService
 import io.nekohasekai.sfa.constant.Status
 import io.nekohasekai.sfa.usbip.USBIPManager
 import io.nekohasekai.sfa.utils.AppLifecycleObserver
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.Closeable
 
 internal class BoxTools(private val activity: BoxHost, private val emit: (String, Any?) -> Unit) : Closeable {
@@ -190,6 +192,23 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
             "quality.confirm" -> quality.confirmMeteredStart(running)
             "quality.dismiss" -> quality.dismissMeteredWarning()
             "quality.stop" -> quality.cancelTest()
+            "diagnostics.routeMatch" -> {
+                require(!CommandTarget.isRemote) { "Route match test is only available for the local service" }
+                require(activity.serviceStatus.value == Status.Started) { "Start the local service before testing route matching" }
+                val server = BoxService.dashboardServer ?: error("Local service is not running")
+                val payload = JSONObject().apply {
+                    put("target", (args["target"] as? String ?: "").trim())
+                    (args["network"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("network", it) }
+                    (args["port"] as? Number)?.toInt()?.takeIf { it in 1..65535 }?.let { put("port", it) }
+                    (args["protocol"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("protocol", it) }
+                    (args["inbound"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("inbound", it) }
+                    (args["package"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("package", it) }
+                    (args["process"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("process", it) }
+                    put("resolveDns", args["resolveDns"] == true)
+                }
+                val raw = withContext(Dispatchers.IO) { server.testUIRouteMatch(payload.toString()) }
+                return jsonObject(JSONObject(raw))
+            }
             "tailscale.exit" -> {
                 val endpoint = tailscale.endpoint(string("endpoint")) ?: error("Endpoint no longer exists")
                 val stableID = string("peer")

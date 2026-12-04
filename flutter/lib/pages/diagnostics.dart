@@ -1,5 +1,6 @@
 import '../widgets.dart';
 import '../components/data_subscription.dart';
+import 'route_match.dart';
 
 class NetworkDiagnosticsPage extends StatelessWidget {
   const NetworkDiagnosticsPage({super.key});
@@ -7,6 +8,7 @@ class NetworkDiagnosticsPage extends StatelessWidget {
     generateSection(items: [
       ListItem.open(leading: const GlyphIcon(AppGlyphs.speed), title: Text(context.tr('Network quality')), widget: const DiagnosticsPage(quality: true)),
       ListItem.open(leading: const GlyphIcon(AppGlyphs.proxies), title: Text(context.tr('STUN test')), widget: const DiagnosticsPage(quality: false)),
+      ListItem.open(leading: const GlyphIcon(AppGlyphs.target), title: Text(context.tr('Route match test')), widget: const RouteMatchPage()),
     ]),
   ]);
 }
