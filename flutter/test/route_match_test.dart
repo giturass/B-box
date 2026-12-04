@@ -120,8 +120,9 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('route-match-port')), '8443');
     await tester.enterText(find.byKey(const ValueKey('route-match-package')), 'com.example.chat');
 
+    final scrollable = find.descendant(of: find.byType(RouteMatchPage), matching: find.byType(Scrollable)).first;
     final runButton = find.byKey(const ValueKey('route-match-run'));
-    await tester.ensureVisible(runButton);
+    await tester.scrollUntilVisible(runButton, 200, scrollable: scrollable);
     await tester.tap(runButton);
     await tester.pumpAndSettle();
 
@@ -133,17 +134,21 @@ void main() {
       'resolveDns': true,
     });
 
-    await tester.ensureVisible(find.byKey(const ValueKey('route-match-outbound')));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('route-match-outbound')), 200, scrollable: scrollable);
     expect(find.text('proxy (selector)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('route-match-rule')), 200, scrollable: scrollable);
     expect(find.text('#3 · domain_suffix=blocked.test'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('route-match-ips')), 200, scrollable: scrollable);
     expect(find.text('93.184.216.34'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const ValueKey('route-match-chain-1')));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('route-match-chain-0')), 200, scrollable: scrollable);
     expect(find.text('1. proxy'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('route-match-chain-1')), 200, scrollable: scrollable);
     expect(find.text('2. node-a'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const ValueKey('route-match-step-1')));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('route-match-step-0')), 200, scrollable: scrollable);
     expect(find.text('#0 · sniff'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('route-match-step-1')), 200, scrollable: scrollable);
     expect(find.text('#3 · route(proxy)'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Copy summary'));
@@ -178,7 +183,7 @@ void main() {
 
     events.add({
       'type': 'dashboard',
-      'data': {'status': 'Started', 'remote': 'Remote Box', 'remoteConnected': true, 'selectedProfileId': 1},
+      'value': {'status': 'Started', 'remote': 'Remote Box', 'remoteConnected': true, 'selectedProfileId': 1},
     });
     await tester.pumpAndSettle();
     expect(find.text('Route match test is only available for the local service'), findsOneWidget);

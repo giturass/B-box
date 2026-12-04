@@ -170,7 +170,7 @@ void main() {
 
     events.add({
       'type': 'dashboard',
-      'data': {'status': 'Started', 'remote': 'Remote Box', 'remoteConnected': true, 'selectedProfileId': 1},
+      'value': {'status': 'Started', 'remote': 'Remote Box', 'remoteConnected': true, 'selectedProfileId': 1},
     });
     await tester.pumpAndSettle();
     expect(find.text('DNS lookup is only available for the local service'), findsOneWidget);
