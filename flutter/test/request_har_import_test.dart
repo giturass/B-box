@@ -99,7 +99,10 @@ void main() {
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
     final toolsMenu = scaffold.menuItems.singleWhere((item) => item.label == 'Tools');
-    expect(toolsMenu.subItems.map((i) => i.label), ['Network throttling', 'Import HAR']);
+    expect(
+      toolsMenu.subItems.map((i) => i.label),
+      ['Traffic analytics', 'Network throttling', 'Codec workbench', 'Import HAR'],
+    );
 
     toolsMenu.subItems.singleWhere((i) => i.label == 'Import HAR').onPressed!();
     await tester.pumpAndSettle();

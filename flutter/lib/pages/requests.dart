@@ -16,6 +16,7 @@ import '../components/data_subscription.dart';
 import '../components/form.dart';
 import '../components/record.dart';
 import 'breakpoints.dart';
+import 'codec_tools.dart';
 import 'request_analytics.dart';
 import 'request_composer.dart';
 import 'request_diff.dart';
@@ -257,6 +258,8 @@ class _RequestsPageState extends State<RequestsPage> {
         PopupMenuItem(glyph: AppGlyphs.info, label: context.tr('Traffic analytics'),
           onPressed: _busy || !view.loaded ? null : () => _analytics(view)),
         PopupMenuItem(glyph: AppGlyphs.speed, label: context.tr('Network throttling'), onPressed: _throttle),
+        PopupMenuItem(glyph: AppGlyphs.code, label: context.tr('Codec workbench'),
+          onPressed: () => openPage(context, const CodecToolsPage())),
         PopupMenuItem(glyph: AppGlyphs.importFile, label: context.tr('Import HAR'),
           onPressed: _busy ? null : () => _importHar(view)),
       ]),
