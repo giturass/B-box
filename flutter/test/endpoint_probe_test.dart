@@ -55,8 +55,12 @@ void main() {
           'coreVersion': 'test',
           'preferences': {'theme': 'light'},
           'profiles': [{'id': 1, 'name': 'Default'}],
-          'dashboard': {'status': status, 'selectedProfileId': 1},
-          if (remote) 'remote': {'connected': true, 'server': {'id': 9, 'name': 'Remote'}},
+          'dashboard': {
+            'status': status,
+            'selectedProfileId': 1,
+            if (remote) 'remote': 'Remote Box',
+            if (remote) 'remoteConnected': true,
+          },
         };
       }
       if (call.method == 'diagnostics.endpointProbe') {
@@ -216,7 +220,10 @@ void main() {
     expect(find.byKey(const ValueKey('endpoint-probe-unavailable')), findsOneWidget);
     expect(find.text('Start the local service before probing endpoints'), findsOneWidget);
 
-    events.add({'type': 'remote', 'value': {'connected': true, 'server': {'id': 9, 'name': 'Remote'}}});
+    events.add({
+      'type': 'dashboard',
+      'value': {'status': 'Started', 'remote': 'Remote Box', 'remoteConnected': true, 'selectedProfileId': 1},
+    });
     await tester.pumpAndSettle();
     expect(find.text('Endpoint probe is only available for the local service'), findsOneWidget);
     expect(tester.takeException(), isNull);

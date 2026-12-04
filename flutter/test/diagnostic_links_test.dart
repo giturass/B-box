@@ -285,7 +285,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('dns-lookup-run')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Test route match'));
+      final dnsScaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
+      dnsScaffold.menuItems.singleWhere((i) => i.label == 'Endpoint & TLS probe').onPressed!();
+      await tester.pumpAndSettle();
+      expect(find.byType(EndpointProbePage), findsOneWidget);
+      expect(tester.widget<EndpointProbePage>(find.byType(EndpointProbePage)).initialTarget, 'example.com');
+      Navigator.of(tester.element(find.byType(EndpointProbePage))).pop();
+      await tester.pumpAndSettle();
+
+      dnsScaffold.menuItems.singleWhere((i) => i.label == 'Test route match').onPressed!();
       await tester.pumpAndSettle();
       expect(find.byType(RouteMatchPage), findsOneWidget);
       expect(tester.widget<RouteMatchPage>(find.byType(RouteMatchPage)).initialTarget, 'example.com');

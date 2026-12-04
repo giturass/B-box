@@ -204,30 +204,32 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
             tooltip: context.tr('Clear DNS cache'),
             onPressed: _clearing ? null : _clearCache,
           ),
-        if (routeTarget.isNotEmpty) ...[
-          IconButtonData(
-            glyph: AppGlyphs.target,
-            tooltip: context.tr('Test route match'),
-            onPressed: () => openPage(
-              context,
-              RouteMatchPage(initialTarget: routeTarget),
-            ),
-          ),
-          IconButtonData(
-            glyph: AppGlyphs.lock,
-            tooltip: context.tr('Endpoint & TLS probe'),
-            onPressed: () => openPage(
-              context,
-              EndpointProbePage(initialTarget: routeTarget),
-            ),
-          ),
-        ],
         if (result != null)
           IconButtonData(
             glyph: AppGlyphs.copy,
             tooltip: context.tr('Copy DNS response'),
             onPressed: _copyResult,
           ),
+      ],
+      menuItems: [
+        if (routeTarget.isNotEmpty) ...[
+          PopupMenuItem(
+            glyph: AppGlyphs.target,
+            label: context.tr('Test route match'),
+            onPressed: () => openPage(
+              context,
+              RouteMatchPage(initialTarget: routeTarget),
+            ),
+          ),
+          PopupMenuItem(
+            glyph: AppGlyphs.lock,
+            label: context.tr('Endpoint & TLS probe'),
+            onPressed: () => openPage(
+              context,
+              EndpointProbePage(initialTarget: routeTarget),
+            ),
+          ),
+        ],
       ],
       children: [
         if (!localRunning)
