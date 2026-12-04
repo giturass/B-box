@@ -58,7 +58,7 @@ extension CodecToolMeta on CodecTool {
     CodecTool.json => '{"hello":"world","items":[1,2]}',
     CodecTool.jwt => 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig',
     CodecTool.hex => '48 65 6c 6c 6f',
-    CodecTool.unicode => r'你好',
+    CodecTool.unicode => '\\u4f60\\u597d',
     CodecTool.timestamp => '1700000000 or 2026-06-01T12:00:00Z',
   };
 }

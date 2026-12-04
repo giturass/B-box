@@ -110,7 +110,7 @@ void main() {
     test('Unicode escapes and unescapes non-ASCII code units', () {
       final enc = runCodecTool(CodecTool.unicode, 'Hi 你好', encode: true);
       expect(enc.hasError, isFalse);
-      expect(enc.output, r'Hi 你好');
+      expect(enc.output, 'Hi \\u4f60\\u597d');
 
       final dec = runCodecTool(CodecTool.unicode, enc.output, encode: false);
       expect(dec.hasError, isFalse);
