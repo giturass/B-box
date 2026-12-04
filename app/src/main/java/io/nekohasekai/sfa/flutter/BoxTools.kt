@@ -209,6 +209,33 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 val raw = withContext(Dispatchers.IO) { server.testUIRouteMatch(payload.toString()) }
                 return jsonObject(JSONObject(raw))
             }
+            "diagnostics.dnsTransports" -> {
+                require(!CommandTarget.isRemote) { "DNS lookup is only available for the local service" }
+                require(activity.serviceStatus.value == Status.Started) { "Start the local service before running DNS queries" }
+                val server = BoxService.dashboardServer ?: error("Local service is not running")
+                val raw = withContext(Dispatchers.IO) { server.listUIDNSTransports() }
+                return jsonObject(JSONObject(raw))
+            }
+            "diagnostics.dnsLookup" -> {
+                require(!CommandTarget.isRemote) { "DNS lookup is only available for the local service" }
+                require(activity.serviceStatus.value == Status.Started) { "Start the local service before running DNS queries" }
+                val server = BoxService.dashboardServer ?: error("Local service is not running")
+                val payload = JSONObject().apply {
+                    put("domain", (args["domain"] as? String ?: "").trim())
+                    (args["recordType"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("recordType", it) }
+                    (args["server"] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { put("server", it) }
+                    put("disableCache", args["disableCache"] == true)
+                }
+                val raw = withContext(Dispatchers.IO) { server.queryUIDNS(payload.toString()) }
+                return jsonObject(JSONObject(raw))
+            }
+            "diagnostics.dnsClearCache" -> {
+                require(!CommandTarget.isRemote) { "DNS lookup is only available for the local service" }
+                require(activity.serviceStatus.value == Status.Started) { "Start the local service before running DNS queries" }
+                val server = BoxService.dashboardServer ?: error("Local service is not running")
+                withContext(Dispatchers.IO) { server.clearUIDNSCache() }
+                return true
+            }
             "tailscale.exit" -> {
                 val endpoint = tailscale.endpoint(string("endpoint")) ?: error("Endpoint no longer exists")
                 val stableID = string("peer")
