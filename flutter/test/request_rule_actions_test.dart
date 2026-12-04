@@ -415,6 +415,8 @@ void main() {
     await tester.tap(find.text('Add to MITM').last);
     await tester.pumpAndSettle();
     expect(find.text('Added to MITM domains: api.example.com'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
 
     // Long press connection card -> Add to MITM
     await tester.longPress(find.byKey(const ValueKey('connection:conn-1')));
