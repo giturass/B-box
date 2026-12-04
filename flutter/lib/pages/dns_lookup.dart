@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import '../widgets.dart';
+import 'route_match.dart';
 
 class DnsLookupPage extends StatefulWidget {
   const DnsLookupPage({
@@ -187,6 +188,12 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
     final serverType = (result?['serverType'] ?? '').toString();
     final durationMs = (result?['durationMs'] as num?)?.toInt() ?? 0;
 
+    final routeTarget = result == null
+        ? ''
+        : (result['domain'] ?? '').toString().trim().isNotEmpty
+            ? (result['domain'] ?? '').toString().trim()
+            : _domain.text.trim();
+
     return BoxPage(
       title: 'DNS lookup',
       actions: [
@@ -195,6 +202,15 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
             glyph: AppGlyphs.broom,
             tooltip: context.tr('Clear DNS cache'),
             onPressed: _clearing ? null : _clearCache,
+          ),
+        if (routeTarget.isNotEmpty)
+          IconButtonData(
+            glyph: AppGlyphs.target,
+            tooltip: context.tr('Test route match'),
+            onPressed: () => openPage(
+              context,
+              RouteMatchPage(initialTarget: routeTarget),
+            ),
           ),
         if (result != null)
           IconButtonData(

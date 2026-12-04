@@ -6,6 +6,7 @@ import '../widgets.dart';
 import '../common/http_message.dart';
 import '../common/network_activity.dart';
 import '../common/capture_page.dart';
+import '../common/diagnostic_target.dart';
 import '../common/request_codegen.dart';
 import '../common/stream_messages.dart';
 import '../common/tls_inspector.dart';
@@ -17,6 +18,7 @@ import '../components/form.dart';
 import '../components/record.dart';
 import 'breakpoints.dart';
 import 'codec_tools.dart';
+import 'dns_lookup.dart';
 import 'request_analytics.dart';
 import 'request_composer.dart';
 import 'request_diff.dart';
@@ -24,6 +26,7 @@ import 'request_throttle.dart';
 import 'request_replay.dart';
 import 'request_rule_actions.dart';
 import 'request_settings.dart';
+import 'route_match.dart';
 import 'stream_injection.dart';
 
 const _pageSize = 50;
@@ -953,11 +956,40 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
   Widget _connectionDetail(BoxController box) {
     final id = widget.connection!['id'].toString();
     final present = _resolveConnection(id), connection = _cachedConnection!;
+    final target = DiagnosticTarget.fromConnection(connection);
     return _page(actions: [
       IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy'), onPressed: () => _copy(
         connectionValues(connection).entries.map((e) => '${context.tr(e.key)}: ${e.value ?? '—'}').join('\n'))),
       IconButtonData(glyph: AppGlyphs.close, tooltip: context.tr('Close this connection'),
         onPressed: _canClose(box, connection, present) ? () => _closeConnection(id) : null),
+    ], menuItems: [
+      if (!box.remote && target.isValid) ...[
+        PopupMenuItem(
+          glyph: AppGlyphs.target,
+          label: context.tr('Test route match'),
+          onPressed: () => openPage(
+            context,
+            RouteMatchPage(
+              initialTarget: target.host,
+              initialNetwork: target.network,
+              initialPort: target.port,
+              initialProtocol: target.protocol,
+              initialPackage: target.package,
+            ),
+          ),
+        ),
+        PopupMenuItem(
+          glyph: AppGlyphs.dns,
+          label: context.tr('DNS lookup'),
+          onPressed: () => openPage(
+            context,
+            DnsLookupPage(
+              initialDomain: target.host,
+              initialRecordType: target.defaultDnsRecordType,
+            ),
+          ),
+        ),
+      ],
     ], children: [
       ConnectionInfo(connection: connection, present: present),
       _RelatedRequests(connectionId: id, connection: connection),
@@ -1010,6 +1042,59 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     final present = linked && _resolveConnection(connectionId);
     final connection = linked ? _cachedConnection : null;
     final host = loaded ? extractCaptureHost(capture.metadata, capture.request) : '';
+    final diagTarget = loaded
+        ? DiagnosticTarget.fromCapture(capture.metadata, capture.request, connection: connection)
+        : const DiagnosticTarget();
+    final codecSeed = loaded && !capture.domainOnly
+        ? DiagnosticTarget.codecSeedForCapture(capture.request)
+        : null;
+    final diagnosticActions = <PopupMenuItem>[
+      if (!box.remote && diagTarget.isValid) ...[
+        PopupMenuItem(
+          glyph: AppGlyphs.target,
+          label: context.tr('Test route match'),
+          onPressed: !_busy
+              ? () => openPage(
+                    context,
+                    RouteMatchPage(
+                      initialTarget: diagTarget.host,
+                      initialNetwork: diagTarget.network,
+                      initialPort: diagTarget.port,
+                      initialProtocol: diagTarget.protocol,
+                      initialPackage: diagTarget.package,
+                    ),
+                  )
+              : null,
+        ),
+        PopupMenuItem(
+          glyph: AppGlyphs.dns,
+          label: context.tr('DNS lookup'),
+          onPressed: !_busy
+              ? () => openPage(
+                    context,
+                    DnsLookupPage(
+                      initialDomain: diagTarget.host,
+                      initialRecordType: diagTarget.defaultDnsRecordType,
+                    ),
+                  )
+              : null,
+        ),
+      ],
+      if (codecSeed != null)
+        PopupMenuItem(
+          glyph: AppGlyphs.code,
+          label: context.tr('Open in Codec'),
+          onPressed: !_busy
+              ? () => openPage(
+                    context,
+                    CodecToolsPage(
+                      initialTool: codecSeed.tool,
+                      initialInput: codecSeed.input,
+                    ),
+                  )
+              : null,
+        ),
+    ];
     final httpRuleTarget = loaded && !capture.domainOnly && !capture.stream &&
       (capture.request['protocol'] as String? ?? '').startsWith('HTTP/');
     final ruleActions = <PopupMenuItem>[
@@ -1059,6 +1144,8 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       ]),
       if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.split, label: context.tr('Compare with...'),
         onPressed: !_busy ? _compare : null),
+      if (diagnosticActions.length == 1) diagnosticActions.single
+      else if (diagnosticActions.length > 1) PopupMenuItem(glyph: AppGlyphs.speed, label: context.tr('Diagnostics'), subItems: diagnosticActions),
       if (linked) PopupMenuItem(glyph: AppGlyphs.block, label: context.tr('Close underlying connection'),
         onPressed: _canClose(box, connection, present) ? () => _closeConnection(connectionId, shared: true) : null),
     ], children: [

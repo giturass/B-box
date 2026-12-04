@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 
+import '../common/diagnostic_target.dart';
 import '../widgets.dart';
+import 'dns_lookup.dart';
 
 class RouteMatchPage extends StatefulWidget {
   const RouteMatchPage({
@@ -174,9 +176,29 @@ class _RouteMatchPageState extends State<RouteMatchPage> {
     final outboundType = (result?['outboundType'] ?? '').toString();
     final matchedRule = (result?['matchedRule'] ?? '').toString();
 
+    final dnsTarget = result == null
+        ? ''
+        : (result['domain'] ?? '').toString().trim().isNotEmpty
+            ? (result['domain'] ?? '').toString().trim()
+            : resolvedIps.isNotEmpty
+                ? resolvedIps.first
+                : DiagnosticTarget.splitHostPort((result['destination'] ?? '').toString()).$1;
+
     return BoxPage(
       title: 'Route match test',
       actions: [
+        if (dnsTarget.isNotEmpty)
+          IconButtonData(
+            glyph: AppGlyphs.dns,
+            tooltip: context.tr('DNS lookup'),
+            onPressed: () => openPage(
+              context,
+              DnsLookupPage(
+                initialDomain: dnsTarget,
+                initialRecordType: DiagnosticTarget(host: dnsTarget).defaultDnsRecordType,
+              ),
+            ),
+          ),
         if (result != null)
           IconButtonData(
             glyph: AppGlyphs.copy,

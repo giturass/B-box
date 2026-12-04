@@ -940,6 +940,9 @@ const _zh = <String, String>{
   "No records returned": "未返回记录",
   "Authority": "权威记录",
   "Additional": "附加记录",
+  "Diagnostics": "快速诊断",
+  "Test route match": "测试路由匹配",
+  "Open in Codec": "在编解码工具中打开",
 };
 
 extension BoxLocalization on BuildContext {
