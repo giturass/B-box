@@ -39,6 +39,7 @@ void main() {
       });
 
       expect(item.method, 'POST');
+      expect(item.bodyFormat, 'Text');
       expect(item.headersText, 'Content-Type: application/json\nX-Env: staging');
       expect(item.matchesQuery('auth staging'), isTrue);
       expect(item.matchesQuery('production'), isFalse);
@@ -172,7 +173,7 @@ void main() {
           'method': 'POST',
           'url': 'https://api.example.com/login',
           'headers': [{'name': 'Content-Type', 'value': 'application/json'}],
-          'bodyFormat': 'UTF-8',
+          'bodyFormat': 'Text',
           'body': '{"ok":true}',
           'updatedAt': 200,
         },
@@ -296,7 +297,7 @@ void main() {
       expect(savedItem['method'], 'POST');
       expect(savedItem['url'], 'https://api.example.com/v1/orders');
       expect(savedItem['folder'], 'Orders');
-      expect(savedItem['bodyFormat'], 'UTF-8');
+      expect(savedItem['bodyFormat'], 'Text');
       expect(savedItem['body'], '{"item":"a"}');
       expect(tester.takeException(), isNull);
     });

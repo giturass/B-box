@@ -181,7 +181,7 @@ internal class CaptureRequestCollectionStore(
         const val MAX_HEADERS = 200
         const val MAX_BODY_CHARS = 1024 * 1024
         val METHOD_PATTERN = Regex("^[!#\$%&'*+\\-.^_`|~0-9A-Za-z]{1,32}$")
-        val VALID_BODY_FORMATS = setOf("None", "UTF-8", "Base64", "Hex")
+        val VALID_BODY_FORMATS = setOf("None", "Text", "Base64", "Hex")
     }
 
     private data class SavedHeader(val name: String, val value: String)
@@ -263,7 +263,8 @@ internal class CaptureRequestCollectionStore(
         require(body.length <= MAX_BODY_CHARS) { "Request body is too large to save" }
         val requestedFormat = bodyFormatRaw?.trim().orEmpty()
         val bodyFormat = when {
-            requestedFormat.isEmpty() -> if (body.isEmpty()) "None" else "UTF-8"
+            requestedFormat.isEmpty() -> if (body.isEmpty()) "None" else "Text"
+            requestedFormat.equals("UTF-8", ignoreCase = true) -> "Text"
             requestedFormat in VALID_BODY_FORMATS -> requestedFormat
             else -> throw IllegalArgumentException("Unsupported body format: $requestedFormat")
         }

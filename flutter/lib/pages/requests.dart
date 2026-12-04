@@ -781,7 +781,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     if (bodyBytes != null && bodyBytes.isNotEmpty) {
       try {
         bodyText = utf8.decode(bodyBytes);
-        bodyFormat = 'UTF-8';
+        bodyFormat = savedRequestTextBody;
       } on FormatException {
         bodyText = base64.encode(bodyBytes);
         bodyFormat = 'Base64';

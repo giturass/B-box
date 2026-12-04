@@ -49,14 +49,14 @@ class CaptureRequestCollectionTest {
                 mapOf("name" to "Content-Type", "value" to "application/json"),
                 mapOf("name" to "   ", "value" to "ignored"),
             ),
-            "bodyFormat" to "UTF-8",
+            "bodyFormat" to "Text",
             "body" to """{"user":"demo"}""",
         ))
         assertEquals("req-1", first["id"])
         assertEquals("POST api.example.com/v1/auth/login", first["name"])
         assertEquals("POST", first["method"])
         assertEquals("Auth", first["folder"])
-        assertEquals("UTF-8", first["bodyFormat"])
+        assertEquals("Text", first["bodyFormat"])
         assertEquals("""{"user":"demo"}""", first["body"])
         assertEquals(1, (first["headers"] as List<*>).size)
 
@@ -68,6 +68,17 @@ class CaptureRequestCollectionTest {
         assertEquals("req-2", second["id"])
         assertEquals("None", second["bodyFormat"])
         assertEquals("", second["body"])
+
+        // Legacy UTF-8 alias normalizes to Text.
+        val alias = store.save(mapOf(
+            "id" to "req-alias",
+            "method" to "PUT",
+            "url" to "https://api.example.com/alias",
+            "bodyFormat" to "UTF-8",
+            "body" to "hello",
+        ))
+        assertEquals("Text", alias["bodyFormat"])
+        assertTrue(store.delete("req-alias"))
 
         // Newest item comes first.
         val reopened = testStore(dir, clock = clock)

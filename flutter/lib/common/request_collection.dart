@@ -4,6 +4,7 @@ import 'http_message.dart';
 import 'request_codegen.dart';
 
 const savedRequestNoBody = 'None';
+const savedRequestTextBody = 'Text';
 const savedRequestBodyFormats = <String>[savedRequestNoBody, ...byteInputFormats];
 const savedRequestPresetMethods = <String>['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -53,8 +54,9 @@ class SavedRequestTemplate {
     }
     final body = (map['body'] ?? '').toString();
     final rawFormat = (map['bodyFormat'] ?? '').toString().trim();
-    final format = savedRequestBodyFormats.contains(rawFormat)
-        ? rawFormat
+    final normalizedFormat = rawFormat.toUpperCase() == 'UTF-8' ? savedRequestTextBody : rawFormat;
+    final format = savedRequestBodyFormats.contains(normalizedFormat)
+        ? normalizedFormat
         : (body.isEmpty ? savedRequestNoBody : byteInputFormats.first);
     final method = ((map['method'] ?? 'GET').toString().trim()).toUpperCase();
     final url = (map['url'] ?? '').toString().trim();
