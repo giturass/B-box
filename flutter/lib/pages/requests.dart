@@ -518,30 +518,29 @@ class _RequestsPageState extends State<RequestsPage> {
       if (view.session == box.sessionRevision) box.act('connections.close', {'id': entry.connectionId});
     }
     final host = box.remote ? '' : _mitmHost(entry);
-    Widget buildCard([VoidCallback? onLongPress]) => capture != null
-      ? _RequestRecord(item: capture, onOpen: open, onLongPress: onLongPress, onKeyword: _keywords.add)
-      : ConnectionRecord(connection: entry.connection!, onOpen: open, onLongPress: onLongPress,
+    final card = capture != null
+      ? _RequestRecord(item: capture, onOpen: open, onKeyword: _keywords.add)
+      : ConnectionRecord(connection: entry.connection!, onOpen: open,
           onKeyword: _keywords.add, onClose: entry.active && box.running ? close : null);
-    final child = host.isEmpty ? buildCard() : PopupAnchor(
-      targetBuilder: (openMenu) => buildCard(_busy ? null : openMenu),
-      popupBuilder: (_) => PopupMenu(items: [
+    final child = host.isEmpty ? card : ContextMenuRegion(
+      menuBuilder: _busy ? null : (context) => [
         PopupMenuItem(
           glyph: AppGlyphs.lock,
           label: context.tr('Add to MITM'),
           subtitle: host,
-          onPressed: _busy ? null : () => _addHostToMitm(view, host),
+          onPressed: () => _addHostToMitm(view, host),
         ),
-      ]),
+      ],
+      child: card,
     );
     return Padding(key: ValueKey(entry.key), padding: const EdgeInsets.only(bottom: recordListGap), child: child);
   }
 }
 
 class _RequestRecord extends StatelessWidget {
-  const _RequestRecord({required this.item, required this.onOpen, this.onLongPress, this.onKeyword});
+  const _RequestRecord({required this.item, required this.onOpen, this.onKeyword});
   final Json item;
   final VoidCallback onOpen;
-  final VoidCallback? onLongPress;
   final ValueChanged<String>? onKeyword;
 
   bool get _hasStatus => (item['status'] as num? ?? 0) > 0;
@@ -560,7 +559,7 @@ class _RequestRecord extends StatelessWidget {
     final typeBadge = contentTypeBadge(item['contentType']?.toString());
     final rule = item['rule'] as String? ?? '', error = item['error'] as String? ?? '';
     final packages = item['packages'] as List? ?? const [];
-    return RecordListItem(onTap: onOpen, onLongPress: onLongPress, header: RecordHeader(children: [
+    return RecordListItem(onTap: onOpen, header: RecordHeader(children: [
       RecordTimestamp(recordTime(item['startedAt'])),
       RecordLabel(label: method, onPressed: () => onKeyword?.call(method)),
       RecordLabel(label: _state(context)),

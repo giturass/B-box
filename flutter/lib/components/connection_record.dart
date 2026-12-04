@@ -2,10 +2,9 @@ import '../widgets.dart';
 import 'record.dart';
 
 class ConnectionRecord extends StatelessWidget {
-  const ConnectionRecord({super.key, required this.connection, required this.onOpen, this.onLongPress, this.onClose, this.onKeyword});
+  const ConnectionRecord({super.key, required this.connection, required this.onOpen, this.onClose, this.onKeyword});
   final Json connection;
   final VoidCallback onOpen;
-  final VoidCallback? onLongPress;
   final VoidCallback? onClose;
   final ValueChanged<String>? onKeyword;
   @override Widget build(BuildContext context) {
@@ -15,7 +14,6 @@ class ConnectionRecord extends StatelessWidget {
     final packages = json(c['process'])['packages'] as List? ?? const [];
     return RecordListItem(
       onTap: onOpen,
-      onLongPress: onLongPress,
       header: RecordHeader(
         children: [
           RecordTimestamp(recordTime(c['createdAt'])),

@@ -399,6 +399,14 @@ void main() {
     await tester.pumpAndSettle();
     await open(tester, const RequestsPage());
 
+    // Normal tap on the request card still opens RequestDetailPage
+    await tester.tap(find.text('https://api.example.com/v1/items'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RequestDetailPage), findsOneWidget);
+    Navigator.of(tester.element(find.byType(RequestDetailPage))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(RequestDetailPage), findsNothing);
+
     // Long press captured request card -> Add to MITM
     await tester.longPress(find.byKey(const ValueKey('request:req-1')));
     await tester.pumpAndSettle();

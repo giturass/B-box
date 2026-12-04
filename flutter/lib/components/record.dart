@@ -56,55 +56,46 @@ class RecordListItem extends StatelessWidget {
   final Widget header;
   final Widget body;
   final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
 
   const RecordListItem({
     super.key,
     required this.header,
     required this.body,
     this.onTap,
-    this.onLongPress,
   });
 
   @override
   Widget build(BuildContext context) {
     const shape = AppShape.xl;
     final level = context.raisedSurfaceLevel;
-    final card = DecoratedBox(
-      decoration: ShapeDecoration(
-        color: level.colorOf(context.colorScheme),
-        shape: shape,
-      ),
-      child: Surface(
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: SurfaceScope(
-          level: level,
-          child: ListItem(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-            minVerticalPadding: 0,
-            minTileHeight: 0,
-            horizontalTitleGap: 12,
-            alignment: ListRowAlignment.top,
-            onTap: onTap,
-            title: header,
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: body,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: level.colorOf(context.colorScheme),
+          shape: shape,
+        ),
+        child: Surface(
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: SurfaceScope(
+            level: level,
+            child: ListItem(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              minVerticalPadding: 0,
+              minTileHeight: 0,
+              horizontalTitleGap: 12,
+              alignment: ListRowAlignment.top,
+              onTap: onTap,
+              title: header,
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: body,
+              ),
             ),
           ),
         ),
       ),
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: onLongPress == null
-          ? card
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onLongPress: onLongPress,
-              child: card,
-            ),
     );
   }
 }
