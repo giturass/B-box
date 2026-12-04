@@ -36,6 +36,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
     private val replayTasks = CaptureReplayTasks()
     private val breakpointBridge = CaptureBreakpointBridge(store = CaptureBreakpointStore(directory))
     private val throttleBridge = CaptureThrottleBridge(store = CaptureThrottleStore(directory))
+    private val requestCollection = CaptureRequestCollectionStore(directory)
     private val harImportBridge = CaptureHarImportBridge()
     private val captureTasks = CaptureTasks(bodyReaders, injectTasks, replayTasks)
 
@@ -62,6 +63,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         if (method == "capture.compose") return compose(args)
         if (method.startsWith("capture.breakpoint")) return breakpoints(method, args)
         if (method == "capture.throttle" || method == "capture.throttle.set") return throttle(method, args)
+        if (method.startsWith("capture.collection.")) return collection(method, args)
         if (method == "capture.inject") {
             val opcode = args["opcode"]?.let { raw ->
                 val value = raw as? Number ?: error("Invalid stream message opcode")
@@ -245,6 +247,23 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
             jsonObject(JSONObject(throttleBridge.set(JSONObject(config).toString())))
         }
         else -> error("Unknown throttle operation")
+    }
+
+    /** Saved request templates persist on disk independently of captured traffic. */
+    private suspend fun collection(method: String, args: Map<String, Any?>): Any? = withContext(Dispatchers.IO) {
+        requireLocal()
+        when (method) {
+            "capture.collection.list" -> requestCollection.list()
+            "capture.collection.save" -> {
+                @Suppress("UNCHECKED_CAST")
+                val item = args["item"] as? Map<String, Any?> ?: error("Missing saved request")
+                requestCollection.save(item)
+            }
+            "capture.collection.delete" -> requestCollection.delete(args["id"] as? String ?: error("Missing saved request ID"))
+            "capture.collection.export" -> requestCollection.exportJson()
+            "capture.collection.import" -> requestCollection.importJson(args["content"] as? String ?: error("Missing collection JSON"))
+            else -> error("Unknown saved request operation")
+        }
     }
 
     fun cancelBodyReads() = captureTasks.cancelAll()

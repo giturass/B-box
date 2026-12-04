@@ -8,6 +8,7 @@ import '../common/network_activity.dart';
 import '../common/capture_page.dart';
 import '../common/diagnostic_target.dart';
 import '../common/request_codegen.dart';
+import '../common/request_collection.dart';
 import '../common/stream_messages.dart';
 import '../common/tls_inspector.dart';
 import '../components/capture_poll.dart';
@@ -21,6 +22,7 @@ import 'codec_tools.dart';
 import 'dns_lookup.dart';
 import 'endpoint_probe.dart';
 import 'request_analytics.dart';
+import 'request_collection.dart';
 import 'request_composer.dart';
 import 'request_diff.dart';
 import 'request_throttle.dart';
@@ -259,6 +261,14 @@ class _RequestsPageState extends State<RequestsPage> {
         onPressed: _busy || view.capturing || !view.loaded ? null : _settings),
       PopupMenuItem(glyph: AppGlyphs.playPause(1), label: context.tr('Breakpoints'), onPressed: _breakpoints),
       PopupMenuItem(glyph: AppGlyphs.tools, label: context.tr('Tools'), subItems: [
+        PopupMenuItem(glyph: AppGlyphs.star, label: context.tr('Saved requests'),
+          onPressed: _busy ? null : () => openPage(context, RequestCollectionPage(
+            onOpenRecord: (ctx, recordId) {
+              if (!view.box.remote && view.session == view.box.sessionRevision) {
+                openPage(ctx, RequestDetailPage(id: recordId));
+              }
+            },
+          ))),
         PopupMenuItem(glyph: AppGlyphs.info, label: context.tr('Traffic analytics'),
           onPressed: _busy || !view.loaded ? null : () => _analytics(view)),
         PopupMenuItem(glyph: AppGlyphs.speed, label: context.tr('Network throttling'), onPressed: _throttle),
@@ -717,6 +727,84 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     }
   }
 
+  Future<void> _saveToCollection(_Capture capture) async {
+    final box = context.box;
+    if (_busy || box.remote || _session != box.sessionRevision) return;
+    final request = capture.request;
+    final preview = capture.preview(response: false);
+    final previewText = preview['text'] as String? ?? '';
+    final previewEncoding = preview['encoding'] as String? ?? 'text';
+    final declaredBytes = (request['bodyBytes'] as num?)?.toInt() ?? 0;
+    final hasBody = declaredBytes > 0 || previewText.isNotEmpty;
+
+    List<int>? bodyBytes;
+    if (hasBody) {
+      if (request['bodyComplete'] == true && request['bodyTruncated'] != true && declaredBytes <= _copyBodyLimit) {
+        if (preview['hasMore'] != true && previewText.isNotEmpty) {
+          bodyBytes = previewEncoding == 'base64' ? base64.decode(previewText) : utf8.encode(previewText);
+        } else if (widget.id != null) {
+          final readerId = 'save-body-${DateTime.now().microsecondsSinceEpoch}-${++_copySequence}';
+          setState(() => _busy = true);
+          try {
+            final collected = <int>[];
+            var offset = 0;
+            while (collected.length <= _copyBodyLimit) {
+              final page = json(await box.call('capture.body', {
+                'readerId': readerId, 'id': widget.id, 'direction': 'request', 'offset': offset, 'source': 'decoded',
+              }));
+              if (!mounted || box.remote || _session != box.sessionRevision) return;
+              if ((page['error'] as String? ?? '').isNotEmpty) break;
+              final text = page['text'] as String? ?? '';
+              final encoding = page['encoding'] as String? ?? 'text';
+              final chunk = encoding == 'base64' ? base64.decode(text) : utf8.encode(text);
+              if (collected.length + chunk.length > _copyBodyLimit) break;
+              collected.addAll(chunk);
+              final hasMore = page['hasMore'] == true;
+              final nextOffset = (page['nextOffset'] as num?)?.toInt() ?? offset;
+              if (!hasMore || nextOffset <= offset) break;
+              offset = nextOffset;
+            }
+            bodyBytes = collected;
+          } catch (_) {
+            bodyBytes = null;
+          } finally {
+            unawaited(box.call('capture.body.close', {'readerId': readerId}).catchError((_) => false));
+            if (mounted) setState(() => _busy = false);
+          }
+          if (!mounted || box.remote || _session != box.sessionRevision) return;
+        }
+      }
+    }
+
+    var bodyFormat = savedRequestNoBody;
+    var bodyText = '';
+    if (bodyBytes != null && bodyBytes.isNotEmpty) {
+      try {
+        bodyText = utf8.decode(bodyBytes);
+        bodyFormat = 'UTF-8';
+      } on FormatException {
+        bodyText = base64.encode(bodyBytes);
+        bodyFormat = 'Base64';
+      }
+    }
+    final input = RequestCodeInput.fromCapture(request, bodyBytes: bodyBytes);
+    final draft = SavedRequestTemplate(
+      id: '',
+      name: SavedRequestTemplate.defaultName(input.method, input.url),
+      method: input.method,
+      url: input.url,
+      headers: input.headers,
+      bodyFormat: bodyFormat,
+      body: bodyText,
+    );
+    final saved = await openForm<SavedRequestTemplate>(context, SavedRequestEditorPage(initial: draft));
+    if (saved == null || !mounted || box.remote || _session != box.sessionRevision) return;
+    await _runBusy(() async {
+      await box.call('capture.collection.save', {'item': saved.toJson()});
+      if (mounted) box.messages.add(context.tr('Saved to collection'));
+    });
+  }
+
   Widget _page({required List<Widget> children, List<IconButtonData> actions = const [],
       List<PopupMenuItem> menuItems = const [], bool loading = false, String title = 'Request details'}) => Scaffold(
     title: context.tr(title), iconActions: actions, menuItems: menuItems, isLoading: loading,
@@ -1158,6 +1246,8 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       ],
       if (capture.replayable) PopupMenuItem(glyph: AppGlyphs.send, label: context.tr('Replay request'),
         onPressed: !_busy && box.running && !box.transitioning ? () => _replay(capture) : null),
+      if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.star, label: context.tr('Save to collection'),
+        onPressed: !_busy ? () => _saveToCollection(capture) : null),
       if (capture.streamId.isNotEmpty) PopupMenuItem(glyph: AppGlyphs.arrowUp, label: context.tr('Inject message'),
         onPressed: !_busy && box.running && !box.transitioning && capture.streamActive ? () => openPage(context,
           StreamInjectionPage(streamId: capture.streamId, websocket: capture.websocketFlow,

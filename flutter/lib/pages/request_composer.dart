@@ -6,7 +6,9 @@ import '../widgets.dart';
 import '../common/byte_input.dart';
 import '../common/curl_parser.dart';
 import '../common/http_message.dart';
+import '../common/request_collection.dart';
 import '../components/form.dart';
+import 'request_collection.dart';
 
 const _monospace = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.6);
 const _noBody = 'None';
@@ -17,15 +19,23 @@ const _presetMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTION
 class RequestComposerPage extends StatefulWidget {
   const RequestComposerPage({
     super.key,
+    this.initialTemplateId = '',
+    this.initialName = '',
+    this.initialFolder = '',
     this.initialMethod = 'GET',
     this.initialUrl = '',
     this.initialHeaders = '',
+    this.initialBodyFormat,
     this.initialBody = '',
   });
 
+  final String initialTemplateId;
+  final String initialName;
+  final String initialFolder;
   final String initialMethod;
   final String initialUrl;
   final String initialHeaders;
+  final String? initialBodyFormat;
   final String initialBody;
 
   @override State<RequestComposerPage> createState() => _RequestComposerPageState();
@@ -33,12 +43,17 @@ class RequestComposerPage extends StatefulWidget {
 
 class _RequestComposerPageState extends State<RequestComposerPage> {
   static int _requestSequence = 0;
+  late String _templateId = widget.initialTemplateId;
+  late String _templateName = widget.initialName;
+  late String _templateFolder = widget.initialFolder;
   late final _method = TextEditingController(text: widget.initialMethod);
   late final _url = TextEditingController(text: widget.initialUrl);
   late final _headers = TextEditingController(text: widget.initialHeaders);
   late final _body = TextEditingController(text: widget.initialBody);
   final _cancellations = <String, Future<bool>>{};
-  late String _bodyFormat = widget.initialBody.isEmpty ? _noBody : byteInputFormats.first;
+  late String _bodyFormat = (widget.initialBodyFormat != null && savedRequestBodyFormats.contains(widget.initialBodyFormat))
+      ? widget.initialBodyFormat!
+      : (widget.initialBody.isEmpty ? _noBody : byteInputFormats.first);
   bool _busy = false, _dirty = false, _canceling = false;
   String? _error;
   String? _requestId;
@@ -136,6 +151,9 @@ class _RequestComposerPageState extends State<RequestComposerPage> {
     final parsed = await openForm<ParsedCurlRequest>(context, const CurlImportPage());
     if (parsed == null || !mounted) return;
     setState(() {
+      _templateId = '';
+      _templateName = '';
+      _templateFolder = '';
       _method.text = parsed.method;
       _url.text = parsed.url;
       _headers.text = parsed.headers.map((h) => '${h.name}: ${h.value}').join('\n');
@@ -150,6 +168,71 @@ class _RequestComposerPageState extends State<RequestComposerPage> {
       _error = null;
     });
     context.box.messages.add(context.tr('cURL imported'));
+  }
+
+  Future<void> _loadSavedRequest() async {
+    if (_busy) return;
+    final selected = await openPage<SavedRequestTemplate>(
+      context,
+      const RequestCollectionPage(pickMode: true),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _templateId = selected.id;
+      _templateName = selected.name;
+      _templateFolder = selected.folder;
+      _method.text = selected.method;
+      _url.text = selected.url;
+      _headers.text = selected.headersText;
+      _bodyFormat = selected.bodyFormat;
+      _body.text = selected.bodyFormat == _noBody ? '' : selected.body;
+      _dirty = true;
+      _error = null;
+    });
+    context.box.messages.add(context.tr('Loaded saved request'));
+  }
+
+  Future<void> _saveToCollection() async {
+    final box = context.box;
+    if (_busy || box.remote || _session != box.sessionRevision) return;
+    List<({String name, String value})> headers;
+    try {
+      headers = parseSavedHeadersText(_headers.text);
+    } on FormatException catch (failure) {
+      setState(() => _error = context.tr(failure.message));
+      return;
+    }
+    final method = _method.text.trim().toUpperCase();
+    final url = _url.text.trim();
+    final draft = SavedRequestTemplate(
+      id: _templateId,
+      name: _templateName.isNotEmpty ? _templateName : SavedRequestTemplate.defaultName(method, url),
+      folder: _templateFolder,
+      method: method.isEmpty ? 'GET' : method,
+      url: url,
+      headers: headers,
+      bodyFormat: _bodyFormat,
+      body: _bodyFormat == _noBody ? '' : _body.text,
+    );
+    final saved = await openForm<SavedRequestTemplate>(
+      context,
+      SavedRequestEditorPage(initial: draft),
+    );
+    if (saved == null || !mounted || box.remote || _session != box.sessionRevision) return;
+    try {
+      final result = json(await box.call('capture.collection.save', {'item': saved.toJson()}));
+      if (!mounted) return;
+      final stored = SavedRequestTemplate.fromJson(result);
+      setState(() {
+        _templateId = stored.id;
+        _templateName = stored.name;
+        _templateFolder = stored.folder;
+        _error = null;
+      });
+      box.messages.add(context.tr('Saved to collection'));
+    } catch (failure) {
+      if (mounted) setState(() => _error = BoxController.describe(failure));
+    }
   }
 
   void _setBodyFormat(String format) {
@@ -249,6 +332,18 @@ class _RequestComposerPageState extends State<RequestComposerPage> {
               tooltip: context.tr('Import cURL'),
               onPressed: _importCurl,
             ),
+        ],
+        menuItems: [
+          PopupMenuItem(
+            glyph: AppGlyphs.star,
+            label: context.tr('Load saved request'),
+            onPressed: _busy ? null : _loadSavedRequest,
+          ),
+          PopupMenuItem(
+            glyph: AppGlyphs.listAdd,
+            label: context.tr('Save to collection'),
+            onPressed: _busy ? null : _saveToCollection,
+          ),
         ],
         confirmationAction: IconButtonData(
           glyph: AppGlyphs.send,
