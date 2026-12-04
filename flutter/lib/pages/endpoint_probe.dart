@@ -75,7 +75,7 @@ class _EndpointProbePageState extends State<EndpointProbePage> {
       final raw = await box.call('diagnostics.endpointProbe', {
         'target': target,
         'mode': _mode,
-        if (port != null) 'port': port,
+        'port': ?port,
         if (_sni.text.trim().isNotEmpty) 'sni': _sni.text.trim(),
         if (_outbound.isNotEmpty) 'outbound': _outbound,
         'insecure': _insecure,
@@ -360,12 +360,12 @@ class _EndpointProbePageState extends State<EndpointProbePage> {
                       Expanded(
                         child: Text(
                           '$host:$port',
-                          style: AppTextStyle.title.of(context),
+                          style: AppTextStyle.headline.of(context, emphasized: true),
                         ),
                       ),
                       Text(
                         '${result['totalMs'] ?? 0} ms',
-                        style: AppTextStyle.label.of(context).copyWith(color: colors.onSurfaceVariant),
+                        style: AppTextStyle.caption1.of(context).copyWith(color: colors.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -507,7 +507,7 @@ class _ProbeTag extends StatelessWidget {
     ),
     child: Text(
       label,
-      style: AppTextStyle.label.of(context).copyWith(color: color),
+      style: AppTextStyle.caption1.of(context, emphasized: true).copyWith(color: color),
     ),
   );
 }
