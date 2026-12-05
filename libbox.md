@@ -479,7 +479,7 @@ Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`ti
 
 各类脚本通过 `PlatformInterface.ReadScriptPlatformInfo()` 取得执行时真实 `$environment.system/language` 与 `$network["cellular-data"].carrier/radio`；Android 使用当前系统/应用语言与默认底层网络，读不到无线制式或没有权限时保持空，不主动请求电话权限。`$network` 同时保留当前接口地址、DNS 和核心已取得的 Wi-Fi 信息。`network-changed` 的 `$event.data` 保留原有触发时快照字段，并增加 `before` / `after`；快照深拷贝防止脚本污染后续事件。前后快照是 B-box 扩展，可能与稍后执行时的 `$network` 不同。
 
-`$notification.post(title, subtitle, body, options)` 支持 `action: open-url/clipboard`、`url` / `text`、`media-url` 或 `media-base64` / `media-base64-mime`、`auto-dismiss`、`sound`。链接限无凭据 HTTP(S)，媒体形式互斥，文字总量 64 KiB、URL 8 KiB、媒体编码/解码后最多 2 MiB；只接受受支持的静态图片。URL 媒体复用实例路由与证书信任、脚本取消和 `http_client.allowed_origins`，最长 10 秒及 10 次重定向，禁止另走 Android 直连。`sound` 默认 true、`auto-dismiss` 默认 false 是 B-box 约定；Android 的复制预览、10 秒自动消失和图片解码限制见 [平台实现](app.md#模块导入与面板)。`$done` 参数错误可被 JS 捕获并修正后重试；console 使用宿主保留的 JSON 序列化函数，不受脚本覆盖全局 JSON 影响。
+`$notification.post(title, subtitle, body, options)` 支持 `action: open-url/clipboard`、`url` / `text`、`media-url` 或 `media-base64` / `media-base64-mime`、`auto-dismiss`、`sound`。链接限无凭据 HTTP(S)，媒体形式互斥，文字总量 64 KiB、URL 8 KiB、媒体编码/解码后最多 2 MiB；只接受受支持的静态图片。URL 媒体复用实例路由与证书信任、脚本取消和 `http_client.allowed_origins`，最长 10 秒，重定向链最多发出 10 次请求，禁止另走 Android 直连。`sound` 默认 true、`auto-dismiss` 默认 false 是 B-box 约定；Android 的复制预览、10 秒自动消失和图片解码限制见 [平台实现](app.md#模块导入与面板)。`$done` 参数错误可被 JS 捕获并修正后重试；console 使用宿主保留的 JSON 序列化函数，不受脚本覆盖全局 JSON 影响。
 
 #### 事件与手动调试
 

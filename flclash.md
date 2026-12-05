@@ -204,7 +204,7 @@ HTTP 改写页面的四个列表仍接受原先的对象或独立[行写法](lib
 
 结构化 Map Local 表单支持从当前配置资源字典选择资源、编辑可重复名称的头部行，并互斥保存资源引用与内嵌正文。规则摘要包含替换目标。抓包快捷 Map Local 可选文本/字节、透明 GIF 或已有资源；截断或二进制预览仍提示补齐完整正文。HTTP 改写页提供当前 HTTPS 解密和证书状态及设置入口；快捷规则由核心按当前修订检查捕获 URL 的有序域名/端口匹配，并注明应用范围限制。用户显式选择为捕获主机开启解密时，域名与规则按一次修订提交；域名前插，保存失败保留草稿。此状态不代替目标应用的证书信任判断。
 
-脚本页显示本地运行服务中的 HTTP、Cron、Event、Generic、Stream 活跃计数及其总数，来自只读核心状态；页面不可见、进入远程会话或服务停止时停止相应展示/轮询。模块面板不可见时不显示“启动本地服务”的误导提示。[processing_followup_test.dart](flutter/test/processing_followup_test.dart) 覆盖五类规则经列表实际保存、递归 all/any 的五种 subject、重复头部/资源字段、列表开关与加载中/过期回调保护、端口/应用与三个正文限额独立提交、脚本及无引用资源删除、四种 CA 失败提示与服务变化、MITM 修订/会话变化后的迟到结果隔离、计数刷新、脚本存储确认竞态、模块任务和面板取消按钮，以及刷新途中配置修订变化、无效模块详情逐个修复/删除附件和列表/详情关闭开关。[request_rule_actions_test.dart](flutter/test/request_rule_actions_test.dart) 另验证快捷规则保存 600/999 状态码并拒绝 1000、截断/二进制预览警告、Base64/Hex 实际提交和错误草稿保留。本轮测试使用 SDK Roboto 与 JetBrainsMono 输出 `build/screenshots/processing/` 的头部、资源、快捷规则、MITM 状态和计数截图，待本轮 Actions 实际产出后检查；这些桥接替身交互不等于实机运行验收。
+脚本页显示本地运行服务中的 HTTP、Cron、Event、Generic、Stream 活跃计数及其总数，来自只读核心状态；页面不可见、进入远程会话或服务停止时停止相应展示/轮询。模块面板不可见时不显示“启动本地服务”的误导提示。[processing_followup_test.dart](flutter/test/processing_followup_test.dart) 覆盖五类规则经列表实际保存、递归 all/any 的五种 subject、重复头部/资源字段、列表开关与加载中/过期回调保护、端口/应用与三个正文限额独立提交、脚本及无引用资源删除、四种 CA 失败提示与服务变化、MITM 修订/会话变化后的迟到结果隔离、计数刷新、脚本存储确认竞态、模块任务和面板取消按钮，以及刷新途中配置修订变化、无效模块详情逐个修复/删除附件和列表/详情关闭开关。[request_rule_actions_test.dart](flutter/test/request_rule_actions_test.dart) 另验证快捷规则保存 600/999 状态码并拒绝 1000、截断/二进制预览警告、Base64/Hex 实际提交和错误草稿保留。本轮测试使用 SDK Roboto 与 JetBrainsMono 输出 `build/screenshots/processing/` 的头部、资源、快捷规则、MITM 状态和计数截图，最终 Actions 已产出并逐张检查，结果见 [当前验证记录](#当前验证记录)；这些桥接替身交互不等于实机运行验收。
 
 字段修改通过 ProfileConfigStore.set，本地资源导入通过独立桥接；二者均保留其他字段、修订及原生校验/失败恢复；关闭失败表单前保留草稿。CA 不写入配置，活跃 MITM 或手动记录时禁用重新生成，独立脚本/改写不占用证书。映射请求详情继续把连接出站/规则标为原连接。
 
@@ -330,7 +330,11 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 当前验证记录
 
-当前工作树补齐原审计遗漏的头部表单、资源选择、快捷 GIF/资源、MITM 状态联动与脚本活跃计数，并新增专项交互测试。本轮只做源码/差异静态检查；下列旧 SHA 的通过记录不代表这些新增改动已通过，待本轮 Actions 结果回填。
+2026-12-05 完整后台报告 71 项补查后的功能及测试源码 `65d9f130b5c435f5885097720d7bcd72b8bfee29` 已通过最终 [Flutter 作业](https://github.com/giturass/B-box/actions/runs/47511780571/job/145648484019)：分析为 183 项 info、0 warning/error；逐用例记录为 1219 通过、1 跳过、0 失败；跳过项为 Prism 原有显式跳过的 `a pane that skips the rim in its middle draws alike`。新增 43 项交互回归全部成功，包含 `ScriptsConfigPage` 总开关在未加载、加载中、规则集更新中、保存中和旧修订回调时的保护，以及失败恢复；单条脚本开关另有独立回归。ARM64 Debug/Release Flutter AAR 均构建成功，[AAR 产物](https://github.com/giturass/B-box/actions/runs/47511780571/artifacts/15929263832)与[交互记录及截图产物](https://github.com/giturass/B-box/actions/runs/47511780571/artifacts/15929905007)的 `workflow_run.head_sha` 均与该源码一致。
+
+已逐张查看最终七张 `processing/` 截图：重复头部、Map Local 资源、HTTPS 解密范围、五类活跃脚本及总数、快捷资源/GIF/Map Remote。390×844 页面和 360×900 快捷表单的文字、入口和值可读且无重叠；HTTPS 提示按 URL 的域名及端口范围表述，快捷表单底部的 MITM 联动通过滚动显示。截图采用 SDK Roboto、JetBrainsMono、英文及 Android 桥接替身，不能代替中文、键盘弹出、系统证书安装或 ARM64 实机视觉验收；原生及核心结果见 [应用验证记录](app.md#当前验证记录)。本机仅执行静态检查并读取 Actions 日志与产物。
+
+补查首轮源码 `22b644c6` 的 [运行](https://github.com/giturass/B-box/actions/runs/47508644316)为 1212 通过、1 跳过、3 失败，原因是新测试的提示遮挡、子页返回与菜单转场处理；修正后再补总开关及修订变化回归，并以上述最终 SHA 重跑。失败轮的截图仅用于当时定位，不作为最终验收证据。
 
 2026-12-05 规则字段/复合匹配/源码编辑、作用域与正文限额、停服脚本存储管理，以及快捷规则和模块取消/刷新修复的源码 `27f480b4a371e22c56dc6b0c92c1a09a62cb94e8` 已通过[统一测试运行](https://github.com/giturass/B-box/actions/runs/47498383596)中的 [Flutter 作业](https://github.com/giturass/B-box/actions/runs/47498383596/job/145606590318)。分析为 180 项 info、0 warning/error；应用与 Prism 的交互/布局测试 1176 项通过、1 项跳过、0 失败，包含规则行/对象双草稿保留、拒绝保存后保留字段、嵌套匹配与源码子页往返，以及模块附件渐进修复等回归。ARM64 Debug/Release Flutter AAR 均构建成功并上传[产物](https://github.com/giturass/B-box/actions/runs/47498383596/artifacts/15923916253)。
 

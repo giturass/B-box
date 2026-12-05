@@ -168,7 +168,7 @@ MITM 配置、证书设置及脚本的入口见 [配置编辑](flclash.md#配置
 
 证书快照分别报告有效期、私钥可用性、SHA-256、公钥身份及 AndroidCAStore 中按完整 DER 匹配的用户/系统信任。匹配遍历所有 alias，兼容 subject-hash 冲突；进程内信任库存在该证书不代表任意目标应用会信任。Android 7 起很多应用默认不信任用户 CA，pinning、自有证书库、工作资料和独立 namespace 也会限制抓取。界面安装/刷新流程见 [flclash.md](flclash.md#导航与交互约定)。
 
-CA 导出仅包含公钥 CRT。Android 7–10 使用 KeyChain 安装入口，Android 11 及以后打开安全设置，由用户先导出、再在设置中选择 CA 文件；返回值仅表示设置已打开，不能作为安装成功证明。[MitmCertificateModule.kt](app/src/main/java/io/nekohasekai/sfa/flutter/MitmCertificateModule.kt) 可导出 `bbox_mitm_ca` ZIP。模块显示名为 `B-box Root CA`，作者为 `Eric Lee`，描述仅为 `Reboot after installing, updating or removing`。ZIP 交给 Magisk、KernelSU 或 APatch 管理器安装并重启，应用不执行自动 Root 注入。
+CA 导出仅包含公钥 CRT。Android 7–10 使用 KeyChain 安装入口，Android 11 及以后打开安全设置，由用户先导出、再在设置中选择 CA 文件；返回值仅表示设置已打开，不能作为安装成功证明。[MitmCertificateModule.kt](app/src/main/java/io/nekohasekai/sfa/flutter/MitmCertificateModule.kt) 可导出 `bbox_mitm_ca` ZIP。模块显示名为 `B-box Root CA`，作者为 `Eric Lee`，版本为 `4-<CA 指纹前 12 位>`，`versionCode` 取证书生效时间的 Unix 秒，描述含完整 SHA-256 指纹及安装、更新、移除后重启提示；同秒生成的证书不保证 `versionCode` 递增。ZIP 交给 Magisk、KernelSU 或 APatch 管理器安装并重启，应用不执行自动 Root 注入。
 
 [模块脚本](app/src/main/assets/mitm-ca/inject.sh) 参考当前 FlClash 的 system/Conscrypt APEX namespace 处理，导出模块版本为 3。在各实际 namespace 内复制其原有证书集合到独立 tmpfs，补入公钥 CA、处理 hash.N 冲突并设权限/SELinux 标签，准备成功后才 bind 到目标；不先清空证书目录或写系统分区。进入 namespace 前打开并固定 namespace、进程根目录、解释器、脚本及公钥证书的描述符，在目标 `/dev` 临时暂存，避免目标视图隐藏模块路径后无法读取注入器和证书；切换后沿用目标进程的根目录。挂载后核对证书，准备失败保留原库。
 
@@ -361,8 +361,24 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
-本次继续处理完整后台 71 个原条目的残留及专项回归。新增模块同名键真实写入隔离、原生文档 URI 特殊字符附件、配置删除与面板缓存、通知媒体/复制、存储桥接及 CA 失败恢复测试。时钟接收器测试注册实际 filter 并调用真实接收入口，读取更新后的进程默认时区；不伪造 Android 受保护广播，也不改变系统时钟。当前修改的 Go/Flutter/Android 测试尚待 GitHub Actions 执行；下列前轮记录仅适用于其明确列出的 SHA，不能作为本次源码通过的证据。
+2026-12-05 完整后台报告的 71 个原条目及复合子项补查完成，最终功能和测试源码为 `65d9f130b5c435f5885097720d7bcd72b8bfee29`，核心固定为 [`4a02e21c4f8b1be81b08a1f02ee20841d7d177e2`](https://github.com/giturass/sing-box/commit/4a02e21c4f8b1be81b08a1f02ee20841d7d177e2)。[统一工作流 47511780571](https://github.com/giturass/B-box/actions/runs/47511780571)全部 8 个作业成功；下列结果只对应这份源码。补齐内容包含 HTTP 回调正文保留期间的记账、平台脚本字段与通知、Map Local 全来源间隔校验、结构化头部/资源及快捷规则、真实 MITM 范围检查、脚本活跃计数、面板缓存校验，以及遗漏的复合场景回归；领域行为由 [核心文档](libbox.md)和[界面文档](flclash.md)维护。
 
+[核心作业](https://github.com/giturass/B-box/actions/runs/47511780571/job/145648484154)实际执行 17 条 Go 测试命令，其中 13 条启用 race，均使用 `-count=1`。HTTP 调试非 QUIC/QUIC 的顶层测试分别为 306/318 项通过，两组路由各 7 项通过，无失败、跳过或数据竞争；完整 `TestUI` 入口为 174 项通过、2 项因未启用 WireGuard 标签跳过，处理绑定 race 入口 53 项通过。完整入口另有 2 个 WireGuard 子项跳过；同一作业另用 `with_wireguard` 的节点/WARP 命令运行相应协议回归。新增 QUIC 用例实际测得握手无报文空闲超时约 10 秒、静默客户端接入期限约 20 秒、断流空闲超时约 30 秒，并检查回收；真实 TLS/H2 并发取消、Draft29/无 SNI、同 UDP association 的 H3 与 DNS、模块同名存储键隔离均直接通过。Root CA namespace/mount 与启动重试回归通过。Flutter 分析、1219 项交互/布局及七张新增截图的结果见 [界面验证记录](flclash.md#当前验证记录)。
+
+[Android 作业](https://github.com/giturass/B-box/actions/runs/47511780571/job/145648484258)重新构建匹配的 x86_64 libbox、Flutter Debug AAR、应用及仪器测试 APK，other/play Kotlin 编译成功。[JVM 报告](https://github.com/giturass/B-box/actions/runs/47511780571/artifacts/15929304083)为 otherDebug 的 32 个套件、191 项全部通过，无失败、错误或跳过；未运行 Play JVM 测试。四组 smoke 的 `results.json.sha`、实际 SDK、页大小、镜像及 UI/native 成功状态均已核对，每份原生日志有 147 次开始及 147 次成功完成，末尾为 `OK (147 tests)`，合计 588 次执行。
+
+| 环境 | 实际页大小（字节） | 原生 / UI | 报告 |
+| --- | --- | --- | --- |
+| [API 24](https://github.com/giturass/B-box/actions/runs/47511780571/job/145651041112) | 4096（`smaps`） | 147 项通过 / 通过 | [15929404946](https://github.com/giturass/B-box/actions/runs/47511780571/artifacts/15929404946) |
+| [API 31](https://github.com/giturass/B-box/actions/runs/47511780571/job/145651041117) | 4096（`getconf`） | 147 项通过 / 通过 | [15930166335](https://github.com/giturass/B-box/actions/runs/47511780571/artifacts/15930166335) |
+| [API 36 / 4 KiB](https://github.com/giturass/B-box/actions/runs/47511780571/job/145651041119) | 4096（`getconf`） | 147 项通过 / 通过 | [15930515406](https://github.com/giturass/B-box/actions/runs/47511780571/artifacts/15930515406) |
+| [API 36 / 16 KiB](https://github.com/giturass/B-box/actions/runs/47511780571/job/145651041173) | 16384（`getconf`） | 147 项通过 / 通过 | [15929996800](https://github.com/giturass/B-box/actions/runs/47511780571/artifacts/15929996800) |
+
+新增原生专项直接覆盖当前 JNI 的模块下载凭据/重定向拒绝、通知字段与受限媒体构造、脚本存储停服门禁与选择性清理、CA 六类失败预检及运行代次保留、证书轮换与 Root 模块指纹、特殊字符文档 URI 附件执行、实际 MethodChannel 的配置删除/面板缓存及 MITM 范围/运行计数字段。时钟测试注册实际 filter 并调用真实接收入口，读取更新后的 Java 默认时区，没有发送受保护系统广播或修改系统时钟；通知测试不证明真实用户点击、声音或到期展示效果，文档 URI 测试不驱动外部 SAF 选择器。四组均为临时 x86_64 模拟器；ARM64 实机、硬件密钥故障、第三方应用 CA 信任、真实 TUN/SOCKS5/客户端 TCP 回落及 Root 模块管理器安装重启仍无本轮实机验收。候选隧道提前确认与历史存储哈希迁移的边界见 [核心文档](libbox.md)。
+
+同一源码的[独立 ARM64 Release](https://github.com/giturass/B-box/actions/runs/47511844843)三个作业全部成功，APK 的身份 `io.ericlee.bfa`、最低 API 24、ARM64 架构、89 个应用标签及 v2 签名校验通过；`publish_release=false`，发布步骤跳过。[APK 与元数据产物](https://github.com/giturass/B-box/actions/runs/47511844843/artifacts/15929422756)已下载核对：50,421,367 字节，SHA-256 `048a3c76375e2ecde07e174a985ff6e3cca4685628aacc129ea423feeba88bc9`，与元数据一致。签名构建成功不等于 ARM64 实机测试。
+
+补查过程中，[首轮 47508644316](https://github.com/giturass/B-box/actions/runs/47508644316)被新增测试的 Go 指针类型、Kotlin suspend 调用及三处 Flutter 操作时序阻断；[第二轮 47509742285](https://github.com/giturass/B-box/actions/runs/47509742285)仅有新 QUIC 握手测试错误期待 `HandshakeTimeoutError`，固定 quic-go 对无报文的握手空闲期限实际返回 `IdleTimeoutError`。按依赖源码修正断言后保留期限与资源回收检查，以上最终运行全部通过；未修改生产超时来适应测试。本机仅执行源码约束、格式、差异与链接静态检查并读取 Actions 日志/产物，没有在 Termux 编译或运行动态测试。后续提交只补文档，功能及测试源码与上述 SHA 相同。
 
 2026-12-05 第一轮按 Claude 会话 `f8c939f3-d877-421b-8c23-d4d67a9ea3fe` 摘要修复 MITM、HTTP 改写、脚本与模块问题；后续完整后台报告复查发现遗漏，因此该轮通过不代表全部条目完成。功能及测试源码为 `27f480b4a371e22c56dc6b0c92c1a09a62cb94e8`，核心固定为 [`830e4fc06282a10d3fd8d04eeac605017b1f2673`](https://github.com/giturass/sing-box/commit/830e4fc06282a10d3fd8d04eeac605017b1f2673)。本轮覆盖连接与 QUIC 生命周期、脚本执行/资源/存储、规则链与独立正文限额、模块隔离及附件恢复、CA 预检和结构化编辑；接口及行为分别由 [libbox.md](libbox.md) 与 [flclash.md](flclash.md) 维护。
 
