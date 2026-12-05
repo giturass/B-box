@@ -11,6 +11,15 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final root = Platform.environment['FLUTTER_ROOT']!;
+    final roboto = await File('$root/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf').readAsBytes();
+    await (FontLoader('Roboto')..addFont(Future.value(ByteData.sublistView(roboto)))).load();
+    final mono = await File('assets/fonts/JetBrainsMono-Regular.ttf').readAsBytes();
+    await (FontLoader('JetBrainsMono')..addFont(Future.value(ByteData.sublistView(mono)))).load();
+  });
+
   test('resource references include disabled and nested rules but exclude dictionary keys', () {
     expect(processingResourceReferenced({'resources': {'payload': {'data': 'unused'}}}, 'payload'), isFalse);
     expect(processingResourceReferenced({'http': [{'disabled': true, 'resource': 'payload'}]}, 'payload'), isTrue);
@@ -58,6 +67,25 @@ void main() {
     expect(find.byType(ProcessingRuleEditor), findsOneWidget);
     expect(find.textContaining('Native validation failed'), findsOneWidget);
     await captureEditor(tester, frame, 'structured-rejected-draft');
+    final fields = find.byType(ProcessingRuleEditor);
+    final scrollable = find.descendant(of: fields, matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Match conditions'), 120, scrollable: scrollable);
+    await tester.tap(find.text('Match conditions').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byType(HTTPMatchEditor), findsOneWidget);
+    expect(find.descendant(of: find.byType(HTTPMatchEditor), matching: find.textContaining('request.method')), findsOneWidget);
+    await captureEditor(tester, frame, 'match-conditions');
+    await tester.tap(find.byTooltip('Save').hitTestable().last);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Script source'), 120, scrollable: scrollable);
+    await tester.tap(find.text('Script source').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byType(ScriptSourceEditor), findsOneWidget);
+    final source = tester.widget<TextField>(find.descendant(of: find.byType(ScriptSourceEditor), matching: find.byType(TextField)));
+    expect(source.controller!.text, initial['source']);
+    await captureEditor(tester, frame, 'script-source');
+    await tester.tap(find.byTooltip('Save').hitTestable().last);
+    await tester.pumpAndSettle();
     reject = false;
     await tester.tap(find.byTooltip('Save').hitTestable());
     await tester.pumpAndSettle();

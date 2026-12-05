@@ -739,6 +739,14 @@ MITM 与 TLS：
 - [transport_limits_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/transport_limits_test.go)：慢上传越过旧正文期限后不中止，仍完成改写。
 - [processing_limits_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/processing_limits_test.go)：大规模配置、MITM 范围、改写与脚本数量不受旧数量或大小上限限制，长正则与大量分组可用，jq 无输出数量/嵌套上限并响应调用方取消，记录保留大正文和全部历史直至显式清空。
 
+处理配置沿用核心 JSONC 解码，MITM、改写/脚本及嵌套规则接受注释和尾逗号，同时保留未知字段和原生语义校验；模块正文继续要求严格 JSON。
+
+本轮审计回归：
+
+- [mitm_regression_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/mitm_regression_test.go)：HTTP/1 ALPN、上游连接取消边界、无 ALPN 离线 Mock 和透传连接能力；[b_box_httpdebug_association_test.go](https://github.com/giturass/sing-box/blob/b-box/route/b_box_httpdebug_association_test.go) 检查多目标 UDP 分流。
+- [rewrite_regression_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/rewrite_regression_test.go)：计算期限、响应膨胀回退、压缩前后独立限额、脚本链、WebSocket 地址及本地响应；[ui_modules_regression_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules_regression_test.go) 检查大小写隔离、路由前置步骤、附件名及模块存储隔离。
+- [script_audit_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_audit_test.go)：空闲执行退出、空正文、`$done` 重试、宿主 JSON、限额/租约释放、网络快照、通知、存储迁移及时间回拨。
+
 改写、资源与 Surge 兼容：
 
 - [rewrite_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/rewrite_test.go)：配置校验、改写管线与记录内容、HTTPS 离线 Mock 及停止记录后继续处理、映射地址拨号与 TLS 校验、超限和流式响应保持原样、脚本隔离/二进制/错误、正文上限与 HTTP 分帧、Upgrade 保留协议并跳过正文、替换与分组，以及跨目标改写保留原始连接 ID。
