@@ -200,6 +200,10 @@
         </service>
 
         <receiver
+            android:name=".bg.ScriptNotificationClipboardReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".bg.BootReceiver"
             android:exported="true">
             <intent-filter android:priority="999">

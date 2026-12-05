@@ -38,6 +38,10 @@ internal class BoxPanelCache(private val directory: File) {
     fun save(id: Long, revision: String, moduleId: String, name: String, result: String): JSONObject = synchronized(access) {
         val value = runCatching { JSONObject(result) }.getOrNull()
         require(value != null && (value.opt("title") as? String)?.isNotBlank() == true) { "Panel script returned no title" }
+        val style = value.opt("style")
+        require(style == null || style is String && style in setOf("", "good", "info", "alert", "error")) {
+            "Panel script returned an unsupported style"
+        }
         val panel = JSONObject().put("updatedAt", System.currentTimeMillis())
         for (field in listOf("title", "content", "style")) {
             (value.opt(field) as? String)?.let { panel.put(field, it) }
@@ -59,6 +63,7 @@ internal class BoxPanelCache(private val directory: File) {
             data = wrapper.toString().toByteArray(Charsets.UTF_8)
         }
         require(data.size <= maxBytes) { "Panel result exceeds the 1 MiB cache limit" }
+        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Unable to create panel cache directory")
         val pending = File.createTempFile(".bbox-panel-", ".tmp", directory)
         try {
             pending.outputStream().use { it.write(data); it.fd.sync() }

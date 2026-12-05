@@ -230,7 +230,7 @@ WireGuard 输出结构核对当前核心 [`v1.15.0-alpha.16` 的选项](https://
 
 [httpdebug/](https://github.com/giturass/sing-box/tree/b-box/experimental/httpdebug) 在 sing-box 已选定路由后记录 HTTP、普通 TCP 以及配置允许解密的 HTTPS/TLS/HTTP/3 流。请求记录、[MITM](#独立-mitm-配置)、[HTTP 改写](#json-配置中的-http-改写)和[脚本](#独立脚本与-cron)分别控制；没有另开代理监听端口。手动抓包设置 version 3 含 `packages`、`ports`、`bodyLimit`、`extractHosts` 和默认关闭的 `rawTCP`，不含解密域名、证书、规则或脚本。`rawTCP` 在所选端口/应用范围记录非 HTTP 明文 TCP，不自动开启 TLS 解密。
 
-[路由钩子](https://github.com/giturass/sing-box/blob/b-box/route/b_box_httpdebug.go) 将嗅探结果仅用于接管选择。转发继续调用原选定出站的 `ConnectionHandler` 或原连接管理器，保留原目的地址、解析结果、网络策略、TLS 分片、规则、代理组和应用归属。CONNECT/SOCKS 隧道先通过核心握手成功接口响应客户端，再等待请求或 ClientHello。需要观察的流通过普通 stream 路径处理；未命中流保留嗅探读到的所有字节继续原路由。
+[路由钩子](https://github.com/giturass/sing-box/blob/b-box/route/b_box_httpdebug.go) 将嗅探结果仅用于接管选择。转发继续调用原选定出站的 `ConnectionHandler` 或原连接管理器，保留原目的地址、解析结果、网络策略、TLS 分片、规则、代理组和应用归属。需要 HTTP/TLS 探测的 CONNECT/SOCKS 候选隧道先通过核心握手成功接口响应客户端，再等待请求或 ClientHello；这些客户端可能等待成功回复才发送请求，所以离线 Map Local/脚本 Mock 与保留所有源站建连失败码不能同时成立。默认不探测 SSH、SMTP、MySQL 等服务器先发的未知协议端口，直接保留原路由握手及错误；显式端口或 host:port 属于用户选择探测范围。需要观察的流通过普通 stream 路径处理；未命中流保留嗅探读到的所有字节继续原路由。
 
 普通 TCP 路由及抓包嗅探的预读使用 [httpdebug_cache.go](https://github.com/giturass/sing-box/blob/b-box/route/b_box_httpdebug_cache.go)，缓存读取、转交和释放与关闭使用同一互斥锁；阻塞网络读写及底层关闭在锁外，停服仍可中断。预读字节按原顺序回放，保留跟踪器、流量计数和半关闭接口。
 
@@ -477,7 +477,9 @@ Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`ti
 
 [调度器](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_cron.go) 只在本地服务启动成功后运行；重载/停止取消任务并等待退出，抓包启停不重置调度。不同到期任务独立开始，不经过固定 worker 配额或排队；同任务仍在运行时跳过重复到期并记日志，防止自身重叠。设备休眠错过周期不补跑、不申请系统唤醒；必须调用 `$done`，异常及用户期限超时进入日志。
 
-各类脚本提供执行时 `$network` 的当前接口地址、DNS 和核心已取得的 Wi-Fi 信息；Wi-Fi 不可用时保持空。`network-changed` 的 `$event.data` 保存触发时网络快照，可能与稍后执行时的 `$network` 不同。`$notification.post(title, subtitle, body, options)` 通过 Android 平台通知，支持文本及 `open-url`；`clipboard`、`media-url` 明确拒绝。`$done` 参数错误可被 JS 捕获并修正后重试；console 使用宿主保留的 JSON 序列化函数，不受脚本覆盖全局 JSON 影响。
+各类脚本通过 `PlatformInterface.ReadScriptPlatformInfo()` 取得执行时真实 `$environment.system/language` 与 `$network["cellular-data"].carrier/radio`；Android 使用当前系统/应用语言与默认底层网络，读不到无线制式或没有权限时保持空，不主动请求电话权限。`$network` 同时保留当前接口地址、DNS 和核心已取得的 Wi-Fi 信息。`network-changed` 的 `$event.data` 保留原有触发时快照字段，并增加 `before` / `after`；快照深拷贝防止脚本污染后续事件。前后快照是 B-box 扩展，可能与稍后执行时的 `$network` 不同。
+
+`$notification.post(title, subtitle, body, options)` 支持 `action: open-url/clipboard`、`url` / `text`、`media-url` 或 `media-base64` / `media-base64-mime`、`auto-dismiss`、`sound`。链接限无凭据 HTTP(S)，媒体形式互斥，文字总量 64 KiB、URL 8 KiB、媒体编码/解码后最多 2 MiB；只接受受支持的静态图片。URL 媒体复用实例路由与证书信任、脚本取消和 `http_client.allowed_origins`，最长 10 秒及 10 次重定向，禁止另走 Android 直连。`sound` 默认 true、`auto-dismiss` 默认 false 是 B-box 约定；Android 的复制预览、10 秒自动消失和图片解码限制见 [平台实现](app.md#模块导入与面板)。`$done` 参数错误可被 JS 捕获并修正后重试；console 使用宿主保留的 JSON 序列化函数，不受脚本覆盖全局 JSON 影响。
 
 #### 事件与手动调试
 
@@ -602,6 +604,9 @@ B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块�
 无 policy 时以 `b-box-scripts` 入站上下文重新匹配当前实例路由、使用其证书库，不新增监听器、不回退设备直连、不递归改写/脚本/记录。指定 policy 由同一实例的对应出站拨号；两种路径都在[共享路由生命周期](#出口-ip-和质量查询传输)登记，核心关闭前等待其退出。
 
 #### 脚本持久存储
+
+内联脚本身份按去除位置/注释信息的 AST 编码；数值溢出为 Inf/NaN 时使用稳定标记，不再退回受注释影响的源码哈希。升级前旧版本仅保存原源码 SHA 的存储，无法从不可逆哈希恢复已经修改过的历史源码；当前源码对应旧键可自动迁移，其他旧值保留供查看，不猜测合并。需跨实际源码版本稳定共享时显式设置命名空间及键。
+
 
 [script_storage.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_storage.go) 默认共享 `default` 命名空间；`storage_namespace` 使用非空 ASCII 字母、数字、点、下划线或连字符，首字符为字母/数字。规则只能用固定命名空间，不能枚举/切换；非模块脚本的同名空间在本机配置及各类脚本间共享，模块命名空间按上述模块规则隔离。名称用于私有文件名，实际文件系统错误继续报告，不另设经验长度上限。
 
@@ -783,3 +788,12 @@ XHTTP 与 VLESS Encryption 的独立传输、加密与 race 回归由同一 core
 升级核心时在 fork 中将 `b-box` 分支在上游标签之后的提交变基到新标签，并同步更新 [version.properties](version.properties) 的 `CORE_VERSION_NAME`；setup-core 要求子模块提交以该标签为祖先。变基会改写提交：强制推送前先在 fork 以分支（如 `b-box-<旧核心版本>`）保留旧分支头，使已有 B-box 提交记录的子模块 SHA 仍可取得。
 
 变基时检查构建改动是否仍准确排除 legacy 分支，核对 HTTP 调试的路由/服务生命周期改动，再逐项核对扩展所依赖的路由、配置解析、HTTP 客户端和生成绑定。固定依赖的版本变化时，以新版本模块源码重建 `.b-box/` 中的副本、重新应用对应补丁，并更新 `verify.py` 中的版本和哈希；副本须用 `git add -f` 加入，因为 sing-tun 和 regexp2 自带的 `.gitignore` 会忽略它们自己发布的文件。Go 导出名与 gomobile 生成的 Java 方法名不能凭拼写推断，例如 `UIHTTPGet` 当前由 Kotlin 调用为 `Libbox.uihttpGet`。扩展增删后核对统一测试与 Release 两条工作流的调用，并核对本文档中指向 fork 当前源码的链接。
+
+
+### Claude 完整报告跟进回归
+
+2026-12-05 第二次按后台完整报告补查，新增 `rewrite_interval_test.go` 对所有 Map Local 来源及禁用项检查负数/溢出间隔；`ui_mitm_inspect_test.go` 对实际模块展开后的有序域名、端口和应用范围检查。`CheckUIMITMTarget(config, url, packagesJSON)` 是只读绑定：不加载 CA、不访问网络，不给包名时只判断域名/端口，并返回 `packageRestricted` 和真实配置包名，避免把未知应用归属当作匹配。
+
+`script_gaps_test.go` 与 `ui_script_platform_test.go` 增加回调保留数组直到整个调用结束的记账及 done/error/cancel/丢弃队列释放、溢出数字的注释稳定存储键、前后网络快照、环境/蜂窝/通知选项、路由媒体及限额/取消/来源限制、资源重定向、实际 WebSocket drop/非法 UTF-8 与停服存储绑定回归。正文记账保守保留回调交给 JS 的数据至调用结束，不代表 Goja 堆或进程 RSS 的全局 OOM 防护。
+
+实际执行结果和源码 SHA 由 [应用验证记录](app.md#当前验证记录) 维护；存在测试源码本身不构成运行通过证明。

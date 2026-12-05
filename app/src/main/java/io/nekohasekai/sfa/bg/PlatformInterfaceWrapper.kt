@@ -48,6 +48,8 @@ import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 private var neighborCallback: INeighborTableCallback.Stub? = null
 
 interface PlatformInterfaceWrapper : PlatformInterface {
+    override fun readScriptPlatformInfo(): String = ScriptPlatformInfo.read(Application.application)
+
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
 
     override fun autoDetectInterfaceControl(fd: Int) {

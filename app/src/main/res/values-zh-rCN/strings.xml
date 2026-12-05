@@ -105,4 +105,5 @@
     <!-- Taildrop -->
     <string name="taildrop_to">发送至 %1$s</string>
     <string name="taildrop_notification_title">正在发送文件</string>
+    <string name="script_notification_copy">点击复制</string>
 </resources>

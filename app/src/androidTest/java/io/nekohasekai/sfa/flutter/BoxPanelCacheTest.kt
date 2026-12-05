@@ -55,4 +55,31 @@ class BoxPanelCacheTest {
         assertTrue(directory.root.listFiles()!!.isEmpty())
     }
 
+    @Test fun invalidDynamicStylesPreserveTheLastSuccessfulPanel() {
+        val cache = BoxPanelCache(directory.root)
+        cache.save(1, "a", "first", "Rates", """{"title":"Previous","style":"good"}""")
+        for (style in listOf("unknown", "INFO", " info", 42, JSONObject.NULL, JSONArray())) {
+            val invalid = JSONObject().put("title", "Bad").put("style", style)
+            assertTrue(runCatching { cache.save(1, "a", "first", "Rates", invalid.toString()) }.isFailure)
+            val cached = JSONArray(cache.withCached(1, "a", list)).getJSONObject(0).getJSONObject("cached")
+            assertEquals("Previous", cached.getString("title"))
+            assertEquals("good", cached.getString("style"))
+        }
+        for (style in listOf("", "good", "info", "alert", "error")) {
+            val valid = JSONObject().put("title", "Valid").put("style", style)
+            assertEquals(style, cache.save(1, "a", "first", "Rates", valid.toString()).getString("style"))
+        }
+    }
+
+    @Test fun missingCacheDirectoryIsRecreatedAndUnwritableTargetReportsFailure() {
+        val nested = java.io.File(directory.root, "missing/nested")
+        val cache = BoxPanelCache(nested)
+        cache.save(1, "a", "first", "Rates", """{"title":"Saved"}""")
+        assertEquals("Saved", JSONArray(cache.withCached(1, "a", list)).getJSONObject(0).getJSONObject("cached").getString("title"))
+        assertTrue(nested.listFiles()!!.all { !it.name.endsWith(".tmp") })
+        val blocked = java.io.File(directory.root, "blocked").apply { writeText("keep") }
+        assertTrue(runCatching { BoxPanelCache(blocked).save(1, "a", "first", "Rates", """{"title":"Fail"}""") }.isFailure)
+        assertEquals("keep", blocked.readText())
+    }
+
 }

@@ -210,7 +210,11 @@ libbox 先规范化旧配置、校验并准备三种扩展，再关闭旧处理�
 
 [B-box 模块页](flclash.md#b-box-模块) 经 `profiles.moduleFile` 读取用户选取的 UTF-8 `.bbmd` JSON 或二进制附件；`profiles.moduleFetch` 用可取消的 libbox HTTP 任务读取指定 URL（1 分钟期限），单次文件和响应均限 4 MiB。`profiles.moduleDescribe` 调用 `Libbox.describeModule` 预览候选内容；`profiles.moduleDetails` 调用 `describeProfileModule`，核对磁盘修订并返回当前配置中可调试任务的下标。安装或更新前，`profiles.moduleCheck` 在指定修订的临时完整配置中启用候选模块并调用 `Libbox.checkConfig`，检查出口、DNS、规则集引用及标签冲突；最终仍可按脚本来源策略保存为关闭状态。预检不写文件、不启动服务，保存仍复核修订。格式、资源及校验方式见[核心模块说明](libbox.md#b-box-模块)，不提供 Surge 转换绑定。I/O 前后检查本地会话，获取内容本身不写配置。安装、排序、开关、更新和移除仍通过 `profiles.write` 的修订检查、原子写入及服务回滚，不新建模块数据库或在启动时更新远程模块。
 
-`profiles.modulePanels` 调用 `describeProfileModulePanels` 返回指定修订中启用的面板。刷新经过本地运行服务、配置修订、模块 ID、面板名和 generic 下标核对；无 `update_interval` 的面板不能请求自动执行。脚本出错或未返回非空标题不会替换上次成功结果。[面板缓存](app/src/main/java/io/nekohasekai/sfa/flutter/BoxPanelCache.kt) 按配置、修订、模块和面板名隔离，只写显示字段和时间戳，不写脚本日志。每份配置最多使用 1 MiB 私有缓存，同目录原子替换；单条超限或写入失败明确报告并保留旧值，删除配置清理对应缓存；系统清除缓存后回退到模块静态内容。
+`profiles.modulePanels` 调用 `describeProfileModulePanels` 返回指定修订中启用的面板。刷新经过本地运行服务、配置修订、模块 ID、面板名和 generic 下标核对；无 `update_interval` 的面板不能请求自动执行。脚本出错、未返回非空标题，或动态 `style` 不属于空值、`good/info/alert/error` 时不会替换上次成功结果。[面板缓存](app/src/main/java/io/nekohasekai/sfa/flutter/BoxPanelCache.kt) 按配置、修订、模块和面板名隔离，只写显示字段和时间戳，不写脚本日志。每份配置最多使用 1 MiB 私有缓存，同目录原子替换；单条超限或写入失败明确报告并保留旧值，删除配置清理对应缓存；系统清除缓存后回退到模块静态内容，下一次成功刷新自动重建缓存目录；目录不可写则明确失败。
+
+`scripts.status` 只对本地会话返回核心当前五类运行数；`profiles.mitmCheck` 核对当前磁盘修订后调用 `CheckUIMITMTarget`，使用含模块贡献的域名/端口/应用范围，不在 Flutter 重写匹配语义。字段和交互见 [界面文档](flclash.md)。`BoxScriptStorage` 同时检查 UI 与服务端停服状态，核心再在生命周期锁内检查清理时机。
+
+脚本通知由 [ScriptNotifications.kt](app/src/main/java/io/nekohasekai/sfa/bg/ScriptNotifications.kt) 处理：`clipboard` 显示“点击复制”和文本预览，用户点选后由不导出的接收器复制；网络媒体已由核心路由下载，Android 不另发请求。静态图片限制 16 百万像素并采样至单边不超过 2048 像素；静音使用独立通知渠道，不改变其他功能的通知默认值。`auto-dismiss` 为 10 秒，Android 24/25 通过代际令牌避免旧定时器误删替换通知，26+ 使用平台超时；点击始终自动消失。核心选项、下载和大小限制见 [脚本接口](libbox.md#独立脚本与-cron)。
 
 脚本持久数据保存在私有 `noBackupFilesDir/http-debug/captures/script-storage/`，非模块脚本使用默认共享或显式命名空间，模块按来源 ID 隔离；URL 资源缓存位于同级 `resource-cache/`。二者不设固定容量配额；清空记录、启停录制不删除它们，处理配置激活时只回收已无引用的资源缓存及未提交临时文件。脚本持久数据不会因移除规则或重载自动删除。`scripts.storage` / `scripts.storage.clear` 在本地停服时查看命名空间和值、清理指定命名空间或全部存储（含已隔离坏文件）；核心生命周期锁与存储锁复核空闲边界，拒绝与运行/写入竞争。配置/备份携带资源引用、命名空间和联网限制，订阅不会导入或覆盖这些设置。实际存储值和下载缓存留在本机，不加入配置导出、应用备份或系统自动备份；应用内备份也不额外打包引用的本地文件。原子提交及失败保留旧缓存分别见 [存储](libbox.md#脚本持久存储)和[资源加载](libbox.md#文件和-url-资源加载)。
 
@@ -357,7 +361,10 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
-2026-12-05 按 Claude 会话 `f8c939f3-d877-421b-8c23-d4d67a9ea3fe` 逐项复核并补齐 MITM、HTTP 改写、脚本与模块缺口。功能及测试源码为 `27f480b4a371e22c56dc6b0c92c1a09a62cb94e8`，核心固定为 [`830e4fc06282a10d3fd8d04eeac605017b1f2673`](https://github.com/giturass/sing-box/commit/830e4fc06282a10d3fd8d04eeac605017b1f2673)。本轮覆盖连接与 QUIC 生命周期、脚本执行/资源/存储、规则链与独立正文限额、模块隔离及附件恢复、CA 预检和结构化编辑；接口及行为分别由 [libbox.md](libbox.md) 与 [flclash.md](flclash.md) 维护。
+本次继续处理完整后台 71 个原条目的残留及专项回归。新增模块同名键真实写入隔离、原生文档 URI 特殊字符附件、配置删除与面板缓存、通知媒体/复制、存储桥接及 CA 失败恢复测试。时钟接收器测试注册实际 filter 并调用真实接收入口，读取更新后的进程默认时区；不伪造 Android 受保护广播，也不改变系统时钟。当前修改的 Go/Flutter/Android 测试尚待 GitHub Actions 执行；下列前轮记录仅适用于其明确列出的 SHA，不能作为本次源码通过的证据。
+
+
+2026-12-05 第一轮按 Claude 会话 `f8c939f3-d877-421b-8c23-d4d67a9ea3fe` 摘要修复 MITM、HTTP 改写、脚本与模块问题；后续完整后台报告复查发现遗漏，因此该轮通过不代表全部条目完成。功能及测试源码为 `27f480b4a371e22c56dc6b0c92c1a09a62cb94e8`，核心固定为 [`830e4fc06282a10d3fd8d04eeac605017b1f2673`](https://github.com/giturass/sing-box/commit/830e4fc06282a10d3fd8d04eeac605017b1f2673)。本轮覆盖连接与 QUIC 生命周期、脚本执行/资源/存储、规则链与独立正文限额、模块隔离及附件恢复、CA 预检和结构化编辑；接口及行为分别由 [libbox.md](libbox.md) 与 [flclash.md](flclash.md) 维护。
 
 [统一工作流](https://github.com/giturass/B-box/actions/runs/47498383596)全部 8 个作业成功。[核心作业](https://github.com/giturass/B-box/actions/runs/47498383596/job/145606590132)使用 Go 1.27.4，实际执行 17 条 Go 测试命令，其中 13 条启用 `-race`，全部使用 `-count=1`；20 次包测试执行成功，涉及 11 个不同包。HTTP 调试非 QUIC/QUIC 的顶层测试分别通过 289/297 项，路由分别通过 7/7 项，四组无失败、跳过或数据竞争报告；完整 `TestUI` 及处理配置 race 入口包含新增 JSONC 格式化、完整配置预检和未知字段拒绝回归。Root CA 挂载/启动重试回归成功。Flutter 分析、1176 项交互/布局测试及本轮编辑器截图的结果与覆盖边界见[界面验证记录](flclash.md#当前验证记录)。
 

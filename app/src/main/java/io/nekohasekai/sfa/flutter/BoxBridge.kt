@@ -336,13 +336,16 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             }
         }
         "scripts.cancel" -> scripts.cancel(args.string("requestId"))
-        "scripts.storage", "scripts.storage.clear" -> localProfiles {
-            require(activity.serviceStatus.value == Status.Stopped && BoxService.currentStatus == Status.Stopped) {
-                "Stop the local service before managing script storage"
+        "scripts.status" -> {
+            val session = CommandTarget.localSession()
+            localProfiles(session) {
+                jsonObject(JSONObject(Libbox.readUICaptureStatus())).also { CommandTarget.requireLocalSession(session) }
             }
+        }
+        "scripts.storage", "scripts.storage.clear" -> localProfiles {
             val directory = File(activity.noBackupFilesDir, "http-debug/captures").absolutePath
-            if (method == "scripts.storage.clear") Libbox.clearUIScriptStorage(directory, args.string("namespace"))
-            Libbox.getUIScriptStorage(directory)
+            BoxScriptStorage.invoke(directory, activity.serviceStatus.value, BoxService.currentStatus,
+                if (method == "scripts.storage.clear") args.string("namespace") else null)
         }
         else -> error("Unknown script operation")
     }
@@ -521,6 +524,19 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             "profiles.read" -> return withContext(Dispatchers.IO) { profiles.read(args.id()) }
             "profiles.config" -> return withContext(Dispatchers.IO) { profiles.config(args.id()) }
             "profiles.stats" -> return withContext(Dispatchers.IO) { profiles.stats(args.id()) }
+            "profiles.mitmCheck" -> {
+                val session = CommandTarget.localSession()
+                return localProfiles(session) {
+                    profiles.withRevision(args.id(), args.string("revision")) { content ->
+                        val packages = args["packages"]?.let { value ->
+                            require(value is List<*> && value.all { it is String }) { "Invalid package names" }
+                            JSONArray(value).toString()
+                        }.orEmpty()
+                        jsonObject(JSONObject(Libbox.checkUIMITMTarget(content, args.string("url"), packages)))
+                            .also { CommandTarget.requireLocalSession(session) }
+                    }
+                }
+            }
             "profiles.write" -> return changeProfiles { profiles.writeContent(args.id(), args.string("content"), args.string("revision")) }
             "profiles.setNode" -> return changeProfiles { profiles.setNode(args.id(), args.string("tag"), args.string("content"), args.string("revision")) }
             "profiles.removeNode" -> return changeProfiles { profiles.removeNode(args.id(), args.string("tag"), args.string("revision")) }

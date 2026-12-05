@@ -10,6 +10,7 @@ import '../components/form.dart';
 import 'modules.dart';
 import 'processing_editor.dart';
 import 'script_storage.dart';
+import 'processing_status.dart';
 
 const configEncoder = JsonEncoder.withIndent('  ');
 
@@ -344,6 +345,7 @@ class HttpRewriteConfigPage extends StatelessWidget {
             widget: ConfigListPage(store: store, title: title, path: [...path, key], initial: {'pattern': pattern, 'disabled': true, ...initial},
               allowLines: key != 'map_remote')),
       ]),
+      RewriteMitmNotice(store: store),
       ProcessingScope(store: store, path: path, bodyLimits: const ['max_body_bytes', 'max_request_body_bytes', 'max_response_body_bytes']),
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Rewrite resources')),
@@ -496,6 +498,7 @@ class ScriptsConfigPage extends StatelessWidget {
             'source': r'console.log($cronexp); $done();',
           })),
       ]),
+      const ScriptActivity(),
       ProcessingScope(store: store, path: path, bodyLimits: const ['max_body_bytes']),
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Script resources')),
@@ -854,6 +857,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
     setState(() => _editing = true);
     try {
       await openForm(context, ConfigValueEditor(title: index == null ? 'Add' : 'Edit', initial: value,
+        processingResources: targetPath.length == 3 ? json(targetStore.value(['experimental', targetPath[1], 'resources'])).keys.toList() : const [],
         scriptType: widget.scriptType, processingKind: targetPath.length == 3 && const ['http_rewrite', 'scripts'].contains(targetPath[1]) ? '${targetPath[1]}/${targetPath.last}' : null, onSave: (value) async {
         final line = widget.allowLines && value is String && value.trim().isNotEmpty;
         if (value is! Map && !line) throw FormatException(widget.allowLines ? 'JSON object or rule line required' : 'JSON object required');
@@ -1102,6 +1106,7 @@ String configEntrySummary(Object? entry, {bool processing = false}) {
     for (final field in const ['phase', 'action', 'operation', 'status', 'type', 'direction'])
       if (entry[field] != null && entry[field].toString().isNotEmpty) entry[field].toString(),
     if (entry['pattern'] case final String pattern when pattern.isNotEmpty) pattern,
+    if (entry['replacement'] case final String replacement when replacement.isNotEmpty) '→ $replacement',
     matchSummary(entry['match']),
     for (final field in const ['cron', 'event', 'script_path', 'resource'])
       if (entry[field] != null && entry[field].toString().isNotEmpty) entry[field].toString(),
@@ -1158,12 +1163,13 @@ class _ConfigOrderPageState extends State<ConfigOrderPage> {
 
 class ConfigValueEditor extends StatefulWidget {
   const ConfigValueEditor({super.key, required this.title, required this.initial, required this.onSave,
-    this.scriptType, this.processingKind});
+    this.scriptType, this.processingKind, this.processingResources = const []});
   final String title;
   final dynamic initial;
   final Future<bool> Function(dynamic value) onSave;
   final String? scriptType;
   final String? processingKind;
+  final List<String> processingResources;
   @override State<ConfigValueEditor> createState() => _ConfigValueEditorState();
 }
 class _ConfigValueEditorState extends State<ConfigValueEditor> {
@@ -1208,7 +1214,7 @@ class _ConfigValueEditorState extends State<ConfigValueEditor> {
       if (widget.processingKind != null) ListItem(title: Text(context.tr('Edit fields')), onTap: _saving ? null : () async {
         try {
           final value = decodeConfigJson(_text.text);
-          await openForm(context, ProcessingRuleEditor(title: widget.title, kind: widget.processingKind!, initial: value,
+          await openForm(context, ProcessingRuleEditor(title: widget.title, kind: widget.processingKind!, initial: value, resources: widget.processingResources,
             onSave: (next) async { _text.text = configEncoder.convert(next); return true; }));
         } catch (failure) { if (mounted) setState(() => _error = BoxController.describe(failure)); }
       }),

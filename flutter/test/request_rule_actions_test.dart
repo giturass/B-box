@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:b_box_ui/main.dart';
 import 'package:b_box_ui/widgets.dart';
 import 'package:b_box_ui/pages/breakpoints.dart';
 import 'package:b_box_ui/pages/request_rule_actions.dart';
 import 'package:b_box_ui/pages/requests.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   late BoxController box;
+  late GlobalKey frame;
   late StreamController<dynamic> events;
   late List<MethodCall> calls;
   late Json breakpoints;
@@ -37,7 +40,11 @@ void main() {
     'responsePreview': {'encoding': 'text', 'text': '{"ok":true}'},
   };
 
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
+    final root = Platform.environment['FLUTTER_ROOT']!;
+    final roboto = await File('$root/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf').readAsBytes();
+    await (FontLoader('Roboto')..addFont(Future.value(ByteData.sublistView(roboto)))).load();
     final mono = await File('assets/fonts/JetBrainsMono-Regular.ttf').readAsBytes();
     await (FontLoader('JetBrainsMono')..addFont(Future.value(ByteData.sublistView(mono)))).load();
   });
@@ -101,13 +108,26 @@ void main() {
     });
     events = StreamController<dynamic>.broadcast();
     box = BoxController(channel: channel, events: events.stream);
-    await tester.pumpWidget(BoxApp(controller: box));
+    frame = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(key: frame, child: BoxApp(controller: box)));
     await tester.pumpAndSettle();
     addTearDown(() async {
       extra = null;
       await tester.pumpWidget(const SizedBox());
       await events.close();
       messenger.setMockMethodCallHandler(channel, null);
+    });
+  }
+
+  Future<void> captureQuick(WidgetTester tester, String name) async {
+    expect(tester.takeException(), isNull);
+    await tester.runAsync(() async {
+      final image = await (frame.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        final file = File('build/screenshots/processing/$name.png');
+        await file.parent.create(recursive: true); await file.writeAsBytes(data!.buffer.asUint8List());
+      } finally { image.dispose(); }
     });
   }
 
@@ -327,6 +347,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final binary in [false, true]) {
+    testWidgets('Quick Map Local warns about ${binary ? 'binary' : 'truncated'} previews and submits replacement bytes', (tester) async {
+      await mount(tester);
+      extra = (call) async => call.method == 'capture.detail' ? {
+        ...httpDetail,
+        'response': {...json(httpDetail['response']), 'bodyComplete': false},
+        'responsePreview': binary ? {'encoding': 'base64', 'data': 'AP8Q'}
+          : {'encoding': 'text', 'text': 'partial', 'hasMore': true},
+      } : null;
+      await open(tester, const RequestDetailPage(id: 'req-1'));
+      await chooseRuleAction(tester, 'Map Local');
+      final warning = find.text('The captured preview is incomplete or binary. Supply the complete replacement body.');
+      await reveal(tester, warning); expect(warning, findsOneWidget);
+      await reveal(tester, find.byKey(const ValueKey('quick-map-local-body')));
+      expect(fieldText(tester, 'quick-map-local-body'), binary ? '' : 'partial');
+      await reveal(tester, find.text('Body format')); await tester.tap(find.text('Body format')); await tester.pumpAndSettle();
+      await tester.tap(find.text(binary ? 'Hex' : 'Base64').last); await tester.pumpAndSettle();
+      if (binary) {
+        await enter(tester, 'quick-map-local-body', 'zz'); await tapSave(tester);
+        expect(find.byType(QuickMapLocalPage), findsOneWidget);
+        expect(calls.where((call) => call.method == 'profiles.write'), isEmpty);
+        expect(fieldText(tester, 'quick-map-local-body'), 'zz');
+      }
+      await enter(tester, 'quick-map-local-body', binary ? '00 ff 10' : 'AP8Q'); await tapSave(tester);
+      final experimental = json(json(jsonDecode(profileConfig))['experimental']);
+      final rule = rows(json(experimental['http_rewrite'])['map_local']).single;
+      expect(rule['status'], 201); expect(rule['data_type'], 'base64'); expect(rule['data'], 'AP8Q');
+      expect(base64Decode(rule['data'] as String), [0, 255, 16]);
+      expect(calls.where((call) => call.method == 'profiles.write'), hasLength(1));
+      expect(find.byType(QuickMapLocalPage), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final status in [600, 999]) {
+    testWidgets('Quick Map Local saves supported nonstandard status $status', (tester) async {
+      await mount(tester); await open(tester, const RequestDetailPage(id: 'req-1'));
+      await chooseRuleAction(tester, 'Map Local');
+      await enter(tester, 'quick-map-local-status', '1000'); await tapSave(tester);
+      expect(find.text('Status must be between 200 and 999'), findsOneWidget);
+      expect(calls.where((call) => call.method == 'profiles.write'), isEmpty);
+      await enter(tester, 'quick-map-local-status', '$status'); await tapSave(tester);
+      final experimental = json(json(jsonDecode(profileConfig))['experimental']);
+      final rules = rows(json(experimental['http_rewrite'])['map_local']);
+      expect(rules.single['status'], status); expect(rules.single['data'], '{"ok":true}');
+      expect(find.byType(QuickMapLocalPage), findsNothing);
+      expect(calls.where((call) => call.method == 'profiles.write'), hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('RequestDetailPage adds MITM domains once, supports domain-only records, and guards missing profile', (tester) async {
     await mount(tester);
     await open(tester, const RequestDetailPage(id: 'req-1'));
@@ -477,4 +548,60 @@ void main() {
     expect(calls.where((call) => call.method == 'profiles.config' || call.method == 'profiles.write'), isEmpty);
     expect(tester.takeException(), isNull);
   });
+  for (final source in ['Transparent GIF', 'Resource']) {
+    testWidgets('Quick Map Local saves $source with no conflicting body fields', (tester) async {
+      await mount(tester);
+      profileConfig = jsonEncode({'experimental': {'http_rewrite': {'resources': {'payload': {'data': 'stored'}}}}});
+      await open(tester, const RequestDetailPage(id: 'req-1'));
+      await chooseRuleAction(tester, 'Map Local');
+      final sourceRow = find.byKey(const ValueKey('quick-map-local-source'));
+      await reveal(tester, sourceRow); await tester.tap(sourceRow); await tester.pumpAndSettle();
+      await tester.tap(find.text(source).hitTestable().last); await tester.pumpAndSettle();
+      if (source == 'Resource') {
+        final resource = find.byKey(const ValueKey('quick-map-local-resource'));
+        await reveal(tester, resource); await tester.tap(resource); await tester.pumpAndSettle();
+        await tester.tap(find.text('payload').hitTestable().last); await tester.pumpAndSettle();
+      }
+      await captureQuick(tester, source == 'Resource' ? 'quick-map-local-resource' : 'quick-map-local-tiny-gif');
+      await tapSave(tester);
+      final experimental = json(json(jsonDecode(profileConfig))['experimental']);
+      final rule = rows(json(experimental['http_rewrite'])['map_local']).single;
+      expect(rule.containsKey('data'), isFalse);
+      if (source == 'Resource') { expect(rule['resource'], 'payload'); expect(rule.containsKey('data_type'), isFalse); }
+      else { expect(rule['data_type'], 'tiny-gif'); expect(rows(rule['headers']).single['value'], 'image/gif'); }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Quick MITM linking preserves a rejected draft and commits host plus rule atomically', (tester) async {
+    await mount(tester);
+    profileConfig = jsonEncode({'experimental': {'mitm': {'enabled': false, 'hosts': ['-*.example.com']}, 'cache_file': {'enabled': true}}});
+    extra = (call) async => switch (call.method) {
+      'profiles.mitmCheck' => {'enabled': false, 'matched': false},
+      'capture.ca.snapshot' => {'exists': false},
+      _ => null,
+    };
+    await open(tester, const RequestDetailPage(id: 'req-1')); await chooseRuleAction(tester, 'Map Remote');
+    await reveal(tester, find.byKey(const ValueKey('rewrite-mitm-status')));
+    expect(find.text('HTTPS decryption is disabled in this profile.'), findsOneWidget);
+    await flip(tester, 'quick-map-enable-mitm');
+    await captureQuick(tester, 'quick-map-remote-mitm');
+    final before = profileConfig;
+    extra = (call) async {
+      if (call.method == 'profiles.write') throw PlatformException(code: 'conflict', message: 'Revision conflict');
+      return switch (call.method) {'profiles.mitmCheck' => {'enabled': false, 'matched': false}, 'capture.ca.snapshot' => {'exists': false}, _ => null};
+    };
+    await tapSave(tester);
+    expect(find.byType(QuickMapRemotePage), findsOneWidget); expect(profileConfig, before);
+    await reveal(tester, find.byKey(const ValueKey('quick-map-remote-replacement')));
+    expect(fieldText(tester, 'quick-map-remote-replacement'), contains('api.example.com:8443'));
+    extra = null; await tapSave(tester);
+    final experimental = json(json(jsonDecode(profileConfig))['experimental']);
+    expect(json(experimental['mitm']), {'enabled': true, 'hosts': ['api.example.com:8443', '-*.example.com']});
+    expect(json(experimental['http_rewrite'])['map_remote'], hasLength(1));
+    expect(json(experimental['cache_file'])['enabled'], isTrue);
+    expect(calls.where((call) => call.method == 'profiles.write'), hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
+
 }

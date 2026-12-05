@@ -17,6 +17,7 @@ import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.UUID
+import java.util.Properties
 import java.util.zip.ZipInputStream
 
 @RunWith(AndroidJUnit4::class)
@@ -87,8 +88,49 @@ class MitmCertificateTest {
         assertFalse(keyStore.containsAlias(oldAlias))
         assertTrue(keyStore.containsAlias(newAlias))
         assertTrue(runCatching { certificate.publicCertificate(first["revision"] as String) }.isFailure)
-        assertNotEquals(oldCertificate.subjectX500Principal, certificate.publicCertificate(second["revision"] as String).subjectX500Principal)
+        val newCertificate = certificate.publicCertificate(second["revision"] as String)
+        assertNotEquals(oldCertificate.subjectX500Principal, newCertificate.subjectX500Principal)
+        val oldModule = moduleProperties(oldCertificate)
+        val newModule = moduleProperties(newCertificate)
+        assertEquals("bbox_mitm_ca", oldModule.getProperty("id"))
+        assertEquals(oldModule.getProperty("id"), newModule.getProperty("id"))
+        assertEquals("4-${MitmCertificate.fingerprint(oldCertificate).take(12)}", oldModule.getProperty("version"))
+        assertEquals("4-${MitmCertificate.fingerprint(newCertificate).take(12)}", newModule.getProperty("version"))
+        assertNotEquals(oldModule.getProperty("version"), newModule.getProperty("version"))
+        assertEquals((oldCertificate.notBefore.time / 1000).toString(), oldModule.getProperty("versionCode"))
+        assertEquals((newCertificate.notBefore.time / 1000).toString(), newModule.getProperty("versionCode"))
+        assertTrue(newModule.getProperty("description").contains(MitmCertificate.fingerprint(newCertificate)))
         assertEquals(second, MitmCertificate(InstrumentationRegistry.getInstrumentation().targetContext, directory).snapshot())
+    }
+
+    private fun moduleProperties(certificate: X509Certificate): Properties {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bytes = ByteArrayOutputStream().also { MitmCertificateModule.write(context, it, certificate) }.toByteArray()
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: error("module.prop missing")
+                if (entry.name == "module.prop") return Properties().apply { load(zip) }
+                zip.closeEntry()
+            }
+        }
+    }
+
+    @Test fun invalidCertificateMaterialRejectsEveryPreflightCategory() = withCertificate { certificate, directory, _ ->
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        MitmCertificateFixtures(context).use { fixtures ->
+            val base = File(directory, "mitm-authority.json")
+            for ((category, record) in fixtures.invalidRecords) {
+                if (record == null) check(!base.exists() || base.delete()) else base.writeText(record)
+                val error = runCatching { certificate.material() }.exceptionOrNull()
+                assertNotNull("$category must reject MITM material", error)
+                when (category) {
+                    "expired-CA" -> assertTrue(error is java.security.cert.CertificateExpiredException)
+                    "non-CA" -> assertTrue(error!!.message.orEmpty().contains("Invalid MITM CA"))
+                    "mismatched-signing-key" -> assertTrue(error!!.message.orEmpty().contains("do not match"))
+                    "missing-signing-key" -> assertTrue(error!!.message.orEmpty().contains("key is unavailable"))
+                }
+            }
+        }
     }
 
     @Test fun exportsContainOnlyPublicCertificateAndPackagedModuleScripts() = withCertificate { certificate, directory, aliases ->

@@ -7,6 +7,7 @@ import '../components/form.dart';
 import '../common/byte_input.dart';
 import 'breakpoints.dart';
 import 'configuration.dart';
+import 'processing_status.dart';
 
 const _monospace = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.6);
 
@@ -132,9 +133,9 @@ Future<void> createBreakpointFromRequest(
   await (runBusy != null ? runBusy(save) : save());
 }
 
-/// Keeps the opened revision and draft until the native write succeeds.
+/// Retains the draft and uses the shared editor revision for the native write.
 Future<void> _createRewrite(BuildContext context, BoxController box, String listKey,
-    Widget Function(Future<bool> Function(Json)) editor) async {
+    Widget Function(Future<bool> Function(Json), ProfileConfigStore) editor) async {
   if (box.remote) return;
   final profile = box.selectedProfile;
   if (profile == null) { box.messages.add(context.tr('Select a profile first')); return; }
@@ -144,7 +145,6 @@ Future<void> _createRewrite(BuildContext context, BoxController box, String list
     await store.load();
     if (!context.mounted || box.remote || box.sessionRevision != session) return;
     if (!store.ready) throw StateError(store.error ?? 'No profile');
-    final revision = store.revision;
     await openForm<Json>(context, editor((result) async {
       if (box.remote || box.sessionRevision != session || box.selectedProfileId != profile['id']) {
         throw StateError('Configuration changed; reload it before saving');
@@ -152,10 +152,17 @@ Future<void> _createRewrite(BuildContext context, BoxController box, String list
       final rewrite = Map<String, dynamic>.of(json(store.value(HttpRewriteConfigPage.path)));
       rewrite[listKey] = [...store.items([...HttpRewriteConfigPage.path, listKey]), json(result['rule'])];
       if (result['enableRewrite'] == true) rewrite['enabled'] = true;
-      final saved = await store.set(HttpRewriteConfigPage.path, rewrite, expectedRevision: revision, rethrowFailure: true);
+      final experimental = Map<String, dynamic>.of(json(store.value(const ['experimental'])))..['http_rewrite'] = rewrite;
+      if (result['enableMitmHost'] case final String host when host.isNotEmpty) {
+        final mitm = Map<String, dynamic>.of(json(experimental['mitm']));
+        mitm['enabled'] = true;
+        mitm['hosts'] = [host, ...((mitm['hosts'] as List?) ?? []).where((value) => value != host)];
+        experimental['mitm'] = mitm;
+      }
+      final saved = await store.set(const ['experimental'], experimental, expectedRevision: store.revision, rethrowFailure: true);
       if (saved && context.mounted) box.messages.add(context.tr(listKey == 'map_local' ? 'Map Local rule added' : 'Map Remote rule added'));
       return saved;
-    }));
+    }, store));
   } catch (failure) { if (context.mounted) box.report(failure); }
   finally { store.dispose(); }
 }
@@ -163,7 +170,8 @@ Future<void> _createRewrite(BuildContext context, BoxController box, String list
 Future<void> createMapLocalFromRequest(BuildContext context, BoxController box,
     Json request, Json response, Json responsePreview, {BusyRunner? runBusy}) async {
   final initial = buildMapLocalInitial(request, response, responsePreview);
-  await _createRewrite(context, box, 'map_local', (save) => QuickMapLocalPage(
+  await _createRewrite(context, box, 'map_local', (save, store) => QuickMapLocalPage(
+    store: store, url: request['url'] as String?, resources: json(store.value(const ['experimental', 'http_rewrite', 'resources'])).keys.toList(),
     pattern: initial.pattern, status: initial.status, contentType: initial.contentType,
     body: initial.body, onSave: save,
     previewIncomplete: responsePreview['hasMore'] == true || responsePreview['truncated'] == true || response['bodyTruncated'] == true || response['bodyComplete'] == false ||
@@ -174,7 +182,8 @@ Future<void> createMapLocalFromRequest(BuildContext context, BoxController box,
 Future<void> createMapRemoteFromRequest(BuildContext context, BoxController box,
     Json request, {BusyRunner? runBusy}) async {
   final initial = buildMapRemoteInitial(request);
-  await _createRewrite(context, box, 'map_remote', (save) => QuickMapRemotePage(
+  await _createRewrite(context, box, 'map_remote', (save, store) => QuickMapRemotePage(
+    store: store, url: request['url'] as String?,
     pattern: initial.pattern, replacement: initial.replacement, onSave: save,
     https: (request['url'] as String? ?? '').startsWith('https://')));
 }
@@ -226,7 +235,7 @@ class QuickMapLocalPage extends StatefulWidget {
     required this.status,
     required this.contentType,
     required this.body,
-    this.onSave, this.previewIncomplete = false, this.https = false,
+    this.onSave, this.previewIncomplete = false, this.https = false, this.store, this.url, this.resources = const [],
   });
 
   final String pattern;
@@ -235,6 +244,9 @@ class QuickMapLocalPage extends StatefulWidget {
   final String body;
   final Future<bool> Function(Json)? onSave;
   final bool previewIncomplete, https;
+  final ProfileConfigStore? store;
+  final String? url;
+  final List<String> resources;
 
   @override State<QuickMapLocalPage> createState() => _QuickMapLocalPageState();
 }
@@ -245,6 +257,9 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
   late final _contentType = TextEditingController(text: widget.contentType);
   late final _body = TextEditingController(text: widget.body);
   String _format = 'Text';
+  String _bodySource = 'Inline body';
+  String? _resource;
+  bool _enableMitmHost = false;
   bool _enableRewrite = true;
   bool _dirty = false;
   bool _saving = false;
@@ -273,6 +288,7 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
     if (pattern.isEmpty) {
       issue = 'Enter a valid regular expression';
     }
+    if (_bodySource == 'Resource' && !widget.resources.contains(_resource)) issue ??= 'Choose a resource';
     issue ??= (status == null || status < 200 || status > 999) ? 'Status must be between 200 and 999' : null;
     if (issue != null) {
       setState(() => _issue = issue);
@@ -282,11 +298,14 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
     try {
       final result = <String, dynamic>{
       'enableRewrite': _enableRewrite,
+      if (_enableMitmHost && widget.url != null) 'enableMitmHost': extractCaptureHost(const {}, {'url': widget.url}),
       'rule': {
         'pattern': pattern,
         'status': status,
-        'data_type': _format == 'Text' ? 'text' : 'base64',
-        'data': _format == 'Text' ? _body.text : base64Encode(parseByteInput(_format, _body.text)),
+        if (_bodySource == 'Resource') 'resource': _resource
+        else if (_bodySource == 'Transparent GIF') 'data_type': 'tiny-gif'
+        else ...{'data_type': _format == 'Text' ? 'text' : 'base64',
+          'data': _format == 'Text' ? _body.text : base64Encode(parseByteInput(_format, _body.text))},
         if (contentType.isNotEmpty) 'headers': [{'name': 'Content-Type', 'value': contentType}],
       },
       };
@@ -303,9 +322,14 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
       onSave: _save, saving: _saving,
       error: _issue == null ? null : context.tr(_issue!),
       children: [
-        if (widget.https) ListFooter(text: context.tr('HTTPS rules require HTTPS decryption and a trusted MITM certificate for this host.')),
         if (widget.previewIncomplete) ListFooter(text: context.tr('The captured preview is incomplete or binary. Supply the complete replacement body.')),
-        ListItem<String>.options(title: Text(context.tr('Body format')), options: byteInputFormats, value: _format,
+        ListItem<String>.options(key: const ValueKey('quick-map-local-source'), title: Text(context.tr('Body source')),
+          options: const ['Inline body', 'Transparent GIF', 'Resource'], value: _bodySource, textBuilder: context.tr,
+          onChanged: (value) => _changed(() { _bodySource = value; if (value == 'Transparent GIF') _contentType.text = 'image/gif'; })),
+        if (_bodySource == 'Resource') ListItem<String>.options(key: const ValueKey('quick-map-local-resource'), title: Text(context.tr('Resource')),
+          options: ['', ...widget.resources], value: _resource ?? '', textBuilder: (value) => value.isEmpty ? context.tr('Choose a resource') : value,
+          onChanged: (value) => _changed(() => _resource = value.isEmpty ? null : value)),
+        if (_bodySource == 'Inline body') ListItem<String>.options(title: Text(context.tr('Body format')), options: byteInputFormats, value: _format,
           textBuilder: context.tr, onChanged: (value) {
             try {
               final next = formatByteInput(value, parseByteInput(_format, _body.text));
@@ -358,7 +382,7 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
             trailing: Switch(value: _enableRewrite, onChanged: (value) => _changed(() => _enableRewrite = value)),
           ),
         ]),
-        Padding(
+        if (_bodySource == 'Inline body') Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: BoxField(
             label: context.tr('Body'),
@@ -378,17 +402,26 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
             ),
           ),
         ),
+        if (widget.https) ...[
+          if (widget.store != null) RewriteMitmNotice(store: widget.store!, url: widget.url)
+          else ListFooter(text: context.tr('HTTPS rules require HTTPS decryption and a trusted MITM certificate for this host.')),
+          if (widget.url != null) ListItem.toggle(key: const ValueKey('quick-map-enable-mitm'), title: Text(context.tr('Add captured host and enable HTTPS decryption')),
+            subtitle: Text(extractCaptureHost(const {}, {'url': widget.url})), value: _enableMitmHost,
+            onChanged: _saving ? null : (value) => _changed(() => _enableMitmHost = value)),
+        ],
       ],
     ),
   );
 }
 
 class QuickMapRemotePage extends StatefulWidget {
-  const QuickMapRemotePage({super.key, required this.pattern, required this.replacement, this.onSave, this.https = false});
+  const QuickMapRemotePage({super.key, required this.pattern, required this.replacement, this.onSave, this.https = false, this.store, this.url});
   final String pattern;
   final String replacement;
   final Future<bool> Function(Json)? onSave;
   final bool https;
+  final ProfileConfigStore? store;
+  final String? url;
   @override State<QuickMapRemotePage> createState() => _QuickMapRemotePageState();
 }
 
@@ -396,6 +429,7 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
   late final _pattern = TextEditingController(text: widget.pattern);
   late final _replacement = TextEditingController(text: widget.replacement);
   bool _preserveHost = false;
+  bool _enableMitmHost = false;
   bool _enableRewrite = true;
   bool _dirty = false;
   bool _saving = false;
@@ -432,6 +466,7 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
     try {
       final result = <String, dynamic>{
       'enableRewrite': _enableRewrite,
+      if (_enableMitmHost && widget.url != null) 'enableMitmHost': extractCaptureHost(const {}, {'url': widget.url}),
       'rule': {
         'pattern': pattern,
         'replacement': replacement,
@@ -451,7 +486,6 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
       onSave: _save, saving: _saving,
       error: _issue == null ? null : context.tr(_issue!),
       children: [
-        if (widget.https) ListFooter(text: context.tr('HTTPS rules require HTTPS decryption and a trusted MITM certificate for this host.')),
         generateSection(
           footer: context.tr('Captured regex groups like \$1 can be referenced in the target URL.'),
           items: [
@@ -495,6 +529,13 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
             ),
           ],
         ),
+        if (widget.https) ...[
+          if (widget.store != null) RewriteMitmNotice(store: widget.store!, url: widget.url)
+          else ListFooter(text: context.tr('HTTPS rules require HTTPS decryption and a trusted MITM certificate for this host.')),
+          if (widget.url != null) ListItem.toggle(key: const ValueKey('quick-map-enable-mitm'), title: Text(context.tr('Add captured host and enable HTTPS decryption')),
+            subtitle: Text(extractCaptureHost(const {}, {'url': widget.url})), value: _enableMitmHost,
+            onChanged: _saving ? null : (value) => _changed(() => _enableMitmHost = value)),
+        ],
       ],
     ),
   );

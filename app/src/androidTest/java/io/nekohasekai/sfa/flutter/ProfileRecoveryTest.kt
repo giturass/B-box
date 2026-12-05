@@ -315,27 +315,129 @@ class ProfileRecoveryTest {
         val original = profiles.read(id)
         val running = BoxService.dashboardConfig.value
         assertNotNull(running)
+        val before = profiles.get(id)
+        val mitm = """{"experimental":{"mitm":{"enabled":true,"hosts":["offline.test"]}}}"""
+        val candidate = profiles.save(mapOf("name" to "Unavailable CA candidate", "content" to mitm))
+        val profileFile = File(before.typed.path)
         try {
-            for (broken in listOf<String?>(null, "invalid certificate record")) {
-                synchronized(MitmCertificate.accessLock) {
-                    if (broken == null) check(!file.exists() || file.delete()) else {
-                        check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
-                        file.writeText(broken)
+            MitmCertificateFixtures(activity).use { fixtures ->
+                for ((category, broken) in fixtures.invalidRecords) {
+                    synchronized(MitmCertificate.accessLock) {
+                        if (broken == null) check(!file.exists() || file.delete()) else {
+                            check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
+                            file.writeText(broken)
+                        }
+                    }
+                    val contentFailure = runCatching { profiles.writeContent(id, mitm, BoxProfiles.revision(original)) }.exceptionOrNull()
+                    assertNotNull("$category must reject the live content edit", contentFailure)
+                    val saveFailure = runCatching {
+                        profiles.save(mapOf("id" to id, "name" to "Rejected CA edit", "content" to mitm,
+                            "revision" to BoxProfiles.revision(original)))
+                    }.exceptionOrNull()
+                    assertNotNull("$category must reject the live profile form", saveFailure)
+                    assertEquals(before.name, profiles.get(id).name)
+                    assertEquals(before.typed.lastUpdated.time, profiles.get(id).typed.lastUpdated.time)
+                    val selectFailure = runCatching { profiles.select(candidate) { activity.serviceStatus.value } }.exceptionOrNull()
+                    assertNotNull("$category must reject profile selection", selectFailure)
+                    assertEquals(id, Settings.selectedProfile)
+                    assertEquals(original, profiles.read(id))
+
+                    // Deliberately bypass editor preflight to exercise the real
+                    // service command's CorePreflightException recovery branch.
+                    try {
+                        ProfileContent.mutex.withLock {
+                            ProfileContent.snapshotMutex.withLock { ProfileContent.write(profileFile, mitm) }
+                        }
+                        val reloadFailure = runCatching { Libbox.newStandaloneCommandClient().serviceReload() }.exceptionOrNull()
+                        assertNotNull("$category must fail direct native reload", reloadFailure)
+                        assertEquals(Status.Started, activity.serviceStatus.value)
+                        assertEquals(Status.Started, BoxService.currentStatus)
+                        assertTrue("$category preflight must preserve the running core generation", running === BoxService.dashboardConfig.value)
+                    } finally {
+                        ProfileContent.mutex.withLock {
+                            ProfileContent.snapshotMutex.withLock { ProfileContent.write(profileFile, original) }
+                        }
                     }
                 }
-                val failure = runCatching {
-                    profiles.writeContent(id,
-                        """{"experimental":{"mitm":{"enabled":true,"hosts":["offline.test"]}}}""",
-                        BoxProfiles.revision(original))
-                }.exceptionOrNull()
-                assertNotNull("Unavailable CA must reject the live edit", failure)
-                assertEquals(original, profiles.read(id))
-                assertEquals(Status.Started, activity.serviceStatus.value)
-                assertEquals(Status.Started, BoxService.currentStatus)
-                assertTrue("CA preflight must preserve the running core generation", running === BoxService.dashboardConfig.value)
             }
         } finally {
             synchronized(MitmCertificate.accessLock) {
+                if (saved != null) file.writeBytes(saved) else check(!file.exists() || file.delete())
+            }
+            ProfileManager.get(candidate)?.let { ProfileManager.delete(it); File(it.typed.path).delete() }
+        }
+    }
+
+    @Test fun certificateBridgeGenerationAndSnapshotsReportActualProcessingState() = withRunningProfile { activity, profiles, id ->
+        val file = File(activity.noBackupFilesDir, "http-debug/mitm-authority.json")
+        val authority = MitmCertificate(activity)
+        authority.snapshot() // Resolve a possible AtomicFile recovery before backing up.
+        val saved = file.takeIf { it.exists() }?.readBytes()
+        val original = profiles.read(id)
+        var generatedAlias: String? = null
+        val bridge = BoxCapture(activity)
+        val methodBridge = NativeBridgeFixture.create(activity)
+        try {
+            // Hide the old public record so the fixture generation cannot delete
+            // an existing user's Keystore alias during rotation.
+            synchronized(MitmCertificate.accessLock) { check(!file.exists() || file.delete()) }
+            val empty = bridge.invoke("capture.ca.snapshot", emptyMap()) as Map<*, *>
+            assertEquals(false, empty["captureActive"])
+            assertEquals(false, empty["mitmActive"])
+            val generated = bridge.invoke("capture.ca.generate", mapOf("revision" to empty["revision"])) as Map<*, *>
+            generatedAlias = JSONObject(file.readText()).getString("alias")
+            assertEquals(true, generated["exists"])
+            assertEquals(false, generated["captureActive"])
+            assertEquals(false, generated["mitmActive"])
+            val revision = generated["revision"]
+            profiles.writeContent(id, """{"experimental":{"mitm":{"enabled":true,"hosts":["offline.test"],"packages":["io.ericlee.bfa"]}}}""",
+                BoxProfiles.revision(original))
+            val profileRevision = BoxProfiles.revision(profiles.read(id))
+            val checkArgs = mapOf("id" to id, "revision" to profileRevision, "url" to "https://offline.test/",
+                "packages" to listOf("io.ericlee.bfa"))
+            val coverage = methodBridge.invoke("profiles.mitmCheck", checkArgs) as Map<*, *>
+            assertEquals(true, coverage["enabled"])
+            assertEquals(true, coverage["matched"])
+            assertEquals(true, coverage["packageRestricted"])
+            assertEquals(listOf("io.ericlee.bfa"), coverage["packages"])
+            val outside = methodBridge.invoke("profiles.mitmCheck", checkArgs + ("packages" to listOf("other.app"))) as Map<*, *>
+            assertEquals(false, outside["matched"])
+            assertTrue(runCatching { methodBridge.invoke("profiles.mitmCheck", checkArgs + ("revision" to BoxProfiles.revision(original))) }.isFailure)
+            val scriptStatus = methodBridge.invoke("scripts.status") as Map<*, *>
+            for (key in listOf("httpScriptsRunning", "cronScriptsRunning", "eventScriptsRunning", "genericScriptsRunning", "streamScriptsRunning")) {
+                assertTrue("Missing native script status count: $key", scriptStatus[key] is Number)
+                assertEquals(0, (scriptStatus[key] as Number).toInt())
+            }
+            val processing = bridge.invoke("capture.ca.snapshot", emptyMap()) as Map<*, *>
+            assertEquals(false, processing["captureActive"])
+            assertEquals(true, processing["mitmActive"])
+            assertTrue(runCatching { bridge.invoke("capture.ca.generate", mapOf("revision" to revision)) }.isFailure)
+            assertEquals(revision, authority.snapshot()["revision"])
+
+            val captures = File(activity.noBackupFilesDir, "http-debug/captures")
+            BoxService.dashboardServer!!.startUICapture(captures.absolutePath, "{}", "", null)
+            val recording = bridge.invoke("capture.ca.snapshot", emptyMap()) as Map<*, *>
+            assertEquals(true, recording["captureActive"])
+            assertEquals(true, recording["mitmActive"])
+            assertTrue(runCatching { bridge.invoke("capture.ca.generate", mapOf("revision" to revision)) }.isFailure)
+            Libbox.stopUICapture()
+            val stopped = bridge.invoke("capture.ca.snapshot", emptyMap()) as Map<*, *>
+            assertEquals(false, stopped["captureActive"])
+            assertEquals(true, stopped["mitmActive"])
+            profiles.writeContent(id, original, BoxProfiles.revision(profiles.read(id)))
+            val inactive = bridge.invoke("capture.ca.snapshot", emptyMap()) as Map<*, *>
+            assertEquals(false, inactive["captureActive"])
+            assertEquals(false, inactive["mitmActive"])
+        } finally {
+            Libbox.stopUICapture()
+            // Stop the service before replacing the fixture material even if a
+            // preceding assertion failed while the MITM engine was active.
+            withContext(Dispatchers.Main) { activity.stopService() }
+            withTimeout(15_000) { activity.serviceStatus.first { it == Status.Stopped } }
+            methodBridge.close()
+            bridge.close()
+            synchronized(MitmCertificate.accessLock) {
+                generatedAlias?.let { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(it) } }
                 if (saved != null) file.writeBytes(saved) else check(!file.exists() || file.delete())
             }
         }
@@ -589,6 +691,72 @@ class ProfileRecoveryTest {
             } finally {
                 updates.close()
                 profiles.writeContent(id, "{}", BoxProfiles.revision(profiles.read(id)))
+            }
+        }
+    }
+
+    @Test fun scriptStorageBridgeRejectsActiveServiceAndClearsOnlySelectedNamespace() = withRunningProfile { activity, profiles, id ->
+        val namespace = "android-storage-bridge-${UUID.randomUUID()}"
+        val otherNamespace = "$namespace-other"
+        val captures = File(activity.noBackupFilesDir, "http-debug/captures")
+        val storage = File(captures, "script-storage")
+        val selectedFile = File(storage, "$namespace.json")
+        val otherFile = File(storage, "$otherNamespace.json")
+        val pending = File(storage, ".pending")
+        var previousPending: ByteArray? = null
+        var wrotePending = false
+        val generic = JSONArray()
+        for (name in listOf(namespace, otherNamespace)) {
+            generic.put(JSONObject().put("storage_namespace", name).put("source",
+                "if(!${'$'}persistentStore.write('native-value','key')) throw Error('storage failed'); ${'$'}done('stored');"))
+        }
+        val config = JSONObject().put("experimental", JSONObject().put("scripts",
+            JSONObject().put("enabled", true).put("generic", generic))).toString()
+        fun names(snapshot: String): Map<String, JSONObject> {
+            val items = JSONObject(snapshot).getJSONArray("namespaces")
+            return (0 until items.length()).associate { index ->
+                val item = items.getJSONObject(index)
+                item.getString("name") to item.getJSONObject("values")
+            }
+        }
+        try {
+            profiles.writeContent(id, config, BoxProfiles.revision(profiles.read(id)))
+            for (index in 0..1) {
+                val task = BoxService.dashboardServer!!.newUIScriptTask("generic", index)
+                val result = try { JSONObject(task.run()) } finally { task.close(); task.join() }
+                assertEquals("", result.getString("error"))
+            }
+            val originalOther = otherFile.readBytes()
+            check(!pending.exists() || pending.isFile)
+            previousPending = pending.takeIf { it.exists() }?.readBytes()
+            pending.writeText("unrelated pending marker")
+            wrotePending = true
+            for ((ui, service) in listOf(Status.Started to Status.Started, Status.Stopped to Status.Started, Status.Started to Status.Stopped)) {
+                assertTrue(runCatching { BoxScriptStorage.invoke(captures.absolutePath, ui, service) }.isFailure)
+                assertTrue(runCatching { BoxScriptStorage.invoke(captures.absolutePath, ui, service, namespace) }.isFailure)
+            }
+            // Exercise the core's second gate, independent of the bridge status.
+            assertTrue(runCatching { Libbox.clearUIScriptStorage(captures.absolutePath, namespace) }.isFailure)
+            assertTrue(selectedFile.isFile)
+            withContext(Dispatchers.Main) { activity.stopService() }
+            withTimeout(15_000) { activity.serviceStatus.first { it == Status.Stopped } }
+            val before = names(BoxScriptStorage.invoke(captures.absolutePath, activity.serviceStatus.value, BoxService.currentStatus))
+            assertEquals("native-value", before.getValue(namespace).getString("key"))
+            assertEquals("native-value", before.getValue(otherNamespace).getString("key"))
+            val after = names(BoxScriptStorage.invoke(captures.absolutePath, activity.serviceStatus.value, BoxService.currentStatus, namespace))
+            assertFalse(after.containsKey(namespace))
+            assertFalse(selectedFile.exists())
+            assertEquals("native-value", after.getValue(otherNamespace).getString("key"))
+            assertArrayEquals(originalOther, otherFile.readBytes())
+            assertEquals("unrelated pending marker", pending.readText())
+            assertTrue(pending.isFile)
+        } finally {
+            withContext(Dispatchers.Main) { activity.stopService() }
+            withTimeout(15_000) { activity.serviceStatus.first { it == Status.Stopped } }
+            Libbox.clearUIScriptStorage(captures.absolutePath, namespace)
+            Libbox.clearUIScriptStorage(captures.absolutePath, otherNamespace)
+            if (wrotePending) {
+                previousPending?.let(pending::writeBytes) ?: pending.delete()
             }
         }
     }
@@ -2907,6 +3075,91 @@ class ProfileRecoveryTest {
         } finally { document.delete() }
     }
 
+    @Test fun moduleAttachmentDocumentNamesSurviveNativeImportAndExecution() {
+        var pickedDocument: String? = null
+        withRunningProfile(requestUi = { method, _ ->
+            check(method == "document.pick") { "Unexpected module UI operation: $method" }
+            checkNotNull(pickedDocument)
+        }) { activity, profiles, id ->
+            val bridge = NativeBridgeFixture.create(activity)
+            val documents = File(activity.cacheDir, "module-attachments-${UUID.randomUUID()}").apply { mkdirs() }
+            try {
+                val names = listOf("a#b.js", "a?b.js", "a%b.js", "a:b.js")
+                val attachments = JSONObject()
+                val generic = JSONArray()
+                for (name in names) {
+                    val document = File(documents, name).apply { writeText("${'$'}done({file:${JSONObject.quote(name)}});") }
+                    val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.cache", document)
+                    assertEquals("content", uri.scheme)
+                    pickedDocument = uri.toString()
+                    // The picker result enters the same native MethodChannel path
+                    // as SAF; ContentResolver and DISPLAY_NAME remain real.
+                    val imported = bridge.invoke("profiles.moduleFile", mapOf("attachment" to true)) as Map<*, *>
+                    assertEquals(name, imported["name"])
+                    assertArrayEquals(document.readBytes(), android.util.Base64.decode(imported["base64"] as String, android.util.Base64.NO_WRAP))
+                    attachments.put(name, imported["base64"])
+                    generic.put(JSONObject().put("name", name).put("script_path", name))
+                }
+                val content = JSONObject().put("format", "b-box-module").put("version", 1)
+                    .put("name", "Native attachment fixture").put("scripts", JSONObject().put("generic", generic)).toString()
+                val module = JSONObject().put("id", "native-attachments").put("enabled", true)
+                    .put("content", content).put("attachments", attachments)
+                val description = JSONObject(bridge.invoke("profiles.moduleDescribe", mapOf("module" to module.toString())) as String)
+                assertEquals("", description.optString("error"))
+                assertTrue(description.getBoolean("supported"))
+                val profile = JSONObject().put("experimental", JSONObject()
+                    .put("scripts", JSONObject().put("enabled", true))
+                    .put("modules", JSONArray().put(module))).toString()
+                profiles.writeContent(id, profile, BoxProfiles.revision(profiles.read(id)))
+                val revision = BoxProfiles.revision(profiles.read(id))
+                for ((index, name) in names.withIndex()) {
+                    val result = bridge.invoke("scripts.run", mapOf("requestId" to "attachment-$index", "profileId" to id,
+                        "revision" to revision, "type" to "generic", "index" to index)) as Map<*, *>
+                    assertEquals("", result["error"])
+                    assertEquals(name, JSONObject(result["result"] as String).getString("file"))
+                }
+                assertEquals(Status.Started, activity.serviceStatus.value)
+            } finally {
+                bridge.close()
+                documents.deleteRecursively()
+            }
+        }
+    }
+
+    @Test fun nativeProfileDeletionRemovesOnlyItsPanelCacheAfterSuccessfulDelete() = withRunningProfile { activity, profiles, id ->
+        val bridge = NativeBridgeFixture.create(activity)
+        val cache = BoxPanelCache(activity.cacheDir)
+        val selectedCache = File(activity.cacheDir, "bbox-panels-$id.json")
+        val other = profiles.save(mapOf("name" to "Panel deletion fixture", "content" to "{}"))
+        val otherFile = File(profiles.get(other).typed.path)
+        val otherCache = File(activity.cacheDir, "bbox-panels-$other.json")
+        val running = BoxService.dashboardConfig.value
+        try {
+            cache.save(id, BoxProfiles.revision(profiles.read(id)), "selected", "Keep", """{"title":"Keep selected"}""")
+            cache.save(other, BoxProfiles.revision(profiles.read(other)), "deleted", "Remove", """{"title":"Remove unused"}""")
+            val selectedBytes = selectedCache.readBytes()
+            val otherBytes = otherCache.readBytes()
+            assertTrue(runCatching { bridge.invoke("profiles.delete", mapOf("id" to id)) }.isFailure)
+            assertNotNull(ProfileManager.get(id))
+            assertArrayEquals(selectedBytes, selectedCache.readBytes())
+            assertArrayEquals(otherBytes, otherCache.readBytes())
+
+            bridge.invoke("profiles.delete", mapOf("id" to other))
+            assertNull(ProfileManager.get(other))
+            assertFalse(otherFile.exists())
+            assertFalse(otherCache.exists())
+            assertArrayEquals(selectedBytes, selectedCache.readBytes())
+            assertEquals(id, Settings.selectedProfile)
+            assertEquals(Status.Started, activity.serviceStatus.value)
+            assertSame(running, BoxService.dashboardConfig.value)
+        } finally {
+            bridge.close()
+            ProfileManager.get(other)?.let { profiles.delete(other) }
+            cache.remove(id)
+            cache.remove(other)
+        }
+    }
+
     @Test fun localResourceImportsKeepRevisionsRecoverFailuresAndCleanCancelledCopies() = withRunningProfile { activity, profiles, id ->
         val directory = File(profiles.get(id).typed.path).parentFile!!
         val importedFiles = mutableListOf<File>()
@@ -2990,7 +3243,10 @@ class ProfileRecoveryTest {
         } finally { importedFiles.forEach { it.delete() } }
     }
 
-    private fun withNativeHost(block: (BoxHost) -> Unit) {
+    private fun withNativeHost(
+        requestUi: suspend (String, Any?) -> Any? = { method, _ -> error("Unexpected UI request in native fixture: $method") },
+        block: (BoxHost) -> Unit,
+    ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val packageName = instrumentation.targetContext.packageName
         // The production Activity runs in :ui. Keep its UID foreground, then exercise
@@ -3000,7 +3256,7 @@ class ProfileRecoveryTest {
         )).use { it.readBytes() }
         lateinit var host: BoxHost
         instrumentation.runOnMainSync {
-            host = BoxHost(instrumentation.targetContext) { method, _ -> error("Unexpected UI request in native fixture: $method") }
+            host = BoxHost(instrumentation.targetContext, requestUi = requestUi)
             // Mirror BoxBridge's model wiring; host.close() cancels this collector.
             val logs = ViewModelProvider(host)[LogViewModel::class.java]
             host.lifecycleScope.launch {
@@ -3019,6 +3275,7 @@ class ProfileRecoveryTest {
 
     private fun withRunningProfile(
         url: String = "",
+        requestUi: suspend (String, Any?) -> Any? = { method, _ -> error("Unexpected UI request in native fixture: $method") },
         block: suspend (BoxHost, BoxProfiles, Long) -> Unit,
     ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -3027,7 +3284,7 @@ class ProfileRecoveryTest {
                 instrumentation.uiAutomation.executeShellCommand("pm grant ${instrumentation.targetContext.packageName} android.permission.POST_NOTIFICATIONS"),
             ).use { it.readBytes() }
         }
-        withNativeHost { activity ->
+        withNativeHost(requestUi = requestUi) { activity ->
             runBlocking(Dispatchers.IO) {
                 Settings.dataStore.initialize()
                 val oldSelection = Settings.selectedProfile

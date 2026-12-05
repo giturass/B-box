@@ -45,7 +45,7 @@ jobs:
         run: go test -race -ldflags=-checklinkname=0 ./dns/transport ./option -count=1 -timeout=3m
       - name: Native B-box modules, HTTP, routed IP and LAN tests against the matching core
         working-directory: core
-        run: go test -tags=with_xhttp -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUI' -count=1
+        run: go test -json -tags=with_xhttp -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUI' -count=1
       - name: Configuration node tests with the protocols of the shipped core
         working-directory: core
         run: go test -ldflags=-checklinkname=0 -tags=with_xhttp,with_quic,with_wireguard,with_utls,with_clash_api ./experimental/libbox -run '^TestUINode' -count=1
@@ -64,7 +64,7 @@ jobs:
           go test -race -tags=with_xhttp,with_quic,with_wireguard -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUIWARP' -count=1 -timeout=3m
       - name: Routed probe, script, rule set, captured body and replay lifecycle race tests
         working-directory: core
-        run: go test -race -tags=with_xhttp -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUI(Egress|Route|HTTP|Profile|Processing|RuleSet|CaptureBody|CaptureReplay)' -count=1
+        run: go test -json -race -tags=with_xhttp -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUI(Egress|Route|HTTP|Profile|Processing|RuleSet|CaptureBody|CaptureReplay|MITM)' -count=1
       - name: Remote rule set update serialization and cache failure race tests
         working-directory: core
         run: go test -race -ldflags=-checklinkname=0 ./route/rule -run '^TestBboxRuleSet' -count=1
@@ -109,7 +109,10 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Flutter interaction and layout tests
         working-directory: flutter
-        run: flutter test --reporter expanded test packages/prism_ui/test
+        shell: bash
+        run: |
+          mkdir -p build
+          flutter test --machine test packages/prism_ui/test | tee build/test-results.jsonl
       - name: Build Flutter Android libraries
         working-directory: flutter
         run: flutter build aar --no-profile --target-platform android-arm64
@@ -120,6 +123,7 @@ jobs:
           path: |
             flutter/test/failures/
             flutter/build/screenshots/
+            flutter/build/test-results.jsonl
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:

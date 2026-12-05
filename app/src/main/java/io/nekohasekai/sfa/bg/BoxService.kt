@@ -1,20 +1,11 @@
 package io.nekohasekai.sfa.bg
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
-import android.os.PowerManager
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.MutableLiveData
 import io.nekohasekai.libbox.CommandServer
@@ -26,7 +17,6 @@ import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.R
-import io.nekohasekai.sfa.compose.MainActivity
 import io.nekohasekai.sfa.constant.Action
 import io.nekohasekai.sfa.constant.Alert
 import io.nekohasekai.sfa.constant.Status
@@ -118,25 +108,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     }
 
     private var receiverRegistered = false
-    private val receiver =
-        object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                when (intent.action) {
-                    Action.SERVICE_CLOSE -> {
-                        stopService()
-                    }
-
-                    PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
-                        serviceUpdateIdleMode()
-                    }
-
-                    Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> {
-                        runCatching { Libbox.setUIScriptTimeZone(TimeZone.getDefault().id) }
-                            .onFailure { Log.w("BoxService", "Unable to refresh script timezone", it) }
-                    }
-                }
-            }
-        }
+    private val receiver = BoxServiceReceiver(
+        closeService = { stopService() },
+        updateIdleMode = { serviceUpdateIdleMode() },
+    )
 
     private fun startCommandServer() {
         Libbox.promoteOOMDraft()
@@ -412,12 +387,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
             ContextCompat.registerReceiver(
                 service,
                 receiver,
-                IntentFilter().apply {
-                    addAction(Action.SERVICE_CLOSE)
-                    addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
-                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
-                    addAction(Intent.ACTION_TIME_CHANGED)
-                },
+                receiver.filter(),
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             receiverRegistered = true
@@ -456,52 +426,9 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         stopService()
     }
 
-    internal fun sendNotification(notification: Notification) {
-        val channel = "notification-${notification.typeID}"
-        val builder =
-            NotificationCompat.Builder(service, channel).setShowWhen(false)
-                .setContentTitle(notification.title).setContentText(notification.body)
-                .setOnlyAlertOnce(true).setSmallIcon(R.drawable.ic_menu)
-                .setCategory(NotificationCompat.CATEGORY_EVENT)
-                .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true)
-        if (!notification.subtitle.isNullOrBlank()) {
-            builder.setContentInfo(notification.subtitle)
-        }
-        if (!notification.openURL.isNullOrBlank()) {
-            builder.setContentIntent(
-                PendingIntent.getActivity(
-                    service,
-                    0,
-                    Intent(
-                        service,
-                        MainActivity::class.java,
-                    ).apply {
-                        setAction(Action.OPEN_URL).setData(Uri.parse(notification.openURL))
-                        setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                    },
-                    ServiceNotification.flags,
-                ),
-            )
-        }
-        GlobalScope.launch(Dispatchers.Main) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Application.notification.createNotificationChannel(
-                    NotificationChannel(
-                        channel,
-                        notification.typeName,
-                        NotificationManager.IMPORTANCE_HIGH,
-                    ),
-                )
-            }
-            Application.notification.notify(notification.identifier, notification.typeID, builder.build())
-        }
-    }
+    internal fun sendNotification(notification: Notification) = ScriptNotifications.post(service, notification)
 
-    internal fun cancelNotification(identifier: String, typeID: Int) {
-        GlobalScope.launch(Dispatchers.Main) {
-            Application.notification.cancel(identifier, typeID)
-        }
-    }
+    internal fun cancelNotification(identifier: String, typeID: Int) = ScriptNotifications.cancel(service, identifier, typeID)
 
     override fun triggerNativeCrash() {
         Thread {

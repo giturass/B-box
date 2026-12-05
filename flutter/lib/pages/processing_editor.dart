@@ -52,8 +52,9 @@ class ProcessingScope extends StatelessWidget {
 
 /// Edits the native fields while retaining fields the form does not understand.
 class ProcessingRuleEditor extends StatefulWidget {
-  const ProcessingRuleEditor({super.key, required this.title, required this.kind, required this.initial, required this.onSave});
+  const ProcessingRuleEditor({super.key, required this.title, required this.kind, required this.initial, required this.onSave, this.resources = const []});
   final String title, kind;
+  final List<String> resources;
   final dynamic initial;
   final Future<bool> Function(dynamic) onSave;
   @override State<ProcessingRuleEditor> createState() => _ProcessingRuleEditorState();
@@ -82,12 +83,16 @@ class _ProcessingRuleEditorState extends State<ProcessingRuleEditor> {
     subtitle: _inputPreview(value[key]),
     keyboardType: number ? TextInputType.number : TextInputType.text,
     validator: number ? (input) => input == null || input.isEmpty || int.tryParse(input) != null ? null : context.tr('Invalid value') : null,
-    onChanged: (input) { if (input != null) put(key, input.isEmpty ? null : number ? int.parse(input) : input); });
+    onChanged: (input) {
+      if (input == null) return;
+      if (key == 'data' && input.isNotEmpty) put('resource', null);
+      put(key, input.isEmpty ? null : number ? int.parse(input) : input);
+    });
   Widget toggle(String key, String label) => ListItem.toggle(title: Text(context.tr(label)), value: value[key] == true, onChanged: (next) => put(key, next));
   Widget choice(String key, String label, List<String> options, {String? fallback}) {
     final current = value[key] as String? ?? fallback ?? options.first;
     return ListItem<String>.options(title: Text(context.tr(label)), value: current, options: {...options, current}.toList(),
-      textBuilder: context.tr, onChanged: (next) => put(key, next));
+      textBuilder: context.tr, onChanged: (next) { if (key == 'data_type') put('resource', null); put(key, next); });
   }
   Widget object(String key, String label) => ListItem(title: Text(context.tr(label)),
     subtitle: value[key] == null ? null : Text(jsonEncode(value[key]), maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -133,8 +138,18 @@ class _ProcessingRuleEditorState extends State<ProcessingRuleEditor> {
           if (type == 'body_rewrite') text('jq', 'jq filter'),
           if (type == 'map_remote') toggle('preserve_host', 'Preserve Host header'),
           if (type == 'map_local') ...[
-            text('status', 'Status', number: true), choice('data_type', 'Data type', const ['text', 'base64', 'file']),
-            text('data', 'Body or file path'), text('resource', 'Resource'), text('update_interval', 'Update interval (seconds)', number: true), object('headers', 'Headers'),
+            text('status', 'Status', number: true), choice('data_type', 'Data type', const ['text', 'base64', 'tiny-gif', 'file']),
+            text('data', 'Body or file path'),
+            ListItem<String>.options(key: const ValueKey('processing-resource'), title: Text(context.tr('Resource')),
+              value: value['resource'] as String? ?? '', options: {'', ...widget.resources, if (value['resource'] is String) value['resource'] as String}.toList(),
+              textBuilder: (name) => name.isEmpty ? context.tr('None') : name, onChanged: (name) {
+                put('resource', name.isEmpty ? null : name);
+                if (name.isNotEmpty) { put('data', null); put('data_type', null); }
+              }),
+            text('update_interval', 'Update interval (seconds)', number: true),
+            ListItem(key: const ValueKey('processing-headers'), title: Text(context.tr('Headers')), subtitle: Text('${rows(value['headers']).length}'),
+              onTap: () => openForm(context, ProcessingHeadersEditor(initial: rows(value['headers']),
+                onSave: (headers) async { put('headers', headers.isEmpty ? null : headers); return true; }))),
           ],
           if (script) ...[
             ListItem(title: Text(context.tr('Script source')), onTap: () => openForm(context, ScriptSourceEditor(source: value['source'] as String? ?? '',
@@ -150,6 +165,42 @@ class _ProcessingRuleEditorState extends State<ProcessingRuleEditor> {
               text('max_body_bytes', 'Body limit (bytes)', number: true)],
           ],
         ]),
+      ])),
+    ]));
+}
+
+class ProcessingHeadersEditor extends StatefulWidget {
+  const ProcessingHeadersEditor({super.key, required this.initial, required this.onSave});
+  final List<Json> initial;
+  final Future<bool> Function(List<Json>) onSave;
+  @override State<ProcessingHeadersEditor> createState() => _ProcessingHeadersEditorState();
+}
+class _ProcessingHeadersEditorState extends State<ProcessingHeadersEditor> {
+  late final List<Json> headers = [for (final header in widget.initial) Map<String, dynamic>.of(header)];
+  bool busy = false;
+  String? error;
+  @override Widget build(BuildContext context) => BoxEditGuard(
+    dirty: jsonEncode(headers) != jsonEncode(widget.initial), busy: busy,
+    child: BoxPage(title: 'Headers', confirmationAction: IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'), onPressed: busy ? null : () async {
+      setState(() { busy = true; error = null; });
+      try {
+        if (headers.any((header) => (header['name'] as String? ?? '').trim().isEmpty)) throw const FormatException('Header name is required');
+        if (await widget.onSave(headers) && mounted) context.safeNestedPop();
+      } catch (failure) { if (mounted) setState(() => error = BoxController.describe(failure)); }
+      finally { if (mounted) setState(() => busy = false); }
+    }), children: [
+      if (error != null) SelectableText(error!, style: TextStyle(color: context.colorScheme.error)),
+      AbsorbPointer(absorbing: busy, child: Column(children: [
+        for (final (index, header) in headers.indexed) generateSection(items: [
+          for (final field in const ['name', 'value']) ListItem.input(key: ValueKey('header-$index-$field'),
+            title: Text(context.tr(field == 'name' ? 'Name' : 'Value')), dialogTitle: context.tr(field == 'name' ? 'Name' : 'Value'),
+            value: header[field] as String? ?? '', subtitle: _inputPreview(header[field]),
+            onChanged: (next) { if (next != null) setState(() => header[field] = next); }),
+          ListItem(key: ValueKey('header-$index-delete'), title: Text(context.tr('Delete')),
+            onTap: () => setState(() => headers.removeAt(index))),
+        ]),
+        ListItem(key: const ValueKey('header-add'), title: Text(context.tr('Add header')),
+          onTap: () => setState(() => headers.add({'name': '', 'value': ''}))),
       ])),
     ]));
 }
