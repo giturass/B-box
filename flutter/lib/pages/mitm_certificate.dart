@@ -47,6 +47,7 @@ class _MitmCertificatePageState extends State<MitmCertificatePage> with WidgetsB
 
   Future<void> _refresh() async {
     if (_busy || context.box.remote) return;
+    _refreshPending = false;
     final epoch = _epoch;
     setState(() { _busy = true; _error = null; });
     try {

@@ -60,6 +60,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 
 internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMessenger) : Closeable {

@@ -494,7 +494,7 @@ class _RequestsPageState extends State<RequestsPage> {
     final capture = entry.capture;
     if (capture != null) {
       final host = extractCaptureHost(
-        {'host': capture['host'], 'destination': capture['destination']},
+        {'host': capture['host'], 'port': capture['port'], 'destination': capture['destination']},
         {'url': capture['url']},
       );
       if (host.isNotEmpty) return host;

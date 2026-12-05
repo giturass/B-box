@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:b_box_ui/main.dart';
 import 'package:b_box_ui/widgets.dart';
 import 'package:b_box_ui/pages/processing_editor.dart';
 import 'package:b_box_ui/pages/configuration.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -30,11 +33,14 @@ void main() {
     const channel = MethodChannel('test.processing-fields');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'ready' ? {
-      'version': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'},
+      'version': 'test', 'coreVersion': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'},
     } : null);
     final box = BoxController(channel: channel, events: const Stream.empty());
     addTearDown(() async { await tester.pumpWidget(const SizedBox()); messenger.setMockMethodCallHandler(channel, null); });
-    await tester.pumpWidget(BoxApp(controller: box));
+    tester.view.physicalSize = const Size(390, 844); tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final frame = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(key: frame, child: BoxApp(controller: box)));
     await tester.pumpAndSettle();
     final initial = {'name': 'Example', 'pattern': '(?i)^https://example.test/', 'phase': 'response', 'disabled': true,
       'source': r'$done({body: $response.body});', 'requires_body': true,
@@ -51,6 +57,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ProcessingRuleEditor), findsOneWidget);
     expect(find.textContaining('Native validation failed'), findsOneWidget);
+    await captureEditor(tester, frame, 'structured-rejected-draft');
     reject = false;
     await tester.tap(find.byTooltip('Save').hitTestable());
     await tester.pumpAndSettle();
@@ -62,17 +69,21 @@ void main() {
     const channel = MethodChannel('test.processing-line');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'ready' ? {
-      'version': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'},
+      'version': 'test', 'coreVersion': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'},
     } : null);
     final box = BoxController(channel: channel, events: const Stream.empty());
     addTearDown(() async { await tester.pumpWidget(const SizedBox()); messenger.setMockMethodCallHandler(channel, null); });
-    await tester.pumpWidget(BoxApp(controller: box)); await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(390, 844); tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final frame = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(key: frame, child: BoxApp(controller: box))); await tester.pumpAndSettle();
     const line = r'(?i)^https://example.test/ - reject';
     dynamic saved;
     openForm(tester.element(find.byType(HomePage)), ProcessingRuleEditor(title: 'Edit', kind: 'http_rewrite/url_rewrite', initial: line,
       onSave: (value) async { saved = value; return true; }));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, line);
+    await captureEditor(tester, frame, 'rule-line');
     const editedLine = r'(?i)^https://example.test/new - reject';
     await tester.enterText(find.byType(TextField), editedLine);
     await tester.tap(find.text('Rule line').hitTestable()); await tester.pumpAndSettle();
@@ -87,5 +98,17 @@ void main() {
     await tester.tap(find.byTooltip('Save').hitTestable()); await tester.pumpAndSettle();
     expect(jsonEncode(saved), jsonEncode(editedLine));
     expect(tester.takeException(), isNull);
+  });
+}
+
+Future<void> captureEditor(WidgetTester tester, GlobalKey frame, String name) async {
+  await tester.runAsync(() async {
+    final image = await (frame.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      final file = File('build/screenshots/processing/$name.png');
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(data!.buffer.asUint8List());
+    } finally { image.dispose(); }
   });
 }

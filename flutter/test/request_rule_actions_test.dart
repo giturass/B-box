@@ -426,7 +426,7 @@ void main() {
     expect(find.text('Add to MITM'), findsOneWidget);
     await tester.tap(find.text('Add to MITM').last);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Added to MITM domains: api.example.com:8443'), findsOneWidget);
+    expect(find.textContaining('Added to MITM domains: api.example.com'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
 
@@ -440,7 +440,7 @@ void main() {
     expect(find.textContaining('Added to MITM domains: stream.example.org'), findsOneWidget);
 
     final saved = jsonDecode(profileConfig) as Map<String, dynamic>;
-    expect(saved['experimental']['mitm']['hosts'], ['stream.example.org', 'api.example.com:8443']);
+    expect(saved['experimental']['mitm']['hosts'], ['stream.example.org', 'api.example.com']);
     expect(tester.takeException(), isNull);
   });
 

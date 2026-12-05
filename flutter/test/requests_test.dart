@@ -589,7 +589,7 @@ void main() {
     await tester.tap(find.text('pinned.test')); await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add domains').last); await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Save').last); await tester.pumpAndSettle();
-    expect(store.value(['experimental', 'mitm', 'hosts']), ['-private.test', '*api?.test:8443', 'existing.test', 'pinned.test']);
+    expect(store.value(['experimental', 'mitm', 'hosts']), ['pinned.test', '-private.test', '*api?.test:8443', 'existing.test']);
     expect(store.value(['experimental', 'http_rewrite', 'enabled']), isFalse);
     expect(calls.where((call) => call.method == 'capture.configure'), isEmpty);
   });

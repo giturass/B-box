@@ -947,19 +947,19 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
               return ContextMenuRegion(key: ValueKey('config-entry-$index'), menuItems: menu,
                 child: Card(radius: AppCorner.xl, onPressed: blocked ? null : () =>
                   _edit(context, index: index, expectedStore: targetStore, expectedRevision: revision), child: ListItem(
-                leading: GlyphIcon(type == null ? AppGlyphs.profiles : AppGlyphs.code), title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                leading: entry is Map && path.length == 3 && const ['http_rewrite', 'scripts'].contains(path[1])
+                  ? Semantics(label: context.tr('Enabled'), child: Switch(value: entry['disabled'] != true, onChanged: blocked ? null : (enabled) async {
+                      final next = List<Object?>.of(entries);
+                      next[index] = {...json(entry), 'disabled': !enabled};
+                      await targetStore.set(path, next, expectedRevision: revision);
+                    }))
+                  : GlyphIcon(type == null ? AppGlyphs.profiles : AppGlyphs.code), title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: ruleSetError == null ? Text('${entry is Map && entry['disabled'] == true ? '${context.tr('Disabled')} · ' : ''}${configEntrySummary(entry, processing: path.length == 3 && const ['http_rewrite', 'scripts'].contains(path[1]))}', maxLines: 2, overflow: TextOverflow.ellipsis)
                   : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis),
                       Text(context.tr(ruleSetError), style: context.listCaptionStyle.copyWith(color: context.colorScheme.error)),
                     ]),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (entry is Map && path.length == 3 && const ['http_rewrite', 'scripts'].contains(path[1]))
-                    Switch(value: entry['disabled'] != true, onChanged: blocked ? null : (enabled) async {
-                      final next = List<Object?>.of(entries);
-                      next[index] = {...json(entry), 'disabled': !enabled};
-                      await targetStore.set(path, next, expectedRevision: revision);
-                    }),
                   if (updatingRuleSet) Padding(padding: const EdgeInsets.only(right: 8),
                     child: ActivityIndicator(key: ValueKey('rule-set-updating-$index'), size: 18,
                       semanticLabel: context.tr('Updating rule set'))),
