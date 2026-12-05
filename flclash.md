@@ -326,7 +326,9 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 当前验证记录
 
-2026-12-05 本轮增加规则字段/复合匹配/源码编辑、作用域与正文限额、停服脚本存储管理，以及快捷规则和模块取消/刷新修复。新增交互回归尚须以本轮 Actions 验证；本机只运行源码约束检查，未宣称视觉或实机通过。验证结果见 [应用记录](app.md#当前验证记录)。
+2026-12-05 规则字段/复合匹配/源码编辑、作用域与正文限额、停服脚本存储管理，以及快捷规则和模块取消/刷新修复的源码 `27f480b4a371e22c56dc6b0c92c1a09a62cb94e8` 已通过[统一测试运行](https://github.com/giturass/B-box/actions/runs/47498383596)中的 [Flutter 作业](https://github.com/giturass/B-box/actions/runs/47498383596/job/145606590318)。分析为 180 项 info、0 warning/error；应用与 Prism 的交互/布局测试 1176 项通过、1 项跳过、0 失败，包含规则行/对象双草稿保留、拒绝保存后保留字段、嵌套匹配与源码子页往返，以及模块附件渐进修复等回归。ARM64 Debug/Release Flutter AAR 均构建成功并上传[产物](https://github.com/giturass/B-box/actions/runs/47498383596/artifacts/15923916253)。
+
+已逐张查看本次[截图产物](https://github.com/giturass/B-box/actions/runs/47498383596/artifacts/15923173963)中 `processing/` 的四张 390×844 英文浅色 PNG：结构化表单的 Name 当前值 `Example`、URL 正则、副标题、错误和开关清晰可见；复合匹配条件及添加/清空入口完整；脚本源码与行号可读，行规则自然折行，均未见文字重叠或保存/关闭按钮遮挡。截图加载固定版本 Flutter SDK 的 Roboto 与应用 JetBrainsMono；子页入口通过滚动定位并返回后保留原字段。该检查仅覆盖上述手机视口、语言和配色，不覆盖中文、大字号、深色、软键盘、桌面及 ARM64 实机验收。本机执行 `git diff --check` 和 `python3 tools/verify_newui.py`，未运行 Flutter 分析、测试或编译；核心、JVM、Android smoke 与 Release 的实际结果由[应用验证记录](app.md#当前验证记录)维护。
 
 2026-12-02 新建配置输入名称并确认后保存空 JSON `{}`，按后端返回 ID 打开原始 JSON 编辑器；功能及测试源码 `7b4c79461dd0d0b14db4467158317ea186d648d6` 已通过[统一测试运行](https://github.com/giturass/B-box/actions/runs/46798650651)中的 [Flutter 作业](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066688)。分析为 174 项 info、0 warning/error；应用与 Prism 的交互/布局测试 1064 项通过、1 项 Prism 条件测试跳过、0 失败，包含 [profiles_test.dart](flutter/test/profiles_test.dart) 新增的 5 项创建、修订保存、返回、失败重试、在途防重复与取消回归。ARM64 Debug/Release Flutter AAR 均构建成功，[产物](https://github.com/giturass/B-box/actions/runs/46798650651/artifacts/15565322506)关联的源码 SHA 已核对。本次新增用例使用 Android 桥接替身及手机导航，未新增截图或完成桌面、ARM64 实机验收；核心、JVM 与 Android smoke 的实际结果及边界由[应用验证记录](app.md#当前验证记录)维护。本机仅执行静态检查并读取 Actions 元数据和日志；下列既有记录只适用于各自列出的此前源码 SHA。
 

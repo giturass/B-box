@@ -357,7 +357,17 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
-2026-12-05 按 Claude 会话 `f8c939f3-d877-421b-8c23-d4d67a9ea3fe` 复核并补齐 MITM、HTTP 改写、脚本与模块缺口；本轮本机仅做差异及 `verify_newui.py` 静态检查。动态测试须以本轮 Actions 的源码 SHA 和结果为准，下列旧版本通过记录不覆盖本轮改动。
+2026-12-05 按 Claude 会话 `f8c939f3-d877-421b-8c23-d4d67a9ea3fe` 逐项复核并补齐 MITM、HTTP 改写、脚本与模块缺口。功能及测试源码为 `27f480b4a371e22c56dc6b0c92c1a09a62cb94e8`，核心固定为 [`830e4fc06282a10d3fd8d04eeac605017b1f2673`](https://github.com/giturass/sing-box/commit/830e4fc06282a10d3fd8d04eeac605017b1f2673)。本轮覆盖连接与 QUIC 生命周期、脚本执行/资源/存储、规则链与独立正文限额、模块隔离及附件恢复、CA 预检和结构化编辑；接口及行为分别由 [libbox.md](libbox.md) 与 [flclash.md](flclash.md) 维护。
+
+[统一工作流](https://github.com/giturass/B-box/actions/runs/47498383596)全部 8 个作业成功。[核心作业](https://github.com/giturass/B-box/actions/runs/47498383596/job/145606590132)使用 Go 1.27.4，实际执行 17 条 Go 测试命令，其中 13 条启用 `-race`，全部使用 `-count=1`；20 次包测试执行成功，涉及 11 个不同包。HTTP 调试非 QUIC/QUIC 的顶层测试分别通过 289/297 项，路由分别通过 7/7 项，四组无失败、跳过或数据竞争报告；完整 `TestUI` 及处理配置 race 入口包含新增 JSONC 格式化、完整配置预检和未知字段拒绝回归。Root CA 挂载/启动重试回归成功。Flutter 分析、1176 项交互/布局测试及本轮编辑器截图的结果与覆盖边界见[界面验证记录](flclash.md#当前验证记录)。
+
+[Android 作业](https://github.com/giturass/B-box/actions/runs/47498383596/job/145606590276)重新构建匹配的 x86_64 libbox、Flutter Debug AAR、应用与仪器测试 APK，other/play Kotlin 编译成功；[JVM 报告](https://github.com/giturass/B-box/actions/runs/47498383596/artifacts/15923354025)为 otherDebug 的 32 个套件、191 项用例全部通过，无失败、错误或跳过，未运行 Play JVM 测试。
+
+四组 smoke 覆盖 API 24、31、36 的 4 KiB 页及 API 36 的 16 KiB 页，UI/native 均通过，每组 133 项原生测试成功，合计 532 次执行。四份产物的 `results.json` 均已核对源码 SHA、SDK、镜像、实际页大小及 UI/native 结果；[16 KiB 报告](https://github.com/giturass/B-box/actions/runs/47498383596/artifacts/15924441721)确认实际页大小 16384。前轮暴露的含注释/尾逗号处理配置资源导入问题已修复，最终四组完整配置校验及恢复回归均通过。
+
+同一源码的[ARM64 Release](https://github.com/giturass/B-box/actions/runs/47498385663)独立完成核心、Flutter 与签名 APK 构建，身份 `io.ericlee.bfa`、最低 API 24、ARM64 架构、89 个应用标签及 v2 签名校验通过；`publish_release=false`，发布步骤跳过。[APK 与更新元数据产物](https://github.com/giturass/B-box/actions/runs/47498385663/artifacts/15924285178)已下载核对，APK 为 50,386,427 字节，SHA-256 `c579919e0c6065547a430910e88e3e3c04a7773518a68bd8bcf521557c41a4c9` 与元数据一致。
+
+本机仅运行 `git diff --check`、`python3 tools/verify_newui.py`、文档链接与产物静态核对，没有编译或运行动态测试。未完成 ARM64 实机、真实 Wi-Fi/蜂窝变化及 Magisk/KernelSU/APatch 安装重启验收；Linux 挂载回归和模拟器结果不能替代这些验证。后续记录提交只更新文档；下列历史结果仅适用于各自列出的源码 SHA。
 
 2026-12-02 新建空白配置并直接打开原始 JSON 编辑器的功能及测试源码 `7b4c79461dd0d0b14db4467158317ea186d648d6`，已通过[统一测试工作流](https://github.com/giturass/B-box/actions/runs/46798650651)的全部 8 个作业。[核心](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066866)的 Go 扩展及协议、配置、抓取和路由 race 步骤与 [Root CA](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066919) 回归全部成功；Flutter 分析、新增 5 项创建流程回归、整套交互/布局及 ARM64 Debug/Release AAR 结果见[界面验证记录](flclash.md#当前验证记录)。
 
