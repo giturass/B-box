@@ -66,7 +66,17 @@ internal class MitmCertificate(context: Context, directory: File = File(context.
             certificate.checkValidity()
             val key = keyStore.getKey(value.getString("alias"), null) as? PrivateKey
                 ?: error("MITM signing key is unavailable; regenerate the CA")
-            return value.getString("certificate") to PlatformSigner(key)
+            require(certificate.basicConstraints >= 0 && certificate.keyUsage?.getOrNull(5) == true) { "Invalid MITM CA certificate" }
+            certificate.verify(certificate.publicKey)
+            val signer = PlatformSigner(key)
+            val challenge = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            val signature = signer.sign(challenge)
+            require(Signature.getInstance("NONEwithECDSA").run {
+                initVerify(certificate.publicKey)
+                update(challenge)
+                verify(signature)
+            }) { "MITM CA and signing key do not match; regenerate the CA" }
+            return value.getString("certificate") to signer
         }
     }
 

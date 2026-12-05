@@ -12,11 +12,17 @@ class _MitmCertificatePageState extends State<MitmCertificatePage> with WidgetsB
   bool _busy = false;
   bool? _remote;
   int _epoch = 0;
+  BoxController? _box;
+  bool _refreshPending = false;
 
   @override void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); }
-  @override void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  @override void dispose() { _box?.stateChanges.removeListener(_stateChanged); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   @override void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_box != context.box) {
+      _box?.stateChanges.removeListener(_stateChanged);
+      _box = context.box; _box!.stateChanges.addListener(_stateChanged);
+    }
     final remote = context.box.remote;
     if (_remote != remote) {
       _remote = remote;
@@ -31,6 +37,14 @@ class _MitmCertificatePageState extends State<MitmCertificatePage> with WidgetsB
     if (state == AppLifecycleState.resumed && mounted && !_busy) _refresh();
   }
 
+  void _stateChanged() {
+    if (!mounted) return;
+    _refreshPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_busy && _refreshPending) { _refreshPending = false; _refresh(); }
+    });
+  }
+
   Future<void> _refresh() async {
     if (_busy || context.box.remote) return;
     final epoch = _epoch;
@@ -39,7 +53,7 @@ class _MitmCertificatePageState extends State<MitmCertificatePage> with WidgetsB
       final state = json(await context.box.call('capture.ca.snapshot'));
       if (mounted && epoch == _epoch && !context.box.remote) setState(() => _state = state);
     } catch (error) { if (mounted && epoch == _epoch) setState(() => _error = error); }
-    finally { if (mounted && epoch == _epoch) setState(() => _busy = false); }
+    finally { if (mounted && epoch == _epoch) { setState(() => _busy = false); if (_refreshPending) _stateChanged(); } }
   }
 
   Future<void> _run(String method) async {
@@ -64,7 +78,7 @@ class _MitmCertificatePageState extends State<MitmCertificatePage> with WidgetsB
         }));
       }
     } catch (error) { if (mounted && epoch == _epoch) setState(() => _error = error); }
-    finally { if (mounted && epoch == _epoch) setState(() => _busy = false); }
+    finally { if (mounted && epoch == _epoch) { setState(() => _busy = false); if (_refreshPending) _stateChanged(); } }
   }
 
   @override Widget build(BuildContext context) {

@@ -1,35 +1,37 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart' show TextInputAction;
 
 import '../widgets.dart';
 import '../components/form.dart';
+import '../common/byte_input.dart';
 import 'breakpoints.dart';
 import 'configuration.dart';
 
 const _monospace = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.6);
 
-/// Extracts the target hostname from a captured request or domain-only record.
+/// Keeps a nonstandard port, including on IP literals without TLS SNI.
 String extractCaptureHost(Json metadata, Json request) {
+  final url = Uri.tryParse((request['url'] as String? ?? '').trim());
   final direct = (metadata['host'] as String? ?? '').trim();
-  if (direct.isNotEmpty) return _stripHostPort(direct);
-  final rawUrl = (request['url'] as String? ?? '').trim();
-  final parsed = Uri.tryParse(rawUrl);
-  if (parsed != null && parsed.host.isNotEmpty) return parsed.host;
   final destination = (metadata['destination'] as String? ?? '').trim();
-  if (destination.isNotEmpty) return _stripHostPort(destination);
-  return '';
+  final target = direct.isNotEmpty ? direct : url?.host.isNotEmpty == true ? url!.host : destination;
+  if (target.isEmpty) return '';
+  Uri? endpoint(String value) => Uri.tryParse('https://${!value.startsWith('[') && ':'.allMatches(value).length > 1 ? '[$value]' : value}');
+  final parsed = endpoint(target);
+  final fallback = endpoint(destination);
+  final host = parsed?.host.isNotEmpty == true ? parsed!.host : target;
+  final metadataPort = (metadata['port'] as num?)?.toInt();
+  final port = parsed?.hasPort == true ? parsed!.port : metadataPort != null && metadataPort > 0 && metadataPort <= 65535 ? metadataPort
+    : url?.hasPort == true ? url!.port : fallback?.hasPort == true ? fallback!.port : url?.scheme == 'http' ? 80 : 443;
+  final bare = host.startsWith('[') && host.endsWith(']') ? host.substring(1, host.length - 1) : host;
+  return port == 443 ? bare : '${bare.contains(':') ? '[$bare]' : bare}:$port';
 }
 
-String _stripHostPort(String value) {
-  if (value.startsWith('[')) {
-    final end = value.indexOf(']');
-    if (end > 1) return value.substring(1, end);
-  }
-  final colon = value.lastIndexOf(':');
-  if (colon > 0 && value.indexOf(':') == colon) {
-    final port = int.tryParse(value.substring(colon + 1));
-    if (port != null && port >= 1 && port <= 65535) return value.substring(0, colon);
-  }
-  return value;
+String _urlEndpoint(Uri uri) {
+  // Work with the serialized URI so percent escapes and IPv6 brackets survive.
+  final text = uri.replace(userInfo: '').toString().split('#').first.split('?').first;
+  return uri.path.isEmpty ? '$text/' : text;
 }
 
 /// Builds a prefilled breakpoint rule matching this request's method and endpoint.
@@ -38,8 +40,7 @@ Json buildBreakpointPrefill(Json request) {
   var matchUrl = rawUrl;
   final uri = Uri.tryParse(rawUrl);
   if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty) {
-    final port = uri.hasPort ? ':${uri.port}' : '';
-    matchUrl = '${uri.scheme}://${uri.host}$port${uri.path}';
+    matchUrl = _urlEndpoint(uri);
   }
   final method = (request['method'] as String? ?? '').trim().toUpperCase();
   return {
@@ -57,9 +58,7 @@ String buildUrlRegexPattern(String rawUrl, {bool captureSuffix = false}) {
   if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https') || uri.host.isEmpty) {
     return r'^https?://example\.com/(.*)';
   }
-  final port = uri.hasPort ? ':${uri.port}' : '';
-  final path = uri.path.isEmpty ? '/' : uri.path;
-  final escaped = RegExp.escape('${uri.host}$port$path');
+  final escaped = RegExp.escape(_urlEndpoint(uri).substring('${uri.scheme}://'.length));
   return captureSuffix ? '^https?://$escaped(.*)' : '^https?://$escaped(?:\\?.*)?\$';
 }
 
@@ -71,7 +70,7 @@ String buildUrlRegexPattern(String rawUrl, {bool captureSuffix = false}) {
 ) {
   final url = request['url'] as String? ?? '';
   final rawStatus = (response['status'] as num?)?.toInt();
-  final status = rawStatus != null && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : 200;
+  final status = rawStatus != null && rawStatus >= 200 && rawStatus <= 999 ? rawStatus : 200;
   var contentType = '';
   for (final header in rows(response['headers'])) {
     if ((header['name']?.toString() ?? '').toLowerCase() == 'content-type') {
@@ -85,7 +84,7 @@ String buildUrlRegexPattern(String rawUrl, {bool captureSuffix = false}) {
     pattern: buildUrlRegexPattern(url),
     status: status,
     contentType: contentType,
-    body: previewText.isNotEmpty ? previewText : '{}',
+    body: previewText,
   );
 }
 
@@ -95,9 +94,7 @@ String buildUrlRegexPattern(String rawUrl, {bool captureSuffix = false}) {
   final uri = Uri.tryParse(url);
   var replacement = url;
   if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty) {
-    final port = uri.hasPort ? ':${uri.port}' : '';
-    final path = uri.path.isEmpty ? '/' : uri.path;
-    replacement = '${uri.scheme}://${uri.host}$port$path\$1';
+    replacement = '${_urlEndpoint(uri).replaceAll(r'$', r'$$')}\$1';
   }
   return (pattern: buildUrlRegexPattern(url, captureSuffix: true), replacement: replacement);
 }
@@ -135,79 +132,51 @@ Future<void> createBreakpointFromRequest(
   await (runBusy != null ? runBusy(save) : save());
 }
 
-/// Opens a prefilled Map Local editor and appends the rule to the selected profile.
-Future<void> createMapLocalFromRequest(
-  BuildContext context,
-  BoxController box,
-  Json request,
-  Json response,
-  Json responsePreview, {
-  BusyRunner? runBusy,
-}) async {
+/// Keeps the opened revision and draft until the native write succeeds.
+Future<void> _createRewrite(BuildContext context, BoxController box, String listKey,
+    Widget Function(Future<bool> Function(Json)) editor) async {
   if (box.remote) return;
   final profile = box.selectedProfile;
-  if (profile == null) {
-    box.messages.add(context.tr('Select a profile first'));
-    return;
-  }
+  if (profile == null) { box.messages.add(context.tr('Select a profile first')); return; }
   final session = box.sessionRevision;
-  final initial = buildMapLocalInitial(request, response, responsePreview);
-  final result = await openForm<Json>(
-    context,
-    QuickMapLocalPage(
-      pattern: initial.pattern,
-      status: initial.status,
-      contentType: initial.contentType,
-      body: initial.body,
-    ),
-  );
-  if (result == null || !context.mounted || box.remote || box.sessionRevision != session) return;
-  Future<void> save() async {
-    final saved = await _appendHttpRewriteRule(
-      box: box,
-      profile: profile,
-      listKey: 'map_local',
-      rule: json(result['rule']),
-      enableRewrite: result['enableRewrite'] == true,
-      session: session,
-    );
-    if (saved && context.mounted) box.messages.add(context.tr('Map Local rule added'));
-  }
-  await (runBusy != null ? runBusy(save) : save());
+  final store = ProfileConfigStore(box, profile);
+  try {
+    await store.load();
+    if (!context.mounted || box.remote || box.sessionRevision != session) return;
+    if (!store.ready) throw StateError(store.error ?? 'No profile');
+    final revision = store.revision;
+    await openForm<Json>(context, editor((result) async {
+      if (box.remote || box.sessionRevision != session || box.selectedProfileId != profile['id']) {
+        throw StateError('Configuration changed; reload it before saving');
+      }
+      final rewrite = Map<String, dynamic>.of(json(store.value(HttpRewriteConfigPage.path)));
+      rewrite[listKey] = [...store.items([...HttpRewriteConfigPage.path, listKey]), json(result['rule'])];
+      if (result['enableRewrite'] == true) rewrite['enabled'] = true;
+      final saved = await store.set(HttpRewriteConfigPage.path, rewrite, expectedRevision: revision, rethrowFailure: true);
+      if (saved && context.mounted) box.messages.add(context.tr(listKey == 'map_local' ? 'Map Local rule added' : 'Map Remote rule added'));
+      return saved;
+    }));
+  } catch (failure) { if (context.mounted) box.report(failure); }
+  finally { store.dispose(); }
 }
 
-/// Opens a prefilled Map Remote editor and appends the rule to the selected profile.
-Future<void> createMapRemoteFromRequest(
-  BuildContext context,
-  BoxController box,
-  Json request, {
-  BusyRunner? runBusy,
-}) async {
-  if (box.remote) return;
-  final profile = box.selectedProfile;
-  if (profile == null) {
-    box.messages.add(context.tr('Select a profile first'));
-    return;
-  }
-  final session = box.sessionRevision;
+Future<void> createMapLocalFromRequest(BuildContext context, BoxController box,
+    Json request, Json response, Json responsePreview, {BusyRunner? runBusy}) async {
+  final initial = buildMapLocalInitial(request, response, responsePreview);
+  await _createRewrite(context, box, 'map_local', (save) => QuickMapLocalPage(
+    pattern: initial.pattern, status: initial.status, contentType: initial.contentType,
+    body: initial.body, onSave: save,
+    previewIncomplete: responsePreview['hasMore'] == true || responsePreview['truncated'] == true || response['bodyTruncated'] == true || response['bodyComplete'] == false ||
+      (responsePreview['encoding'] != null && responsePreview['encoding'] != 'text'),
+    https: (request['url'] as String? ?? '').startsWith('https://')));
+}
+
+Future<void> createMapRemoteFromRequest(BuildContext context, BoxController box,
+    Json request, {BusyRunner? runBusy}) async {
   final initial = buildMapRemoteInitial(request);
-  final result = await openForm<Json>(
-    context,
-    QuickMapRemotePage(pattern: initial.pattern, replacement: initial.replacement),
-  );
-  if (result == null || !context.mounted || box.remote || box.sessionRevision != session) return;
-  Future<void> save() async {
-    final saved = await _appendHttpRewriteRule(
-      box: box,
-      profile: profile,
-      listKey: 'map_remote',
-      rule: json(result['rule']),
-      enableRewrite: result['enableRewrite'] == true,
-      session: session,
-    );
-    if (saved && context.mounted) box.messages.add(context.tr('Map Remote rule added'));
-  }
-  await (runBusy != null ? runBusy(save) : save());
+  await _createRewrite(context, box, 'map_remote', (save) => QuickMapRemotePage(
+    pattern: initial.pattern, replacement: initial.replacement, onSave: save,
+    https: (request['url'] as String? ?? '').startsWith('https://')));
 }
 
 /// Adds [host] to `experimental.mitm.hosts` of the currently selected profile.
@@ -230,41 +199,21 @@ Future<void> addHostToMitm(BuildContext context, BoxController box, String host)
     final mitm = Map<String, dynamic>.of(json(store.value(MitmConfigPage.path)));
     final existing = (mitm['hosts'] as List? ?? const []).map((item) => item.toString()).toList();
     final lower = host.toLowerCase();
-    if (existing.any((entry) => entry.trim().toLowerCase() == lower)) {
+    if (existing.isNotEmpty && existing.first.trim().toLowerCase() == lower) {
       if (context.mounted) box.messages.add(context.tr('Domain is already in MITM list'));
       return;
     }
-    mitm['hosts'] = [...existing, host];
+    mitm['hosts'] = [host, ...existing.where((entry) => entry.trim().toLowerCase() != lower)];
     final saved = await store.set(MitmConfigPage.path, mitm, expectedRevision: store.revision);
     if (saved && context.mounted) {
-      box.messages.add('${context.tr('Added to MITM domains')}: $host');
+      final notices = ['${context.tr('Added to MITM domains')}: $host'];
+      if (mitm['enabled'] != true) notices.add(context.tr('HTTPS decryption is off in this profile.'));
+      try {
+        final ca = json(await box.call('capture.ca.snapshot'));
+        if (ca['exists'] != true || ca['valid'] != true || ca['keyAvailable'] != true) notices.add(context.tr('Generate a valid MITM CA in MITM certificate settings.'));
+      } catch (_) { notices.add(context.tr('Check the MITM certificate in certificate settings.')); }
+      if (context.mounted && !box.remote && box.sessionRevision == session) box.messages.add(notices.join('\n'));
     }
-  } finally {
-    store.dispose();
-  }
-}
-
-Future<bool> _appendHttpRewriteRule({
-  required BoxController box,
-  required Json profile,
-  required String listKey,
-  required Json rule,
-  required bool enableRewrite,
-  required int session,
-}) async {
-  final store = ProfileConfigStore(box, profile);
-  try {
-    await store.load();
-    if (box.remote || box.sessionRevision != session) return false;
-    if (!store.ready) {
-      if (store.error != null) box.report(store.error!);
-      return false;
-    }
-    final rewrite = Map<String, dynamic>.of(json(store.value(HttpRewriteConfigPage.path)));
-    final existing = store.items([...HttpRewriteConfigPage.path, listKey]);
-    rewrite[listKey] = [...existing, rule];
-    if (enableRewrite) rewrite['enabled'] = true;
-    return await store.set(HttpRewriteConfigPage.path, rewrite, expectedRevision: store.revision);
   } finally {
     store.dispose();
   }
@@ -277,12 +226,15 @@ class QuickMapLocalPage extends StatefulWidget {
     required this.status,
     required this.contentType,
     required this.body,
+    this.onSave, this.previewIncomplete = false, this.https = false,
   });
 
   final String pattern;
   final int status;
   final String contentType;
   final String body;
+  final Future<bool> Function(Json)? onSave;
+  final bool previewIncomplete, https;
 
   @override State<QuickMapLocalPage> createState() => _QuickMapLocalPageState();
 }
@@ -292,8 +244,10 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
   late final _status = TextEditingController(text: '${widget.status}');
   late final _contentType = TextEditingController(text: widget.contentType);
   late final _body = TextEditingController(text: widget.body);
+  String _format = 'Text';
   bool _enableRewrite = true;
   bool _dirty = false;
+  bool _saving = false;
   String? _issue;
 
   @override void dispose() {
@@ -310,41 +264,55 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
     _issue = null;
   });
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     final pattern = _pattern.text.trim();
     final status = int.tryParse(_status.text.trim());
     final contentType = _contentType.text.trim();
     String? issue;
     if (pattern.isEmpty) {
       issue = 'Enter a valid regular expression';
-    } else {
-      try { RegExp(pattern); } on FormatException { issue = 'Enter a valid regular expression'; }
     }
-    issue ??= (status == null || status < 100 || status > 599) ? 'Status must be between 100 and 599' : null;
+    issue ??= (status == null || status < 200 || status > 999) ? 'Status must be between 200 and 999' : null;
     if (issue != null) {
       setState(() => _issue = issue);
       return;
     }
-    setState(() => _dirty = false);
-    context.safeNestedPop<Json>({
+    setState(() { _saving = true; _issue = null; });
+    try {
+      final result = <String, dynamic>{
       'enableRewrite': _enableRewrite,
       'rule': {
         'pattern': pattern,
         'status': status,
-        'data_type': 'text',
-        'data': _body.text,
+        'data_type': _format == 'Text' ? 'text' : 'base64',
+        'data': _format == 'Text' ? _body.text : base64Encode(parseByteInput(_format, _body.text)),
         if (contentType.isNotEmpty) 'headers': [{'name': 'Content-Type', 'value': contentType}],
       },
-    });
+      };
+      if (widget.onSave != null && !await widget.onSave!(result)) throw StateError('Configuration changed; reload it before saving');
+      if (mounted) { setState(() => _dirty = false); context.safeNestedPop<Json>(result); }
+    } catch (failure) { if (mounted) setState(() => _issue = BoxController.describe(failure)); }
+    finally { if (mounted) setState(() => _saving = false); }
   }
 
   @override Widget build(BuildContext context) => BoxEditGuard(
-    dirty: _dirty,
+    dirty: _dirty, busy: _saving,
     child: FormPage(
       title: 'Map Local',
-      onSave: _save,
+      onSave: _save, saving: _saving,
       error: _issue == null ? null : context.tr(_issue!),
       children: [
+        if (widget.https) ListFooter(text: context.tr('HTTPS rules require HTTPS decryption and a trusted MITM certificate for this host.')),
+        if (widget.previewIncomplete) ListFooter(text: context.tr('The captured preview is incomplete or binary. Supply the complete replacement body.')),
+        ListItem<String>.options(title: Text(context.tr('Body format')), options: byteInputFormats, value: _format,
+          textBuilder: context.tr, onChanged: (value) {
+            try {
+              final next = formatByteInput(value, parseByteInput(_format, _body.text));
+              if (next == null) throw const FormatException('Body is not UTF-8 text');
+              _changed(() { _format = value; _body.text = next; });
+            } catch (failure) { setState(() => _issue = BoxController.describe(failure)); }
+          }),
         generateSection(items: [
           FormRow(
             title: context.tr('URL regex'),
@@ -361,7 +329,7 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
           ),
           FormRow(
             title: context.tr('Status'),
-            invalid: _issue == 'Status must be between 100 and 599',
+            invalid: _issue == 'Status must be between 200 and 999',
             trailing: FormRowTextField(
               key: const ValueKey('quick-map-local-status'),
               controller: _status,
@@ -416,9 +384,11 @@ class _QuickMapLocalPageState extends State<QuickMapLocalPage> {
 }
 
 class QuickMapRemotePage extends StatefulWidget {
-  const QuickMapRemotePage({super.key, required this.pattern, required this.replacement});
+  const QuickMapRemotePage({super.key, required this.pattern, required this.replacement, this.onSave, this.https = false});
   final String pattern;
   final String replacement;
+  final Future<bool> Function(Json)? onSave;
+  final bool https;
   @override State<QuickMapRemotePage> createState() => _QuickMapRemotePageState();
 }
 
@@ -428,6 +398,7 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
   bool _preserveHost = false;
   bool _enableRewrite = true;
   bool _dirty = false;
+  bool _saving = false;
   String? _issue;
 
   @override void dispose() {
@@ -442,14 +413,13 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
     _issue = null;
   });
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     final pattern = _pattern.text.trim();
     final replacement = _replacement.text.trim();
     String? issue;
     if (pattern.isEmpty) {
       issue = 'Enter a valid regular expression';
-    } else {
-      try { RegExp(pattern); } on FormatException { issue = 'Enter a valid regular expression'; }
     }
     if (issue == null && !(replacement.startsWith('http://') || replacement.startsWith('https://'))) {
       issue = 'Enter an http:// or https:// target URL';
@@ -458,24 +428,30 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
       setState(() => _issue = issue);
       return;
     }
-    setState(() => _dirty = false);
-    context.safeNestedPop<Json>({
+    setState(() { _saving = true; _issue = null; });
+    try {
+      final result = <String, dynamic>{
       'enableRewrite': _enableRewrite,
       'rule': {
         'pattern': pattern,
         'replacement': replacement,
         if (_preserveHost) 'preserve_host': true,
       },
-    });
+      };
+      if (widget.onSave != null && !await widget.onSave!(result)) throw StateError('Configuration changed; reload it before saving');
+      if (mounted) { setState(() => _dirty = false); context.safeNestedPop<Json>(result); }
+    } catch (failure) { if (mounted) setState(() => _issue = BoxController.describe(failure)); }
+    finally { if (mounted) setState(() => _saving = false); }
   }
 
   @override Widget build(BuildContext context) => BoxEditGuard(
-    dirty: _dirty,
+    dirty: _dirty, busy: _saving,
     child: FormPage(
       title: 'Map Remote',
-      onSave: _save,
+      onSave: _save, saving: _saving,
       error: _issue == null ? null : context.tr(_issue!),
       children: [
+        if (widget.https) ListFooter(text: context.tr('HTTPS rules require HTTPS decryption and a trusted MITM certificate for this host.')),
         generateSection(
           footer: context.tr('Captured regex groups like \$1 can be referenced in the target URL.'),
           items: [

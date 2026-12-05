@@ -1,0 +1,91 @@
+import 'dart:convert';
+
+import 'package:b_box_ui/main.dart';
+import 'package:b_box_ui/widgets.dart';
+import 'package:b_box_ui/pages/processing_editor.dart';
+import 'package:b_box_ui/pages/configuration.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('resource references include disabled and nested rules but exclude dictionary keys', () {
+    expect(processingResourceReferenced({'resources': {'payload': {'data': 'unused'}}}, 'payload'), isFalse);
+    expect(processingResourceReferenced({'http': [{'disabled': true, 'resource': 'payload'}]}, 'payload'), isTrue);
+    expect(processingResourceReferenced({'map_local': [{'resource': 'other'}]}, 'payload'), isFalse);
+  });
+
+  test('processing summaries show nested conditions without embedding script bodies', () {
+    final rule = {'phase': 'response', 'source': 'private source', 'match': {'all': [
+      {'subject': 'request.method', 'equals': 'GET'}, {'any': [
+        {'subject': 'response.status', 'equals': 200}, {'subject': 'url', 'regex': '^https://example.test/'},
+      ]},
+    ]}};
+    final summary = configEntrySummary(rule, processing: true);
+    expect(summary, contains('request.method = GET AND (response.status = 200 OR url ~ ^https://example.test/)'));
+    expect(summary, isNot(contains('private source')));
+    expect(configEntrySummary({'server': 'dns.example.test'}), 'dns.example.test');
+  });
+
+  testWidgets('structured edit retains native options and rejected draft', (tester) async {
+    const channel = MethodChannel('test.processing-fields');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'ready' ? {
+      'version': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'},
+    } : null);
+    final box = BoxController(channel: channel, events: const Stream.empty());
+    addTearDown(() async { await tester.pumpWidget(const SizedBox()); messenger.setMockMethodCallHandler(channel, null); });
+    await tester.pumpWidget(BoxApp(controller: box));
+    await tester.pumpAndSettle();
+    final initial = {'name': 'Example', 'pattern': '(?i)^https://example.test/', 'phase': 'response', 'disabled': true,
+      'source': r'$done({body: $response.body});', 'requires_body': true,
+      'http_client': {'max_requests': 2}, 'match': {'all': [{'subject': 'request.method', 'equals': 'GET'}]}};
+    Json? saved;
+    var reject = true;
+    openForm(tester.element(find.byType(HomePage)), ProcessingRuleEditor(title: 'Edit', kind: 'scripts/http', initial: initial,
+      onSave: (value) async { if (reject) throw StateError('Native validation failed'); saved = json(value); return true; }));
+    await tester.pumpAndSettle();
+    // Toggle the saved rule without replacing its nested native fields.
+    await tester.tap(find.text('Enabled').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Save').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byType(ProcessingRuleEditor), findsOneWidget);
+    expect(find.textContaining('Native validation failed'), findsOneWidget);
+    reject = false;
+    await tester.tap(find.byTooltip('Save').hitTestable());
+    await tester.pumpAndSettle();
+    expect(saved, {...initial, 'disabled': false});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('line editor accepts unquoted Surge line and regex flags', (tester) async {
+    const channel = MethodChannel('test.processing-line');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'ready' ? {
+      'version': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'},
+    } : null);
+    final box = BoxController(channel: channel, events: const Stream.empty());
+    addTearDown(() async { await tester.pumpWidget(const SizedBox()); messenger.setMockMethodCallHandler(channel, null); });
+    await tester.pumpWidget(BoxApp(controller: box)); await tester.pumpAndSettle();
+    const line = r'(?i)^https://example.test/ - reject';
+    dynamic saved;
+    openForm(tester.element(find.byType(HomePage)), ProcessingRuleEditor(title: 'Edit', kind: 'http_rewrite/url_rewrite', initial: line,
+      onSave: (value) async { saved = value; return true; }));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, line);
+    const editedLine = r'(?i)^https://example.test/new - reject';
+    await tester.enterText(find.byType(TextField), editedLine);
+    await tester.tap(find.text('Rule line').hitTestable()); await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit JSON').hitTestable()); await tester.pumpAndSettle();
+    const jsonDraft = '{"pattern":"draft","action":"reject"}';
+    await tester.enterText(find.byType(TextField), jsonDraft);
+    await tester.tap(find.text('Rule line').hitTestable()); await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, editedLine);
+    await tester.tap(find.text('Rule line').hitTestable()); await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, jsonDraft);
+    await tester.tap(find.text('Rule line').hitTestable()); await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Save').hitTestable()); await tester.pumpAndSettle();
+    expect(jsonEncode(saved), jsonEncode(editedLine));
+    expect(tester.takeException(), isNull);
+  });
+}

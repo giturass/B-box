@@ -91,13 +91,10 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
                     requireLocal()
                     if (!method.startsWith("capture.ca.")) Libbox.openUICapture(captures.absolutePath)
                     when (method) {
-                        "capture.ca.snapshot" -> certificate.snapshot() + mapOf(
-                            "captureActive" to status().optBoolean("active"),
-                            "mitmActive" to status().optBoolean("mitmActive"),
-                        )
+                        "capture.ca.snapshot" -> certificateSnapshot(certificate.snapshot())
                         "capture.ca.generate" -> {
                             require(!status().optBoolean("active")) { "Stop capture before changing the MITM certificate" }
-                            certificate.generate(args["revision"] as? String ?: error("Missing certificate revision"))
+                            certificateSnapshot(certificate.generate(args["revision"] as? String ?: error("Missing certificate revision")))
                         }
                         "capture.settings" -> settings.snapshot()
                         "capture.configure" -> {
@@ -124,6 +121,14 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
                 throw error
             }
         }
+    }
+
+    private fun certificateSnapshot(snapshot: Map<String, Any?>): Map<String, Any?> {
+        val current = status()
+        return snapshot + mapOf(
+            "captureActive" to current.optBoolean("active"),
+            "mitmActive" to current.optBoolean("mitmActive"),
+        )
     }
 
     private suspend fun readCapture(method: String, args: Map<String, Any?>): Any? {

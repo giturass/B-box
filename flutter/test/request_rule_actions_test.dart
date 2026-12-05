@@ -172,11 +172,14 @@ void main() {
   }
 
   group('pure rule-action helpers', () {
-    test('extractCaptureHost strips ports and falls back across metadata, URL, and IPv6 destination', () {
+    test('extractCaptureHost preserves nonstandard ports and falls back across metadata, URL, and IPv6 destination', () {
       expect(extractCaptureHost({'host': 'api.example.com:443'}, const {}), 'api.example.com');
-      expect(extractCaptureHost(const {}, {'url': 'https://cdn.example.com:8443/a?b=1'}), 'cdn.example.com');
+      expect(extractCaptureHost(const {}, {'url': 'https://cdn.example.com:8443/a?b=1'}), 'cdn.example.com:8443');
       expect(extractCaptureHost({'destination': '[2001:db8::1]:443'}, const {}), '2001:db8::1');
-      expect(extractCaptureHost({'destination': '10.0.0.5:8080'}, const {}), '10.0.0.5');
+      expect(extractCaptureHost({'destination': '10.0.0.5:8080'}, const {}), '10.0.0.5:8080');
+      expect(extractCaptureHost({'host': 'api.example.com', 'port': 8443}, {'url': 'https://api.example.com/'}), 'api.example.com:8443');
+      expect(extractCaptureHost({'host': '2001:db8::1', 'port': 9443}, const {}), '[2001:db8::1]:9443');
+      expect(extractCaptureHost({'host': '2001:db8::1', 'port': 443}, const {}), '2001:db8::1');
       expect(extractCaptureHost(const {}, const {}), '');
     });
 
@@ -206,6 +209,15 @@ void main() {
       expect(match?.group(1), '?id=2');
     });
 
+    test('IPv6, escaped paths and replacement dollars survive quick actions', () {
+      const url = r'https://[2001:db8::1]:8443/a%2Fb/$value?q=1';
+      expect(extractCaptureHost({}, {'url': url}), '[2001:db8::1]:8443');
+      expect(RegExp(buildUrlRegexPattern(url)).hasMatch(url), isTrue);
+      expect(buildMapRemoteInitial({'url': url}).replacement, r'https://[2001:db8::1]:8443/a%2Fb/$$value$1');
+      expect(buildBreakpointPrefill({'url': url})['url'], r'https://[2001:db8::1]:8443/a%2Fb/$value');
+      expect(buildMapLocalInitial({}, {'status': 999}, {'encoding': 'text', 'text': ''}).status, 999);
+    });
+
     test('buildMapLocalInitial and buildMapRemoteInitial populate sensible defaults', () {
       final local = buildMapLocalInitial(
         {'url': 'https://api.example.com/v1/status?raw=1'},
@@ -224,7 +236,7 @@ void main() {
       );
       expect(fallbackLocal.status, 200);
       expect(fallbackLocal.contentType, 'application/json');
-      expect(fallbackLocal.body, '{}');
+      expect(fallbackLocal.body, '');
 
       final remote = buildMapRemoteInitial({'url': 'https://api.example.com:8443/v1/items?a=1'});
       expect(remote.replacement, r'https://api.example.com:8443/v1/items$1');
@@ -269,9 +281,9 @@ void main() {
     expect(fieldText(tester, 'quick-map-local-body'), '{"ok":true}');
 
     // Invalid status blocks save
-    await enter(tester, 'quick-map-local-status', '999');
+    await enter(tester, 'quick-map-local-status', '199');
     await tapSave(tester);
-    expect(find.text('Status must be between 100 and 599'), findsOneWidget);
+    expect(find.text('Status must be between 200 and 999'), findsOneWidget);
     expect(calls.where((call) => call.method == 'profiles.write'), isEmpty);
 
     await enter(tester, 'quick-map-local-status', '200');
@@ -321,9 +333,9 @@ void main() {
 
     // First Add to MITM writes host
     await chooseRuleAction(tester, 'Add to MITM');
-    expect(find.text('Added to MITM domains: api.example.com'), findsOneWidget);
+    expect(find.textContaining('Added to MITM domains: api.example.com:8443'), findsOneWidget);
     final saved = jsonDecode(profileConfig) as Map<String, dynamic>;
-    expect(saved['experimental']['mitm']['hosts'], ['api.example.com']);
+    expect(saved['experimental']['mitm']['hosts'], ['api.example.com:8443']);
 
     // Second Add to MITM detects duplicate without writing again
     final writeCount = calls.where((call) => call.method == 'profiles.write').length;
@@ -348,9 +360,9 @@ void main() {
     expect(find.text('Add to MITM'), findsOneWidget);
     await tester.tap(find.text('Add to MITM').last);
     await tester.pumpAndSettle();
-    expect(find.text('Added to MITM domains: secure.example.net'), findsOneWidget);
+    expect(find.textContaining('Added to MITM domains: secure.example.net'), findsOneWidget);
     final savedAfterTls = jsonDecode(profileConfig) as Map<String, dynamic>;
-    expect(savedAfterTls['experimental']['mitm']['hosts'], ['api.example.com', 'secure.example.net']);
+    expect(savedAfterTls['experimental']['mitm']['hosts'], ['secure.example.net', 'api.example.com:8443']);
     expect(tester.takeException(), isNull);
   });
 
@@ -414,7 +426,7 @@ void main() {
     expect(find.text('Add to MITM'), findsOneWidget);
     await tester.tap(find.text('Add to MITM').last);
     await tester.pumpAndSettle();
-    expect(find.text('Added to MITM domains: api.example.com'), findsOneWidget);
+    expect(find.textContaining('Added to MITM domains: api.example.com:8443'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
 
@@ -425,11 +437,35 @@ void main() {
     expect(find.text('Add to MITM'), findsOneWidget);
     await tester.tap(find.text('Add to MITM').last);
     await tester.pumpAndSettle();
-    expect(find.text('Added to MITM domains: stream.example.org'), findsOneWidget);
+    expect(find.textContaining('Added to MITM domains: stream.example.org'), findsOneWidget);
 
     final saved = jsonDecode(profileConfig) as Map<String, dynamic>;
-    expect(saved['experimental']['mitm']['hosts'], ['api.example.com', 'stream.example.org']);
+    expect(saved['experimental']['mitm']['hosts'], ['stream.example.org', 'api.example.com:8443']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('native rewrite rejection keeps the draft and accepts Go inline flags', (tester) async {
+    await mount(tester);
+    await open(tester, const RequestDetailPage(id: 'req-1'));
+    await chooseRuleAction(tester, 'Map Local');
+    await enter(tester, 'quick-map-local-pattern', r'(?i)^https://example\.com/');
+    await enter(tester, 'quick-map-local-body', 'keep this draft');
+    extra = (call) async { if (call.method == 'profiles.write') throw PlatformException(code: 'conflict', message: 'Revision conflict'); return null; };
+    await tapSave(tester);
+    expect(find.byType(QuickMapLocalPage), findsOneWidget);
+    expect(fieldText(tester, 'quick-map-local-body'), 'keep this draft');
+    expect(find.textContaining('Revision conflict'), findsOneWidget);
+    expect(calls.where((call) => call.method == 'profiles.write'), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MITM shortcut places an explicit host ahead of exclusions', (tester) async {
+    await mount(tester);
+    profileConfig = jsonEncode({'experimental': {'mitm': {'hosts': ['-*.example.com', 'api.example.com:8443']}}});
+    await open(tester, const RequestDetailPage(id: 'req-1'));
+    await chooseRuleAction(tester, 'Add to MITM');
+    expect(jsonDecode(profileConfig)['experimental']['mitm']['hosts'], ['api.example.com:8443', '-*.example.com']);
+    expect(find.textContaining('HTTPS decryption is off in this profile.'), findsOneWidget);
   });
 
   testWidgets('profile-based rule actions ask to select a profile first when none is selected', (tester) async {

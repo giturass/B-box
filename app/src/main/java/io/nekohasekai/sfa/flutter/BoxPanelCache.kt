@@ -20,6 +20,11 @@ internal class BoxPanelCache(private val directory: File) {
         data.takeIf { it.optString("revision") == revision }?.optJSONObject("entries")
     }.getOrNull() ?: JSONObject()
 
+    fun remove(id: Long) = synchronized(access) {
+        val target = file(id)
+        check(!target.exists() || target.delete()) { "Unable to remove panel cache" }
+    }
+
     fun withCached(id: Long, revision: String, list: String): String = synchronized(access) {
         val cached = entries(id, revision)
         val panels = JSONArray(list)
@@ -53,15 +58,12 @@ internal class BoxPanelCache(private val directory: File) {
             }
             data = wrapper.toString().toByteArray(Charsets.UTF_8)
         }
-        if (data.size <= maxBytes) {
-            try {
-                val pending = File.createTempFile(".bbox-panel-", ".tmp", directory)
-                try {
-                    pending.outputStream().use { it.write(data); it.fd.sync() }
-                    pending.renameTo(file(id))
-                } finally { pending.delete() }
-            } catch (_: IOException) { }
-        }
+        require(data.size <= maxBytes) { "Panel result exceeds the 1 MiB cache limit" }
+        val pending = File.createTempFile(".bbox-panel-", ".tmp", directory)
+        try {
+            pending.outputStream().use { it.write(data); it.fd.sync() }
+            if (!pending.renameTo(file(id))) throw IOException("Unable to save panel cache")
+        } finally { pending.delete() }
         panel
     }
 }

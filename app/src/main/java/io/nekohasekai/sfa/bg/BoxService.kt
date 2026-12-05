@@ -129,6 +129,11 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                     PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                         serviceUpdateIdleMode()
                     }
+
+                    Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> {
+                        runCatching { Libbox.setUIScriptTimeZone(TimeZone.getDefault().id) }
+                            .onFailure { Log.w("BoxService", "Unable to refresh script timezone", it) }
+                    }
                 }
             }
         }
@@ -237,13 +242,15 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         val generation = serviceGeneration
         val snapshot = readProfile()
         if (snapshot == null) {
-            stopAndAlert(generation, Alert.EmptyConfiguration)
             error("Selected configuration is missing or empty")
         }
         val (profile, content) = snapshot
-        lastProfileName = profile.name
         try {
             startOrReloadCore(content, generation, File(profile.typed.path).parent.orEmpty())
+        } catch (e: CorePreflightException) {
+            // Certificate/override preparation did not touch the running core.
+            // Let the profile transaction restore its file without stopping VPN.
+            throw e
         } catch (e: Exception) {
             stopAndAlert(generation, Alert.CreateService, e.message, e)
             // Return reload failures to the command client so configuration
@@ -266,6 +273,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 throw error
             }
         }
+        lastProfileName = profile.name
         publishDashboardConfig(generation, profile.id, content)
     }
 
@@ -275,27 +283,33 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         _dashboardConfig.value = DashboardConfig(commandServer, profileId, content, processingGenerations.incrementAndGet())
     }
 
+    private class CorePreflightException(cause: Exception) : IllegalStateException(cause.message, cause)
+
     private fun startOrReloadCore(content: String, generation: Long, profileDirectory: String) = synchronized(MitmCertificate.accessLock) {
         check(!stopRequested && generation == serviceGeneration) { "Service start cancelled" }
         val server = commandServer
-        val overrides = OverrideOptions().apply {
-            autoRedirect = Settings.autoRedirect
-            if (Settings.perAppProxyEnabled) {
-                val appList = Settings.getEffectivePerAppProxyList()
-                if (Settings.getEffectivePerAppProxyMode() == Settings.PER_APP_PROXY_INCLUDE) {
-                    includePackage = PlatformInterfaceWrapper.StringArray((appList + Application.application.packageName).iterator())
-                } else {
-                    excludePackage = PlatformInterfaceWrapper.StringArray((appList - Application.application.packageName).iterator())
+        val overrides = try {
+            OverrideOptions().apply {
+                autoRedirect = Settings.autoRedirect
+                if (Settings.perAppProxyEnabled) {
+                    val appList = Settings.getEffectivePerAppProxyList()
+                    if (Settings.getEffectivePerAppProxyMode() == Settings.PER_APP_PROXY_INCLUDE) {
+                        includePackage = PlatformInterfaceWrapper.StringArray((appList + Application.application.packageName).iterator())
+                    } else {
+                        excludePackage = PlatformInterfaceWrapper.StringArray((appList - Application.application.packageName).iterator())
+                    }
+                }
+                scriptTimezone = TimeZone.getDefault().id
+                processingDirectory = File(service.noBackupFilesDir, "http-debug/captures").absolutePath
+                processingProfileDirectory = profileDirectory
+                if (Libbox.needsUIMITMCA(content)) {
+                    val material = MitmCertificate(service).material()
+                    mitmCertificate = material.first
+                    mitmSigner = material.second
                 }
             }
-            scriptTimezone = TimeZone.getDefault().id
-            processingDirectory = File(service.noBackupFilesDir, "http-debug/captures").absolutePath
-            processingProfileDirectory = profileDirectory
-            if (Libbox.needsUIMITMCA(content)) {
-                val material = MitmCertificate(service).material()
-                mitmCertificate = material.first
-                mitmSigner = material.second
-            }
+        } catch (error: Exception) {
+            throw CorePreflightException(error)
         }
         // The libbox lifecycle prepares the rules/CA, starts the core, then
         // activates profile processing before reporting startup success.
@@ -401,6 +415,8 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 IntentFilter().apply {
                     addAction(Action.SERVICE_CLOSE)
                     addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                    addAction(Intent.ACTION_TIME_CHANGED)
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
@@ -424,6 +440,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     internal fun onBind(): IBinder = binder
 
     internal fun onDestroy() {
+        if (receiverRegistered) {
+            service.unregisterReceiver(receiver)
+            receiverRegistered = false
+        }
         if (activeService === this) activeService = null
         if (::commandServer.isInitialized && dashboardConfig.value?.server === commandServer) _dashboardConfig.value = null
         if (::commandServer.isInitialized && dashboardServer === commandServer) dashboardServer = null

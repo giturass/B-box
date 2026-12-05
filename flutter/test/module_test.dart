@@ -132,6 +132,7 @@ void main() {
     expect(() => moduleUrls('surge:///install-module?url=${Uri.encodeComponent(link)}'), throwsFormatException);
     expect(() => moduleUrls('surge://install-module?url=${Uri.encodeComponent(link)}'), throwsFormatException);
     expect(() => moduleUrls('file:///module.bbmd'), throwsFormatException);
+    expect(() => moduleUrls('https://example.test/module.bbmd#fragment'), throwsFormatException);
     expect(() => moduleUrls(''), throwsFormatException);
   });
   test('Modules follows Scripts on the profile Edit page', () {
@@ -230,6 +231,12 @@ void main() {
     expect(writes, 7); expect(actions.find('m')?['content'], updated); expect(actions.find('m')?['enabled'], false);
     expect(checks.last['checkIds'], ['m']);
     expect(rows(jsonDecode(checks.last['modules'] as String)).first['content'], _integrationSource);
+    final checkCount = checks.length;
+    await actions.saveAttachments(context, {...actions.find('m')!, 'content': _attachmentSource, 'attachments': {'first.js': 'MQ=='}}, revision);
+    expect(writes, 8); expect(actions.find('m')?['enabled'], false);
+    await actions.saveAttachments(context, {...actions.find('m')!, 'attachments': {'first.js': 'MQ==', 'second.js': 'Mg=='}}, revision);
+    expect(writes, 9); expect(json(actions.find('m')?['attachments']), {'first.js': 'MQ==', 'second.js': 'Mg=='});
+    expect(checks.length, checkCount, reason: 'Incomplete disabled attachments remain editable until all files are supplied.');
   });
 
   testWidgets('panels show static then last success, on-entry intervals and manual failures stay separate', (tester) async {

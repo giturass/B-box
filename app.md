@@ -190,11 +190,11 @@ HAR/cURL、域名、CRT 和模块导出使用 Android 文档选择器，取消�
 
 `experimental.mitm`、`experimental.scripts` 和 `experimental.http_rewrite` 相互独立；字段、迁移及执行范围由 [libbox.md](libbox.md#独立-mitm-配置) 维护。规则与资源随原始 JSON 编辑、分项配置编辑、分享及配置备份保存，[复合匹配条件](libbox.md#json-配置中的-http-改写) 经既有完整 JSON 桥接和核心校验保留；订阅更新只替换代理节点，保留配置原有处理设置。本机记录设置、CA 与记录继续留在设备私有目录。
 
-[BoxService.kt](app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt) 启动/重载时调用 `NeedsUIMITMCA`，只有启用且非空的 MITM 域名配置要求 CA。OverrideOptions 的 ProcessingDirectory/MitmCertificate/MitmSigner 传入私有路径、公钥证书及 Keystore 回调，ScriptTimezone 传入设备时区，ProcessingProfileDirectory 传入当前实际配置文件的父目录，供相对文件资源解析。缺少所需 CA 时明确失败，不自动生成或安装。
+[BoxService.kt](app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt) 启动/重载时调用 `NeedsUIMITMCA`，只有启用且非空的 MITM 域名配置要求 CA。OverrideOptions 的 ProcessingDirectory/MitmCertificate/MitmSigner 传入私有路径、公钥证书及 Keystore 回调，ScriptTimezone 传入设备时区，ProcessingProfileDirectory 传入当前实际配置文件的父目录，供相对文件资源解析。缺少所需 CA 时明确失败，不自动生成或安装。正在运行的配置在保存/选择前及提交边界预检 CA；预检失败保留原文件和原 VPN。服务端重载的预检错误也不销毁旧实例。
 
 脚本及 HTTP 改写的资源页通过 `profiles.importResource` 打开现有 Android 文档选择器，使用 ContentResolver 流式复制用户选择的文件。根据 [Android 应用专属存储](https://developer.android.com/training/data-storage/app-specific) 的访问边界，导入文件写入当前配置实际父目录，生成独立文件名并保留有效后缀，再向对应 `resources` 字典写入 `data_type: file` 和相对路径；重名资源加名称后缀，保留原条目。它不依赖 WorkingDirectoryProvider 暴露的外部文件目录，也不把 `content://` 当作 Go 文件路径。
 
-复制在配置和桥接操作锁外完成，先写同目录暂存文件并同步；取消关闭正在读取的文档流并清理暂存。提交时重新核对本地会话、配置身份和内容修订，完整校验 JSON 后重命名文件，再沿用 ProfileContent 的原子保存、服务确认及失败恢复。恢复后确认资源未被配置引用才删除新文件；无法确认恢复状态时保留文件，避免再次破坏配置。导入只登记资源，规则通过资源名称引用；分享、配置导出及 B-box 应用内备份只保存引用，不打包本地资源文件，界面明确说明这一点。Android 系统云备份与设备迁移沿用 [backup_rules.xml](app/src/main/res/xml/backup_rules.xml) 和 [data_extraction_rules.xml](app/src/main/res/xml/data_extraction_rules.xml)，配置为包含整个 `configs` 目录（含导入资源），实际执行由系统决定。
+复制在配置和桥接操作锁外完成，先写同目录暂存文件并同步；取消关闭正在读取的文档流并清理暂存。提交时重新核对本地会话、配置身份和内容修订，用 [ProfileJsonc.kt](app/src/main/java/io/nekohasekai/sfa/database/ProfileJsonc.kt) 定点插入资源，保留注释、尾逗号和其他原文；完整校验 JSON 后重命名文件，再沿用 ProfileContent 的原子保存、服务确认及失败恢复。恢复后确认资源未被配置引用才删除新文件；无法确认恢复状态时保留文件，避免再次破坏配置。成功配置替换或删除后，[ProfileResourceFiles.kt](app/src/main/java/io/nekohasekai/sfa/database/ProfileResourceFiles.kt) 扫描全部现存配置，只清理已无引用的导入器 `resource-UUID` 文件；读取/解析失败或事务恢复失败保留文件。概览统计跳过附件大字符串，不再以 8 MiB 大小隐藏统计。导入只登记资源，规则通过资源名称引用；分享、配置导出及 B-box 应用内备份只保存引用，不打包本地资源文件，界面明确说明这一点。Android 系统云备份与设备迁移沿用 [backup_rules.xml](app/src/main/res/xml/backup_rules.xml) 和 [data_extraction_rules.xml](app/src/main/res/xml/data_extraction_rules.xml)，配置为包含整个 `configs` 目录（含导入资源），实际执行由系统决定。
 
 libbox 先规范化旧配置、校验并准备三种扩展，再关闭旧处理、启动核心，成功后才激活 MITM/改写/脚本、Cron 和外部资源刷新，并通知启动或重载事件。事件表示核心已实际激活；Android 随后的 Wi-Fi 规则权限复核若失败，仍沿用停服和恢复流程，不把该次应用报告为成功。脚本及资源下载使用已启动实例的路由和证书库，`policy` 查找该实例的真实出站，网关模板读取该实例默认接口的网关；配置校验和预览不读取外部源码、不联网或执行脚本。重载/停止先关闭共享路由准入及注销网络事件监听，再取消在途网络及定时器，等待全部自动/手动任务、调度/刷新、异步路由和显式出站拨号退出后才关闭核心；手动抓包启停不会重建调度。默认联网、可选限制及失败语义见 [脚本 HTTP 客户端](libbox.md#脚本-http-客户端)。
 
@@ -210,16 +210,16 @@ libbox 先规范化旧配置、校验并准备三种扩展，再关闭旧处理�
 
 [B-box 模块页](flclash.md#b-box-模块) 经 `profiles.moduleFile` 读取用户选取的 UTF-8 `.bbmd` JSON 或二进制附件；`profiles.moduleFetch` 用可取消的 libbox HTTP 任务读取指定 URL（1 分钟期限），单次文件和响应均限 4 MiB。`profiles.moduleDescribe` 调用 `Libbox.describeModule` 预览候选内容；`profiles.moduleDetails` 调用 `describeProfileModule`，核对磁盘修订并返回当前配置中可调试任务的下标。安装或更新前，`profiles.moduleCheck` 在指定修订的临时完整配置中启用候选模块并调用 `Libbox.checkConfig`，检查出口、DNS、规则集引用及标签冲突；最终仍可按脚本来源策略保存为关闭状态。预检不写文件、不启动服务，保存仍复核修订。格式、资源及校验方式见[核心模块说明](libbox.md#b-box-模块)，不提供 Surge 转换绑定。I/O 前后检查本地会话，获取内容本身不写配置。安装、排序、开关、更新和移除仍通过 `profiles.write` 的修订检查、原子写入及服务回滚，不新建模块数据库或在启动时更新远程模块。
 
-`profiles.modulePanels` 调用 `describeProfileModulePanels` 返回指定修订中启用的面板。刷新经过本地运行服务、配置修订、模块 ID、面板名和 generic 下标核对；无 `update_interval` 的面板不能请求自动执行。脚本出错或未返回非空标题不会替换上次成功结果。[面板缓存](app/src/main/java/io/nekohasekai/sfa/flutter/BoxPanelCache.kt) 按配置、修订、模块和面板名隔离，只写显示字段和时间戳，不写脚本日志。每份配置最多使用 1 MiB 私有缓存，同目录原子替换；系统清除缓存后回退到模块静态内容。
+`profiles.modulePanels` 调用 `describeProfileModulePanels` 返回指定修订中启用的面板。刷新经过本地运行服务、配置修订、模块 ID、面板名和 generic 下标核对；无 `update_interval` 的面板不能请求自动执行。脚本出错或未返回非空标题不会替换上次成功结果。[面板缓存](app/src/main/java/io/nekohasekai/sfa/flutter/BoxPanelCache.kt) 按配置、修订、模块和面板名隔离，只写显示字段和时间戳，不写脚本日志。每份配置最多使用 1 MiB 私有缓存，同目录原子替换；单条超限或写入失败明确报告并保留旧值，删除配置清理对应缓存；系统清除缓存后回退到模块静态内容。
 
-脚本持久数据保存在私有 `noBackupFilesDir/http-debug/captures/script-storage/`，使用默认共享或显式命名空间；URL 资源缓存位于同级 `resource-cache/`。二者不设固定容量配额；清空记录、启停录制不删除它们，处理配置激活时只回收已无引用的资源缓存及未提交临时文件。脚本持久数据不会因移除规则或重载自动删除。配置/备份携带资源引用、命名空间和联网限制，订阅不会导入或覆盖这些设置。实际存储值和下载缓存留在本机，不加入配置导出、应用备份或系统自动备份；应用内备份也不额外打包引用的本地文件。原子提交及失败保留旧缓存分别见 [存储](libbox.md#脚本持久存储)和[资源加载](libbox.md#文件和-url-资源加载)。
+脚本持久数据保存在私有 `noBackupFilesDir/http-debug/captures/script-storage/`，非模块脚本使用默认共享或显式命名空间，模块按来源 ID 隔离；URL 资源缓存位于同级 `resource-cache/`。二者不设固定容量配额；清空记录、启停录制不删除它们，处理配置激活时只回收已无引用的资源缓存及未提交临时文件。脚本持久数据不会因移除规则或重载自动删除。`scripts.storage` / `scripts.storage.clear` 在本地停服时查看命名空间和值、清理指定命名空间或全部存储（含已隔离坏文件）；核心生命周期锁与存储锁复核空闲边界，拒绝与运行/写入竞争。配置/备份携带资源引用、命名空间和联网限制，订阅不会导入或覆盖这些设置。实际存储值和下载缓存留在本机，不加入配置导出、应用备份或系统自动备份；应用内备份也不额外打包引用的本地文件。原子提交及失败保留旧缓存分别见 [存储](libbox.md#脚本持久存储)和[资源加载](libbox.md#文件和-url-资源加载)。
 
 
 所有保存继续经过 ProfileContent 修订检查、完整 Libbox.checkConfig、原子写入及失败恢复。配置应用、恢复和后台启动使用同一入口；失败不能留下部分生效的处理或被报告为启动成功。旧嵌套配置的保守迁移见 [核心说明](libbox.md#旧抓包配置清理)。
 
 `ReadUICaptureStatus` 的 active 仅表示手动记录，mitmActive/scriptsActive/rewriteActive 分别报告配置状态，scriptRules/cronJobs/eventJobs/genericJobs/rewriteRules 报告规则数量。录制策略在现有引擎中切换，启停不关闭已有连接；停止时封存记录，处理与转发继续，边界和资源状态字段见 [核心说明](libbox.md#httphttps-请求调试)。服务关闭结束全部处理；切换远程会话停止本地记录并禁止本机记录/证书/手动脚本操作，本地配置的自动任务继续随本地服务运行，不作为远端状态展示。
 
-CA 管理与服务启动共用 MitmCertificate.accessLock，加载签名器期间不能轮换密钥；活跃 MITM 或手动抓包拒绝重新生成。界面入口及状态展示见 [flclash.md](flclash.md#配置页与内核差异)。
+CA 生成和快照均返回抓取/MITM 活跃状态；导出的 Root CA 模块版本包含证书指纹前缀，描述显示完整 SHA-256，便于核对已安装证书。CA 管理与服务启动共用 MitmCertificate.accessLock，加载签名器期间不能轮换密钥；活跃 MITM 或手动抓包拒绝重新生成。界面入口及状态展示见 [flclash.md](flclash.md#配置页与内核差异)。
 
 这些流程的 Android 仪器测试范围见 [验证与历史记录](#android-仪器测试)，核心回归文件见 [libbox.md](libbox.md#回归文件覆盖)。
 
@@ -354,6 +354,8 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 统一工作流的 `root-ca` job 在独立 Linux PID/mount namespace 中运行 [test_mitm_ca.py](tools/test_mitm_ca.py)，使用 BusyBox 和导出的原始脚本，覆盖 APEX 延迟就绪、旧系统缺少 APEX、hash 冲突和原证书保留、已有二级后代/隐藏模块路径、同一 namespace 的重新挂载、准备失败、service 重试和禁用退出。该测试只在 Actions 运行，不对本机 Android 做 Root 挂载，也不代表真实 Magisk/KernelSU/APatch 安装与重启已验收。
 
 ### 当前验证记录
+
+2026-12-05 按 Claude 会话 `f8c939f3-d877-421b-8c23-d4d67a9ea3fe` 复核并补齐 MITM、HTTP 改写、脚本与模块缺口；本轮本机仅做差异及 `verify_newui.py` 静态检查。动态测试须以本轮 Actions 的源码 SHA 和结果为准，下列旧版本通过记录不覆盖本轮改动。
 
 2026-12-02 新建空白配置并直接打开原始 JSON 编辑器的功能及测试源码 `7b4c79461dd0d0b14db4467158317ea186d648d6`，已通过[统一测试工作流](https://github.com/giturass/B-box/actions/runs/46798650651)的全部 8 个作业。[核心](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066866)的 Go 扩展及协议、配置、抓取和路由 race 步骤与 [Root CA](https://github.com/giturass/B-box/actions/runs/46798650651/job/143179066919) 回归全部成功；Flutter 分析、新增 5 项创建流程回归、整套交互/布局及 ARM64 Debug/Release AAR 结果见[界面验证记录](flclash.md#当前验证记录)。
 

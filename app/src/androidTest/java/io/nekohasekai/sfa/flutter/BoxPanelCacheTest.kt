@@ -44,4 +44,15 @@ class BoxPanelCacheTest {
         assertTrue(entries.getJSONObject(1).has("cached"))
         assertTrue(directory.root.listFiles()!!.single().length() <= 1024 * 1024)
     }
+    @Test fun failedReplacementPreservesOldCacheAndDeletionRemovesIt() {
+        val cache = BoxPanelCache(directory.root)
+        cache.save(1, "a", "first", "Rates", """{"title":"Previous"}""")
+        val oversized = JSONObject().put("title", "New").put("content", "x".repeat(1024 * 1024)).toString()
+        assertTrue(runCatching { cache.save(1, "a", "first", "Rates", oversized) }.isFailure)
+        assertEquals("Previous", JSONArray(cache.withCached(1, "a", list)).getJSONObject(0).getJSONObject("cached").getString("title"))
+        cache.remove(1)
+        assertFalse(JSONArray(cache.withCached(1, "a", list)).getJSONObject(0).has("cached"))
+        assertTrue(directory.root.listFiles()!!.isEmpty())
+    }
+
 }

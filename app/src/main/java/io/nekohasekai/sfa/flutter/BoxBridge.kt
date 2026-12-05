@@ -335,6 +335,14 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             }
         }
         "scripts.cancel" -> scripts.cancel(args.string("requestId"))
+        "scripts.storage", "scripts.storage.clear" -> localProfiles {
+            require(activity.serviceStatus.value == Status.Stopped && BoxService.currentStatus == Status.Stopped) {
+                "Stop the local service before managing script storage"
+            }
+            val directory = File(activity.noBackupFilesDir, "http-debug/captures").absolutePath
+            if (method == "scripts.storage.clear") Libbox.clearUIScriptStorage(directory, args.string("namespace"))
+            Libbox.getUIScriptStorage(directory)
+        }
         else -> error("Unknown script operation")
     }
 
@@ -519,7 +527,14 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             "profiles.save" -> return saveProfile(args)
             "profiles.update" -> updateProfile(args)
             "profiles.updateRuleSet" -> return ruleSets.update(RuleSetUpdateRequest(args.id(), args.string("revision"), args.string("tag"))).let { null }
-            "profiles.delete" -> changeProfiles { profiles.delete(args.id()) }
+            "profiles.delete" -> changeProfiles {
+                profiles.delete(args.id())
+                try {
+                    panels.remove(args.id())
+                } catch (_: Exception) {
+                    reportError("Configuration was deleted, but its panel cache could not be removed")
+                }
+            }
             "profiles.reorder" -> changeProfiles { profiles.reorder((args["ids"] as List<*>).map { (it as Number).toLong() }) }
             "profiles.importFile" -> return importProfile()
             "profiles.moduleFile", "profiles.moduleFetch", "profiles.moduleDescribe", "profiles.moduleDetails", "profiles.modulePanels", "profiles.moduleCheck" -> return moduleInput(method, args)
@@ -577,6 +592,8 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             }
             "profiles.moduleFetch" -> {
                 val url = BoxProfiles.validateUrl(args.string("url"))
+                require(java.net.URI(url).rawUserInfo == null) { "Module URLs must not contain credentials" }
+                require(java.net.URI(url).rawFragment == null) { "Module URLs must not contain fragments" }
                 HTTPClient.withTask { it.moduleGet(url, HTTPClient.userAgent).unwrap }
             }
             "profiles.moduleDescribe" -> withContext(Dispatchers.Default) { Libbox.describeModule(args.string("module")) }

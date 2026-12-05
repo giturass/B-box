@@ -39,7 +39,7 @@ List<String> moduleUrls(String text) {
   final urls = <String>{};
   for (final token in text.trim().split(RegExp(r'\s+'))) {
     final uri = Uri.tryParse(token);
-    if (uri == null || !{'http','https'}.contains(uri.scheme) || uri.host.isEmpty) throw const FormatException('Enter an HTTP or HTTPS URL');
+    if (uri == null || !{'http','https'}.contains(uri.scheme) || uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.hasFragment) throw const FormatException('Enter an HTTP or HTTPS URL');
     urls.add(uri.toString());
   }
   return urls.toList();
@@ -90,7 +90,11 @@ class ModuleActions extends ChangeNotifier {
     final id = item['id'] as String, content = jsonEncode(item);
     final cached = _descriptions[id];
     if (cached != null && cached.content == content) return cached.info;
-    final info = describe(item);
+    late final Future<Json> info;
+    info = describe(item).catchError((Object failure, StackTrace stack) {
+      if (identical(_descriptions[id]?.info, info)) _descriptions.remove(id);
+      Error.throwWithStackTrace(failure, stack);
+    });
     _descriptions[id] = (content: content, info: info);
     return info;
   }
@@ -124,6 +128,21 @@ class ModuleActions extends ChangeNotifier {
     if (context.mounted) _reportImport(context, [next]);
   }
 
+  Future<void> saveAttachments(BuildContext context, Json candidate, String revision) async {
+    check(revision);
+    final info = await describe(candidate);
+    check(revision);
+    if (!context.mounted) throw StateError('Module editor closed');
+    if (info['supported'] == true && (info['error'] as String? ?? '').isEmpty) {
+      await save(context, candidate, revision);
+      return;
+    }
+    // A disabled module can retain incomplete attachments while the user adds
+    // the remaining files. Enabling it still performs the full native check.
+    await put({...candidate, 'enabled': false, 'updated_at': DateTime.now().millisecondsSinceEpoch}, revision);
+    if (context.mounted && local) store.box.messages.add(context.tr('Attachments saved. Fix the module before enabling it.'));
+  }
+
   void _reportImport(BuildContext context, List<_PreparedModule> imported) {
     if (!local) return;
     final notices = [if (imported.any((entry) => entry.scriptsOff)) context.tr(_scriptsOff)];
@@ -139,6 +158,8 @@ class ModuleActions extends ChangeNotifier {
     check(revision);
     if (enabled) {
       final info = await describe(item);
+      if (!context.mounted) throw StateError('Module editor closed');
+      check(revision);
       if (info['supported'] != true) throw FormatException(context.tr(_unsupported));
       if (info['error'] case final String error when error.isNotEmpty) throw FormatException(error);
       if (!_hasApplicableLines(json(info['lines']))) throw FormatException(context.tr(_noLines));
@@ -272,8 +293,8 @@ class _BBoxModulesPageState extends State<BBoxModulesPage> {
             subtitle: Text(note.isEmpty ? source : '$source · $note', style: context.listCaptionStyle),
             trailing: Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: actions.working == id || snapshot.connectionState != ConnectionState.done
               ? const Padding(padding: EdgeInsetsDirectional.only(end: 8), child: ActivityIndicator(size: 24))
-              : Switch(value: valid && item['enabled'] == true,
-                onChanged: available && valid ? (value) => actions.toggle(context, item, value, revision) : null)),
+              : Switch(value: item['enabled'] == true,
+                onChanged: available && (valid || item['enabled'] == true) ? (value) => actions.toggle(context, item, value, revision) : null)),
             onPressed: () => BaseNavigator.push(context, _ModuleDetail(actions: actions, id: id)),
           );
         }))));
@@ -409,7 +430,7 @@ class _ModuleDetailState extends State<_ModuleDetail> {
         if (attachments.containsKey(name) && !await confirm(context, 'Replace attachment?', message: name, action: 'Replace')) return;
         attachments[name] = file['base64'];
       }
-      if (mounted) await actions.save(context, {...item, 'attachments': attachments}, revision);
+      if (mounted) await actions.saveAttachments(context, {...item, 'attachments': attachments}, revision);
     });
   }
 
@@ -440,8 +461,8 @@ class _ModuleDetailState extends State<_ModuleDetail> {
       final remote = url.isNotEmpty, busy = refreshing || actions.working != null || actions.store.saving || actions.store.loading;
       return Scaffold(title: item['name'] as String? ?? context.tr('Module'), body: NullStatusSwitcher(isLoading: info == null, child: IgnorePointer(ignoring: refreshing, child: ListView(
         padding: EdgeInsets.fromLTRB(16, context.sectionsTopPadding, 16, 16 + context.bottomInset), children: [
-          generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: valid && item['enabled'] == true,
-            onChanged: busy || !valid ? null : (enabled) => actions.toggle(context, item, enabled, revision)),
+          generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: item['enabled'] == true,
+            onChanged: busy || (!valid && item['enabled'] != true) ? null : (enabled) => actions.toggle(context, item, enabled, revision)),
             if (description.isNotEmpty) ListItem(title: SelectableText(description), minVerticalPadding: 12),
           ], footer: about.isEmpty ? null : about),
           generateSection(items: [
@@ -455,9 +476,9 @@ class _ModuleDetailState extends State<_ModuleDetail> {
           ]),
           if (!remote) generateSection(title: context.tr('Attachments'),
             footer: context.tr(_attachmentHelp), items: [
-            for (final name in json(item['attachments']).keys) ContextMenuRegion(menuItems: busy || !valid ? null : [PopupMenuItem(danger: true, glyph: AppGlyphs.delete,
+            for (final name in json(item['attachments']).keys) ContextMenuRegion(menuItems: busy ? null : [PopupMenuItem(danger: true, glyph: AppGlyphs.delete,
               label: context.tr('Delete'), onPressed: () => _attachment(item, revision, remove: name))], child: ListItem(title: Text(name))),
-            ListItem(title: Text(context.tr('Add local file')), onTap: busy || !valid ? null : () => _attachment(item, revision)),
+            ListItem(title: Text(context.tr('Add local file')), onTap: busy ? null : () => _attachment(item, revision)),
           ]),
           if (valid) generateSection(title: context.tr('Configuration entries'), items: [
             if (hasLines('panel') && item['enabled'] == true && actions.store.box.selectedProfileId == actions.store.profile['id'])
@@ -524,9 +545,13 @@ class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver 
       final line = widget.lines[position], kind = line['kind'] as String? ?? '', index = line['index'] as int? ?? -1, epoch = invalidation.value;
       final running = store.isScriptRunning(kind, index), canRun = line['disabled'] != true && visible &&
         widget.actions.find(widget.id)?['enabled'] == true && store.canRunScript(kind, index, moduleRevision: widget.revision);
-      return ItemPositionProvider(position: ItemPosition.get(position, widget.lines.length), child: ContextMenuRegion(menuItems: canRun ? [
-        PopupMenuItem(glyph: AppGlyphs.playPause(0), label: context.tr('Run now'), onPressed: () => _run(line, kind, index, epoch)),
-      ] : null, child: DecorationListItem(title: Text(line['text'] as String),
+      return ItemPositionProvider(position: ItemPosition.get(position, widget.lines.length), child: ContextMenuRegion(menuItems: [
+        if (running && !store.isScriptCanceling(kind, index)) PopupMenuItem(glyph: AppGlyphs.close, label: context.tr('Cancel script'), onPressed: () async {
+          final request = store.scriptRequestId(kind, index);
+          if (request != null) { try { await store.cancelScript(request); } catch (failure) { if (mounted) store.box.report(failure); } }
+        }),
+        if (canRun) PopupMenuItem(glyph: AppGlyphs.playPause(0), label: context.tr('Run now'), onPressed: () => _run(line, kind, index, epoch)),
+      ], child: DecorationListItem(title: Text(line['text'] as String),
         subtitle: line['disabled'] == true ? Text(context.tr('This task is disabled.'), style: context.listCaptionStyle) : null,
         trailing: running ? const ActivityIndicator(size: 24) : null)));
     }));

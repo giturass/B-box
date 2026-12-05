@@ -14,6 +14,9 @@ internal object MitmCertificateModule {
     fun write(context: Context, output: OutputStream, certificate: X509Certificate) {
         certificate.checkValidity()
         require(certificate.basicConstraints >= 0 && certificate.keyUsage?.getOrNull(5) == true) { "Expected a CA certificate" }
+        val fingerprint = MitmCertificate.fingerprint(certificate)
+        // Android root managers display this identity when the CA is replaced.
+        val versionCode = certificate.notBefore.time / 1000
         ZipOutputStream(output).use { zip ->
             fun add(name: String, body: () -> Unit) {
                 zip.putNextEntry(ZipEntry(name))
@@ -22,8 +25,8 @@ internal object MitmCertificateModule {
             }
             for (name in assets) add(name) { context.assets.open("mitm-ca/$name").use { it.copyTo(zip) } }
             add("module.prop") { zip.write((
-                "id=bbox_mitm_ca\nname=B-box Root CA\nversion=3\nversionCode=3\nauthor=Eric Lee\n" +
-                "description=Reboot after installing, updating or removing\n"
+                "id=bbox_mitm_ca\nname=B-box Root CA\nversion=4-${fingerprint.take(12)}\nversionCode=$versionCode\nauthor=Eric Lee\n" +
+                "description=CA SHA-256: $fingerprint. Reboot after installing, updating or removing\n"
             ).toByteArray(Charsets.UTF_8)) }
             add("skip_mount") { }
             add("cacert/${MitmCertificate.systemName(certificate)}") {

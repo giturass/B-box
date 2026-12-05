@@ -166,6 +166,7 @@ void main() {
     expect(scriptOutputText({'result': '"plain text"'}), 'plain text');
     expect(scriptOutputText({'result': 'unencoded text'}), 'unencoded text');
     expect(scriptOutputText({'result': '[1,2]'}), '[1,2]');
+    expect(scriptOutputText({'result': '{"title":"Report","count":42}'}), '{"title":"Report","count":42}');
     expect(scriptOutputText({'error': 'HTTP failure', 'result': '{"title":"Report","content":"Offline"}',
       'logs': ['first log', 'second log']}), 'HTTP failure\nReport\nOffline\nfirst log\nsecond log');
   });

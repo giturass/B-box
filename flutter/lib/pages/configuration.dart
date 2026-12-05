@@ -8,6 +8,8 @@ import 'mitm_certificate.dart';
 import 'capture_domains.dart';
 import '../components/form.dart';
 import 'modules.dart';
+import 'processing_editor.dart';
+import 'script_storage.dart';
 
 const configEncoder = JsonEncoder.withIndent('  ');
 
@@ -334,7 +336,7 @@ class HttpRewriteConfigPage extends StatelessWidget {
       generateSection(items: [
         ListItem.toggle(key: const ValueKey('http-rewrite-enabled'), title: Text(context.tr('Enable HTTP rewriting')),
           value: store.value([...path, 'enabled']) == true,
-          onChanged: store.saving ? null : (value) => store.set([...path, 'enabled'], value)),
+          onChanged: !store.ready || store.saving || store.loading || store.updatingRuleSets ? null : (value) => store.set([...path, 'enabled'], value, expectedRevision: revision)),
       ]),
       generateSection(items: [
         for (final (title, key, initial) in sections)
@@ -342,6 +344,7 @@ class HttpRewriteConfigPage extends StatelessWidget {
             widget: ConfigListPage(store: store, title: title, path: [...path, key], initial: {'pattern': pattern, 'disabled': true, ...initial},
               allowLines: key != 'map_remote')),
       ]),
+      ProcessingScope(store: store, path: path, bodyLimits: const ['max_body_bytes', 'max_request_body_bytes', 'max_response_body_bytes']),
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Rewrite resources')),
           widget: ProcessingResourcesPage(store: store, section: 'http_rewrite')),
@@ -374,9 +377,10 @@ class MitmConfigPage extends StatelessWidget {
   Widget _toggle(BuildContext context, ProfileConfigStore store, String key, String title, String option,
       {bool byDefault = false}) {
     final current = store.value([...path, option]);
+    final revision = store.revision;
     return ListItem.toggle(key: ValueKey(key), title: Text(context.tr(title)),
       value: byDefault ? current != false : current == true,
-      onChanged: store.saving ? null : (value) => store.set([...path, option], value));
+      onChanged: !store.ready || store.saving || store.loading || store.updatingRuleSets ? null : (value) => store.set([...path, option], value, expectedRevision: revision));
   }
 
   Widget _build(BuildContext context, ProfileConfigStore? store) {
@@ -402,9 +406,10 @@ class MitmConfigPage extends StatelessWidget {
         _toggle(context, store, 'mitm-tcp', 'Decrypt TCP', 'tcp'),
         _toggle(context, store, 'mitm-block-quic', 'Request TCP fallback for QUIC', 'block_quic', byDefault: true),
       ]),
+      if (store != null && store.ready) ProcessingScope(store: store, path: path),
       if (store != null && store.ready) generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Edit MITM options')),
-          widget: ConfigValueEditor(title: 'MITM configuration', initial: store.value(path) ?? const {'enabled': false, 'hosts': [], 'tcp': false, 'h2': true, 'h3': false, 'skip_server_cert_verify': false, 'block_quic': true},
+          widget: ConfigValueEditor(title: 'MITM configuration', initial: store.value(path) ?? const {'enabled': false, 'hosts': [], 'tcp': false, 'h2': true, 'h3': false, 'skip_server_cert_verify': false, 'block_quic': true, 'ports': [], 'packages': []},
             onSave: (value) => store.set(path, value, expectedRevision: revision, rethrowFailure: true))),
       ]),
     ]);
@@ -442,7 +447,7 @@ class _MitmHostsEditorState extends State<MitmHostsEditor> {
           onChanged: (_) => setState(() => _dirty = true))),
       ListItem(key: const ValueKey('add-https-hosts'), title: Text(context.tr('Add captured domains')), onTap: _busy ? null : () async {
         final selected = await openPage<List<String>>(context, const CaptureDomainsPage(select: true));
-        if (selected != null && selected.isNotEmpty && mounted) setState(() { _hosts.text = {..._lines(), ...selected}.join('\n'); _dirty = true; });
+        if (selected != null && selected.isNotEmpty && mounted) setState(() { _hosts.text = {...selected, ..._lines()}.join('\n'); _dirty = true; });
       }),
     ],
   ));
@@ -459,7 +464,7 @@ class ScriptsConfigPage extends StatelessWidget {
       generateSection(items: [
         ListItem.toggle(key: const ValueKey('scripts-enabled'), title: Text(context.tr('Enable scripts')),
           value: store.value([...path, 'enabled']) == true,
-          onChanged: store.saving ? null : (value) => store.set([...path, 'enabled'], value)),
+          onChanged: !store.ready || store.saving || store.loading || store.updatingRuleSets ? null : (value) => store.set([...path, 'enabled'], value, expectedRevision: revision)),
         ListItem.open(key: const ValueKey('generic-scripts'), leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Generic scripts')),
           subtitle: Text('${store.entries([...path, 'generic']).length}'),
           widget: ConfigListPage(store: store, title: 'Generic scripts', path: [...path, 'generic'], scriptType: 'generic', initial: const {
@@ -491,9 +496,11 @@ class ScriptsConfigPage extends StatelessWidget {
             'source': r'console.log($cronexp); $done();',
           })),
       ]),
+      ProcessingScope(store: store, path: path, bodyLimits: const ['max_body_bytes']),
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Script resources')),
           widget: ProcessingResourcesPage(store: store, section: 'scripts')),
+        ListItem.open(title: Text(context.tr('Script storage')), widget: const ScriptStoragePage()),
         ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Edit script options')),
           widget: ConfigValueEditor(title: 'Scripts', initial: store.value(path) ?? const {'enabled': false},
             onSave: (value) => store.set(path, value, expectedRevision: revision, rethrowFailure: true))),
@@ -522,9 +529,17 @@ class ProcessingResourcesPage extends StatelessWidget {
       ]),
       if (resources.isNotEmpty) generateSection(items: [
         for (final entry in resources.entries)
-          ListItem.open(title: Text(entry.key), subtitle: Text(json(entry.value)['data_type']?.toString() ?? 'text'),
+          ContextMenuRegion(menuItems: [PopupMenuItem(glyph: AppGlyphs.delete, danger: true, label: context.tr('Delete'),
+            onPressed: store.saving || store.loading ? null : () async {
+              if (processingResourceReferenced(store.value(['experimental', section]), entry.key)) {
+                context.box.report(StateError('This resource is still referenced by a rule.')); return;
+              }
+              if (await confirm(context, 'Delete', message: entry.key) && context.mounted) {
+                await store.set([...path, entry.key], null, remove: true, expectedRevision: revision);
+              }
+            })], child: ListItem.open(title: Text(entry.key), subtitle: Text(json(entry.value)['data_type']?.toString() ?? 'text'),
             widget: ConfigValueEditor(title: entry.key, initial: entry.value,
-              onSave: (value) => store.set([...path, entry.key], value, expectedRevision: revision, rethrowFailure: true))),
+              onSave: (value) => store.set([...path, entry.key], value, expectedRevision: revision, rethrowFailure: true)))),
       ]),
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Edit resources JSON')),
@@ -839,7 +854,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
     setState(() => _editing = true);
     try {
       await openForm(context, ConfigValueEditor(title: index == null ? 'Add' : 'Edit', initial: value,
-        scriptType: widget.scriptType, onSave: (value) async {
+        scriptType: widget.scriptType, processingKind: targetPath.length == 3 && const ['http_rewrite', 'scripts'].contains(targetPath[1]) ? '${targetPath[1]}/${targetPath.last}' : null, onSave: (value) async {
         final line = widget.allowLines && value is String && value.trim().isNotEmpty;
         if (value is! Map && !line) throw FormatException(widget.allowLines ? 'JSON object or rule line required' : 'JSON object required');
         final next = List<Object?>.of(entries), item = line ? value : json(value);
@@ -933,12 +948,18 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
                 child: Card(radius: AppCorner.xl, onPressed: blocked ? null : () =>
                   _edit(context, index: index, expectedStore: targetStore, expectedRevision: revision), child: ListItem(
                 leading: GlyphIcon(type == null ? AppGlyphs.profiles : AppGlyphs.code), title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: ruleSetError == null ? Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis)
+                subtitle: ruleSetError == null ? Text('${entry is Map && entry['disabled'] == true ? '${context.tr('Disabled')} · ' : ''}${configEntrySummary(entry, processing: path.length == 3 && const ['http_rewrite', 'scripts'].contains(path[1]))}', maxLines: 2, overflow: TextOverflow.ellipsis)
                   : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis),
                       Text(context.tr(ruleSetError), style: context.listCaptionStyle.copyWith(color: context.colorScheme.error)),
                     ]),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (entry is Map && path.length == 3 && const ['http_rewrite', 'scripts'].contains(path[1]))
+                    Switch(value: entry['disabled'] != true, onChanged: blocked ? null : (enabled) async {
+                      final next = List<Object?>.of(entries);
+                      next[index] = {...json(entry), 'disabled': !enabled};
+                      await targetStore.set(path, next, expectedRevision: revision);
+                    }),
                   if (updatingRuleSet) Padding(padding: const EdgeInsets.only(right: 8),
                     child: ActivityIndicator(key: ValueKey('rule-set-updating-$index'), size: 18,
                       semanticLabel: context.tr('Updating rule set'))),
@@ -962,7 +983,8 @@ String? scriptResultText(String result) {
   return switch (value) {
     null || '' => null,
     final String text => text,
-    {'title': final Object title} => [title, if ((value as Map)['content'] case final Object content) content].join('\n'),
+    final Map map when map['title'] is String && map.keys.every((key) => const ['title', 'content', 'style'].contains(key)) =>
+      [map['title'], if (map['content'] != null) map['content']].join('\n'),
     final Map map when map.isEmpty => null,
     _ => result,
   };
@@ -1060,8 +1082,32 @@ String? configEntryName(Object? entry) {
   return null;
 }
 
-String configEntrySummary(Object? entry) => entry is! Map ? '$entry' :
-  entry['url']?.toString() ?? entry['path']?.toString() ?? entry['server']?.toString() ?? jsonEncode(entry);
+String configEntrySummary(Object? entry, {bool processing = false}) {
+  if (entry is! Map) return '$entry';
+  if (!processing) return entry['url']?.toString() ?? entry['path']?.toString() ?? entry['server']?.toString() ?? jsonEncode(entry);
+  String matchSummary(Object? match, [int depth = 0]) {
+    if (match is! Map || match.isEmpty) return '';
+    if (depth >= 4) return '…';
+    for (final group in const ['all', 'any']) {
+      if (match[group] case final List conditions) {
+        final parts = conditions.take(3).map((condition) => matchSummary(condition, depth + 1)).where((part) => part.isNotEmpty).toList();
+        if (conditions.length > 3) parts.add('…');
+        return parts.isEmpty ? '' : '(${parts.join(group == 'all' ? ' AND ' : ' OR ')})';
+      }
+    }
+    final subject = '${match['subject'] ?? 'url'}${match['header'] == null ? '' : '[${match['header']}]'}';
+    return '$subject ${match.containsKey('regex') ? '~ ${match['regex']}' : '= ${match['equals'] ?? ''}'}';
+  }
+  final parts = <String>[
+    for (final field in const ['phase', 'action', 'operation', 'status', 'type', 'direction'])
+      if (entry[field] != null && entry[field].toString().isNotEmpty) entry[field].toString(),
+    if (entry['pattern'] case final String pattern when pattern.isNotEmpty) pattern,
+    matchSummary(entry['match']),
+    for (final field in const ['cron', 'event', 'script_path', 'resource'])
+      if (entry[field] != null && entry[field].toString().isNotEmpty) entry[field].toString(),
+  ].where((part) => part.isNotEmpty).toList();
+  return parts.isEmpty ? '—' : parts.join(' · ');
+}
 
 class ConfigOrderPage extends StatefulWidget {
   const ConfigOrderPage({super.key, required this.store, required this.title, required this.path});
@@ -1103,7 +1149,8 @@ class _ConfigOrderPageState extends State<ConfigOrderPage> {
         itemBuilder: (context, index) => ReorderDragStartListener(key: ObjectKey(_entries[index]), index: index,
           child: ListItem(trailing: SortHandle(index: index),
             // A position would move with the drag, so an unnamed entry shows its content.
-            title: Text(configEntryName(_entries[index].single) ?? configEntrySummary(_entries[index].single), maxLines: 2, overflow: TextOverflow.ellipsis))),
+            title: Text(configEntryName(_entries[index].single) ?? configEntrySummary(_entries[index].single,
+              processing: widget.path.length == 3 && const ['http_rewrite', 'scripts'].contains(widget.path[1])), maxLines: 2, overflow: TextOverflow.ellipsis))),
       ))),
     ]),
   ));
@@ -1111,11 +1158,12 @@ class _ConfigOrderPageState extends State<ConfigOrderPage> {
 
 class ConfigValueEditor extends StatefulWidget {
   const ConfigValueEditor({super.key, required this.title, required this.initial, required this.onSave,
-    this.scriptType});
+    this.scriptType, this.processingKind});
   final String title;
   final dynamic initial;
   final Future<bool> Function(dynamic value) onSave;
   final String? scriptType;
+  final String? processingKind;
   @override State<ConfigValueEditor> createState() => _ConfigValueEditorState();
 }
 class _ConfigValueEditorState extends State<ConfigValueEditor> {
@@ -1157,6 +1205,13 @@ class _ConfigValueEditorState extends State<ConfigValueEditor> {
       finally { if (mounted) setState(() => _saving = false); }
     }),
     children: [
+      if (widget.processingKind != null) ListItem(title: Text(context.tr('Edit fields')), onTap: _saving ? null : () async {
+        try {
+          final value = decodeConfigJson(_text.text);
+          await openForm(context, ProcessingRuleEditor(title: widget.title, kind: widget.processingKind!, initial: value,
+            onSave: (next) async { _text.text = configEncoder.convert(next); return true; }));
+        } catch (failure) { if (mounted) setState(() => _error = BoxController.describe(failure)); }
+      }),
       if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: SelectableText(_error!, style: TextStyle(color: context.colorScheme.error))),
       if (widget.scriptType == 'event')
         AbsorbPointer(absorbing: _saving, child: ListItem<String>.options(key: const ValueKey('script-event-trigger'), title: Text(context.tr('Event trigger')),

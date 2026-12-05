@@ -9,6 +9,7 @@ import io.nekohasekai.sfa.database.ProfileChange
 import io.nekohasekai.sfa.database.ProfileContent
 import io.nekohasekai.sfa.database.ProfileDefaultTemplate
 import io.nekohasekai.sfa.database.ProfileFormat
+import io.nekohasekai.sfa.database.ProfileJsonc
 import io.nekohasekai.sfa.database.ProfileManager
 import io.nekohasekai.sfa.database.ProfileNodeSubscription
 import io.nekohasekai.sfa.database.ProfileSubscription
@@ -87,7 +88,7 @@ internal class BoxProfiles(
     }
 
     suspend fun stats(id: Long): Any? = mutex.withLock {
-        if (File(get(id).typed.path).length() > 8L * 1024 * 1024) null else configLocked(id)["stats"]
+        File(get(id).typed.path).reader().use(ProfileJsonc::stats)
     }
 
     suspend fun <T> withRevision(id: Long, expectedRevision: String, use: (String) -> T): T = mutex.withLock {
@@ -195,15 +196,8 @@ internal class BoxProfiles(
         val profileFile = File(resource.profilePath)
         val previous = profileFile.readText()
         require(revision(previous) == resource.revision) { "Configuration changed; reload it before saving" }
-        val root = JSONObject(previous)
-        val experimental = root.optJSONObject("experimental") ?: JSONObject().also { root.put("experimental", it) }
-        val section = experimental.optJSONObject(resource.section) ?: JSONObject().also { experimental.put(resource.section, it) }
-        val resources = section.optJSONObject("resources") ?: JSONObject().also { section.put("resources", it) }
-        var name = resource.name
-        var suffix = 2
-        while (resources.has(name)) name = "${resource.name} (${suffix++})"
-        resources.put(name, JSONObject().put("data_type", "file").put("data", resource.destination.name))
-        val content = root.toString()
+        val edit = ProfileJsonc.addResource(previous, resource.section, resource.name, resource.destination.name)
+        val content = edit.content
         validate(content)
         currentCoroutineContext().ensureActive()
         beforeCommit()
@@ -211,7 +205,7 @@ internal class BoxProfiles(
         try {
             ProfileContent.replaceLocked(profile, content, expectedRevision = resource.revision,
                 beforeSave = { beforeCommit(); beforeApply() }, applySelected = applySelected)
-            configLocked(resource.id) + mapOf("importedResource" to mapOf("name" to name, "path" to resource.destination.name))
+            configLocked(resource.id) + mapOf("importedResource" to mapOf("name" to edit.name, "path" to resource.destination.name))
         } catch (failure: Exception) {
             // A failed recovery can leave the new config on disk. Keep its resource
             // until that state is repaired, instead of breaking it a second time.
@@ -241,14 +235,16 @@ internal class BoxProfiles(
     }
 
     suspend fun select(id: Long, serviceStatus: () -> Status) = mutex.withLock {
-        get(id)
+        val candidate = get(id)
         ProfileContent.requireStableService(serviceStatus())
+        ProfileContent.validateRunningCertificate(File(candidate.typed.path).readText())
         val previous = Settings.selectedProfile
         val previousMode = Settings.serviceMode
         ProfileChange.apply(
             save = {
                 ProfileContent.snapshotMutex.withLock {
                     ProfileContent.requireStableService(serviceStatus())
+                    ProfileContent.validateRunningCertificate(File(candidate.typed.path).readText())
                     Settings.saveProfileSelection(id)
                 }
             },
@@ -316,7 +312,10 @@ internal class BoxProfiles(
         val oldMode = Settings.serviceMode
         val select = id == 0L && oldSelection == -1L
         val apply = changed && (id == oldSelection || select)
-        if (apply) beforeApply()
+        if (apply) {
+            beforeApply()
+            ProfileContent.validateRunningCertificate(content)
+        }
         val profile = Profile(id, previousProfile?.userOrder ?: ProfileManager.nextOrder(), request.name, previousProfile?.icon,
             TypedProfile().apply {
                 path = file.path
@@ -341,7 +340,10 @@ internal class BoxProfiles(
             save = {
                 ProfileContent.snapshotMutex.withLock {
                     beforeCommit()
-                    if (apply) beforeApply()
+                    if (apply) {
+                        beforeApply()
+                        ProfileContent.validateRunningCertificate(content)
+                    }
                     check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs()) { "Unable to create configuration directory" }
                     if (changed) write(file, content)
                     if (id == 0L) ProfileManager.create(profile) else check(ProfileManager.update(profile) == 1) { "Profile no longer exists" }
@@ -352,6 +354,7 @@ internal class BoxProfiles(
             restoreBarrier = { work -> ProfileContent.snapshotMutex.withLock { work() } },
             applyService = { recover -> if (apply) applySelected(recover) },
         )
+        ProfileContent.cleanupResourcesLocked()
         UpdateProfileWork.reconfigureUpdater()
         profile.id
     }
@@ -383,6 +386,7 @@ internal class BoxProfiles(
         require(!profile.typed.isDefault) { "The default profile cannot be deleted" }
         ProfileManager.delete(profile)
         File(profile.typed.path).delete()
+        ProfileContent.cleanupResourcesLocked()
         UpdateProfileWork.reconfigureUpdater()
     }
 

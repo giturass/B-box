@@ -299,9 +299,9 @@ HTTP/3 入站和上游 UDP 由独立生命周期管理；停服先尝试发送 Q
 | `ports` / `packages` | 额外限定原始目的端口及应用，与 `hosts` 取交集；为空时不增加该项限制 |
 | `tcp` | 默认 false；开启后支持非 HTTP TLS 字节流，无 ALPN 时先识别 HTTP/1.x 请求，其他内容按 TCP 转发 |
 | `h2` | 默认 true；客户端与上游分别协商 HTTP 版本。显式 false 保留在格式化结果中；关闭时仅接管可使用 HTTP/1.1 的 HTTP 客户端，只提供 h2 的连接原样透传 |
-| `h3` | 默认 false；开启后，在域名/端口/应用范围直接解密 QUIC v1/v2 的 HTTP/3，要求构建包含 `with_quic`。只接管实际 ClientHello 提供 `h3` 的连接，其他 QUIC 协议原样透传 |
+| `h3` | 默认 false；开启后，在域名/端口/应用范围直接解密 QUIC v1/v2 的 HTTP/3，要求构建包含 `with_quic`。只接管实际 ClientHello 提供 `h3` 的连接，无法接管的 QUIC 协议按 `block_quic` 决定回退或透传 |
 | `skip_server_cert_verify` | 默认 false；开启后跳过 MITM 上游服务器证书校验 |
-| `block_quic` | 默认 true；未开启可用的 `h3` 时，在 MITM 启用且命中域名/端口/应用时拒绝已观测 QUIC，以促使应用改用 TCP；显式 false 在配置格式化后保留。开启 `h3` 后直接接管匹配的 HTTP/3，不使用阻断回退 |
+| `block_quic` | 默认 true；在 MITM 启用且命中域名/IP、端口及应用时，对无法直接接管的 QUIC 请求 TCP 回退；可接管的 HTTP/3 由 `h3` 解密。显式 false 保留透传，开启 `h3` 不会关闭其他版本或 ALPN 的回退 |
 
 HTTP/2 默认值按 Android 客户端兼容性选择，不沿用 Surge 的默认关闭策略。[gRPC Android](https://grpc.io/docs/platforms/android/java/quickstart/) 的 [OkHttp TLS 传输](https://github.com/grpc/grpc-java/blob/v1.85.1/okhttp/src/main/java/io/grpc/okhttp/OkHttpTlsUpgrader.java) 只接受 h2；关闭 h2 时，ClientHello 选择阶段直接回放这类连接，不向它宣告 HTTP/1.1，也不将它转成原始 TCP 解密。已有显式 false 配置继续生效。
 
@@ -309,19 +309,23 @@ HTTP/2 默认值按 Android 客户端兼容性选择，不沿用 Surge 的默认
 
 [MITM 处理器](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/mitm.go) 用只读 TLS 探测器读取实际 ClientHello，探测阶段不写 ServerHello 或 alert。域名以实际 SNI 为准；没有 SNI 时仅接受已知 IP 目标，不以 DNS 映射冒充 SNI。无法解析的 hello、未命中域名及关闭 TCP 解密时的非 HTTP ALPN 流原样回放。route 的端口覆写不改变原始筛选端口和抓取 authority。
 
-普通 MITM 先通过原路由完成上游握手，默认使用 `adapter.RootPoolFromContext` 的当前证书库验证服务器链、有效期和名称，再签发客户端证书；原连接直接复用，后续连接沿用本配置的校验选项。支持 TLS 1.2/1.3。HTTP/1.1、HTTP/2 进入 HTTP 引擎；开启 `h2` 后客户端与上游分别协商，可在两个 HTTP 版本间转换，分别记录客户端 `alpn` 和 `upstreamALPN`。旧记录缺少上游 ALPN 时保留未知，不补写协商结果。HTTP 协商方式对照 Surge [HTTP 协议版本说明](https://kb.nssurge.com/surge-knowledge-base/zh/technotes/http-protocol-version)。同时提供 HTTP 和其他 ALPN 的客户端先协商上游，已协商的非 HTTP 协议继续按原始流处理。
+没有命中 HTTP 处理程序的普通 MITM 先通过原路由完成上游握手，默认使用 `adapter.RootPoolFromContext` 的当前证书库验证服务器链、有效期和名称，再签发客户端证书；原连接直接复用，后续连接沿用本配置的校验选项。支持 TLS 1.2/1.3。HTTP/1.1、HTTP/2 进入 HTTP 引擎；HTTP/1 客户端的上游也使用 HTTP/1，保留 WebSocket/Upgrade；HTTP/2 客户端的上游可独立协商或降级 HTTP/1，分别记录客户端 `alpn` 和 `upstreamALPN`。旧记录缺少上游 ALPN 时保留未知，不补写协商结果。HTTP 协商方式对照 Surge [HTTP 协议版本说明](https://kb.nssurge.com/surge-knowledge-base/zh/technotes/http-protocol-version)。同时提供 HTTP 和其他 ALPN 的客户端先协商上游，已协商的非 HTTP 协议继续按原始流处理。
 
 `tcp=false` 时没有 ALPN 的连接按 HTTP/1.1 处理。`tcp=true` 时，[mitm_detect.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/mitm_detect.go) 在已建立的 TLS 连接上识别完整 HTTP/1.x 请求行；识别成功后，HTTP 改写、脚本及 HAR/cURL 导出照常工作。探测同时观察上游首字节，服务器先发数据时直接选择原始流；客户端探测最多 64 KiB 请求行、10 秒，二进制或不符合 HTTP 的内容提前结束探测。探测结束先回收两个读取任务，再完整回放双方已读字节，保留半关闭；停止服务取消探测并关闭双方连接。探测限额仅决定处理方式，不截断转发内容。
 
 [mitm_tcp.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/mitm_tcp.go) 双向转发已确定为非 HTTP 的解密字节，支持服务器先发数据、二进制和 TLS 半关闭；不执行 HTTP 改写或 HTTP 脚本，可按独立 stream 脚本处理数据块。开启记录时保存为 `TLS/TCP`，分别保留两个方向的有界前缀和完整性状态，元数据带 `rawTCP`。HTTPS、HTTP/3 和 TLS/TCP 均记录真实 SNI、双方 TLS 版本、双方 ALPN 和上游叶证书 SHA-256。
 
-[签发器](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/authority.go) 使用平台 P-256 `crypto.Signer`，根私钥留在 Android Keystore。三年期自签名 CA 的名称包含公钥摘要；启动验证 CA 约束、有效期、公钥及随机挑战签名。[绑定](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_signer.go) 只接受 SHA-256 摘要并验证返回的 ECDSA 签名。叶证书只含当前名称的一个 SAN，有效期不超过十二小时及根有效期；缓存按名称保存，没有数量上限，证书到期前一分钟清除。平台签名在缓存锁之外串行执行，已缓存名称的握手不等待新名称签发。HTTP authority 不同时返回 421，防止 HTTP/2 合并连接越过允许域名。
+[签发器](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/authority.go) 使用平台 P-256 `crypto.Signer`，根私钥留在 Android Keystore。三年期自签名 CA 的名称包含公钥摘要；启动验证 CA 约束、有效期、公钥及随机挑战签名。[绑定](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_signer.go) 只接受 SHA-256 摘要并验证返回的 ECDSA 签名。叶证书只含当前名称的一个 SAN，有效期不超过十二小时及根有效期；缓存按名称保存，最多 512 条 LRU，证书到期前一分钟清除。平台签名在缓存锁之外串行执行，排队等待可由握手 context 取消，已缓存名称的握手不等待新名称签发。HTTP authority 不同时返回 421，防止 HTTP/2 合并连接越过允许域名。
 
-HTTP 离线 Mock 的握手方式见下文。TCP 的 TLS 解密支持直接建立 TLS 的连接，不解密任意私有加密协议、STARTTLS 升级、真实 ECH 或客户端证书认证；嵌套 CONNECT 不支持。HTTP/3 接管使用 [只读 ClientHello 选择](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/http3_selection.go) 和 [原 UDP 路由适配](https://github.com/giturass/sing-box/blob/b-box/route/b_box_httpdebug_packet.go)，未命中流完整回放所有已读数据报，不能仅凭 UDP 端口或 DNS 映射启用解密。证书固定校验或独立信任库可拒绝连接，可移除该域名或由目标客户端调整信任。保留的 QUIC 回退只处理已恢复名称的匹配流，不保证应用会回退。证书安装及平台限制见 [app.md](app.md#请求抓取与-mitm)。
+HTTP 离线 Mock 的握手方式见下文。TCP 的 TLS 解密支持直接建立 TLS 的连接，不解密任意私有加密协议、STARTTLS 升级、真实 ECH 或客户端证书认证；嵌套 CONNECT 不支持。HTTP/3 接管使用 [只读 ClientHello 选择](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/http3_selection.go) 和 [原 UDP 路由适配](https://github.com/giturass/sing-box/blob/b-box/route/b_box_httpdebug_packet.go)，未命中流完整回放所有已读数据报，不能仅凭 UDP 端口或 DNS 映射启用解密。证书固定校验或独立信任库可拒绝连接，可移除该域名或由目标客户端调整信任。保留的 QUIC 回退处理已恢复 SNI 或无 SNI 的实际目标 IP 匹配流，不保证应用会回退。证书安装及平台限制见 [app.md](app.md#请求抓取与-mitm)。
 
 握手设计参考 mitmproxy [`b08148b35d7679bc9be8d4a3d85b32bcea5ce250`](https://github.com/mitmproxy/mitmproxy/tree/b08148b35d7679bc9be8d4a3d85b32bcea5ce250) 的 `addons/tlsconfig.py`、`proxy/layers/tls.py` 和 `certs.py`；生产实现使用 Go `crypto/tls`。FlClash 补充参考见 [界面来源](flclash.md#参考版本与来源清单)。
 
-叶证书缓存按证书到期时间清理，不设置固定主机数量配额；仍使用独立单主机 SAN，证书有效期不超过签发 CA。缓存随服务实例释放。
+叶证书缓存同时按有效期和 LRU 清理，随服务实例释放。TLS 透传回放保留底层连接解包、缓存读取和半关闭接口。
+
+尚未识别协议时默认只在 80/443/8080/8443 主动读取客户端首字节，避免延迟 SSH/SMTP 等服务器先发协议；显式 `ports`、主机的 `:port` / `:0` 可扩展探测范围，已识别 TLS 仍按原主机规则匹配。`tcp=true` 且存在 HTTP 处理规则的无 ALPN 连接先完成客户端握手并短暂等待 HTTP 请求；需要时才投机拨上游，识别为 HTTP 可取消该拨号并离线 Mock，其他流恢复双向探测。
+
+HTTP/3 的 QUIC 握手空闲期限为 10 秒、接受连接总期限为 20 秒、会话空闲期限为 30 秒；上游连接关闭时回收 socket 和取消回调。启用 H3 时，多目的 UDP association 在路由前按目标拆分，单站 QUIC 不接管同 socket 的 DNS 或其他目标。
 
 协议和配置的回归范围见 [回归文件覆盖](#回归文件覆盖)，Android 路由回归及实际运行记录见 [app.md](app.md#验证与历史记录)。
 
@@ -393,6 +397,8 @@ HTTPS MITM 需准备并安装 CA，入口见 [配置编辑](flclash.md#配置页
 
 该对象放入 `experimental.http_rewrite.body_rewrite`。条件主体的固定 FlClash 设计参考由 [来源说明](flclash.md#参考版本与来源清单) 维护；上述结构化 `match` 是 B-box 的 JSON 接口。
 
+正文规则与脚本同时命中时按参与处理的最大限额读取，各处理项再独立检查自己的输入/输出限额，较小项跳过而不阻止其他项。响应正文正则膨胀超限保留原响应并记录原因。回溯正则与 jq 每次执行另有 1 秒兜底期限。Map Local、reject、重定向和请求脚本生成的本地响应不再经过响应改写/脚本；录制仍有界消费请求正文。HTTP 脚本仅修改 URL 时同步 Host，显式 Host 仍优先。
+
 #### Surge 行写法
 
 `url_rewrite`、`header_rewrite`、`body_rewrite` 和 `map_local` 的每一项可以是上述对象，也可以是一行字符串，语法为 Surge 对应段落的一行，由 [surge_line.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/surge_line.go) 解析；格式化和保存时原样保留该行。行内无法表达 `name`、`match` 和 `disabled`，需要它们时使用对象。同一列表内两种写法可以混用，顺序即执行顺序。
@@ -412,42 +418,42 @@ jq 行是 JSON 正文规则的推荐写法：
 ]
 ```
 
-表达式外层的一对单引号被去除，jq 自身没有单引号字符串；双引号不去除。正文正则行按空白分段，正则或替换值含空格时使用对象写法。Map Local 的引号值结束于下一个已知参数名之前或行尾的引号；`header` 不含冒号时按 Base64 的头部文本解码。对象的 `update_interval` 与行内 `update-interval` 等价，只用于文件和 URL 数据，Surge 的 `-1` 不支持。对象写法的 `jq` 字段继续有效。
+表达式外层的一对单引号被去除，jq 自身没有单引号字符串；双引号不去除。正文正则行按空白分段，正则或替换值含空格时使用对象写法。Map Local 的引号值按转义引号解析，内容中的参数名不截断正文；头值中的 `\|` 表示字面管道，未转义的 `|` 分隔头；`header` 不含冒号时按 Base64 的头部文本解码。对象的 `update_interval` 与行内 `update-interval` 等价，只用于文件和 URL 数据，Surge 的 `-1` 不支持。对象写法的 `jq` 字段继续有效。
 
 
-[正则实现](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/rewrite_regex.go) 对普通表达式使用 Go RE2，对扩展语法回退 regexp2，支持正向/负向前查找 `(?=…)`/`(?!…)`、正向/负向后查找 `(?<=…)`/`(?<!…)`，以及正则内部数字和命名反向引用。替换模板保留 `$1`、`${name}`、`$$`，中文和 emoji 按字节位置正确切片；正文 `^`/`$` 按行匹配，索引按实际捕获组数量分配。表达式、捕获组、替换次数、回溯栈和并发不设 B-box 配额；输出遵守用户正文限额。回溯执行持续检查当前请求取消，每次调用使用独立 runner 缓存，不修改共享表达式的期限；不支持从右向左模式。
+[正则实现](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/rewrite_regex.go) 对普通表达式使用 Go RE2，对扩展语法回退 regexp2，支持正向/负向前查找 `(?=…)`/`(?!…)`、正向/负向后查找 `(?<=…)`/`(?<!…)`，以及正则内部数字和命名反向引用。替换模板保留 `$1`、`${name}`、`$$`，中文和 emoji 按字节位置正确切片；正文 `^`/`$` 按行匹配，索引按实际捕获组数量分配。表达式、捕获组、替换次数、回溯栈和并发不设 B-box 配额；输出遵守用户正文限额。回溯执行持续检查当前请求取消，并设独立 1 秒期限；每次调用使用独立 runner 缓存，不修改共享表达式的期限；不支持从右向左模式。
 
 | 能力 / 字段 | 规则内容及行为 |
 | --- | --- |
 | Header Rewrite / `header_rewrite` | `phase`: request/response；`operation`: add、delete、replace、replace_regex；指定 `header`，普通操作用 `value`，正则用 `regex`/`replacement`。add 保留重复字段；replace 仅替换已存在字段，新增或覆盖可依次 delete/add。请求 Host 仅允许 replace/replace_regex |
-| URL Rewrite / `url_rewrite` | `action`: header 透明改写并更新 Host，302/307 返回重定向，reject 返回 403；`reject-200` 返回 200 空正文，`reject-dict` 返回 200 和 `{}`（application/json），提供空响应语义，不改变已有 reject；`reject-tinygif` 返回 1×1 透明 GIF。`replacement` 为绝对 HTTP(S) URL 模板，header 另支持 `ws://`，保留原 Upgrade 头并使用 HTTP 传输。302/307 支持 `{{{GATEWAY_ADDRESS}}}`，取运行中核心默认接口的真实网关，IPv6 加方括号，无网关时跳过。首条命中处理，展开后非法目标丢弃并保留当前目标 |
+| URL Rewrite / `url_rewrite` | `action`: header 透明改写并更新 Host，302/307 返回重定向，reject 返回 403；`reject-200` 返回 200 空正文，`reject-dict` 返回 200 和 `{}`（application/json），提供空响应语义，不改变已有 reject；`reject-tinygif` 返回 1×1 透明 GIF。`replacement` 为绝对 HTTP(S) URL 模板，header 另支持 `ws://`/`wss://`，保留原 Upgrade 头并分别使用 HTTP/HTTPS 传输。302/307 支持 `{{{GATEWAY_ADDRESS}}}`，取运行中核心默认接口的真实网关，IPv6 加方括号，无网关时跳过。首条有效命中处理，展开后非法目标或缺少网关时跳过并继续匹配 |
 | Map Remote / `map_remote` | `replacement` 为绝对 HTTP(S) URL，默认更新 Host，`preserve_host: true` 保留 Host；首条命中生效。与 URL header 同时匹配时决定最终目标 |
 | Body Rewrite / `body_rewrite` | `phase`、`pattern`/`match`，使用正文 `regex`/`replacement` 或 `jq`，二者互斥；匹配规则依次执行。JSON 规则推荐写成 [jq 行](#surge-行写法) |
 | Map Local / `map_local` | 首条匹配返回本地响应，`status` 默认 200，接受 200～999；`headers` 为 `{name,value}` 数组；`data_type` 支持 text、base64、tiny-gif、file，`data` 为内容或路径/URL；可用 `resource` 引用资源，与 data/data_type 互斥。为兼容已有 B-box JSON，省略类型仍按 text 处理 |
 
-[jq](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/rewrite_json.go) 支持请求和响应的完整 JSON 值、保留大整数，多个输出值以换行连接。非法 JSON/表达式、执行失败、取消或超过用户输出限额时跳过该规则并告警；无输出（如 `empty`）保持原文。表达式、输出值数量和输出嵌套不设 B-box 配额，执行使用当前请求的 context；无外部模块、文件、输入和环境变量加载器。gojq 与原版 jq 并非逐项完全等价。
+[jq](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/rewrite_json.go) 支持请求和响应的完整 JSON 值、保留大整数，多个输出值以换行连接。非法 JSON/表达式、执行失败、取消或超过用户输出限额时跳过该规则并告警；无输出（如 `empty`）保持原文。表达式、输出值数量和输出嵌套不设 B-box 配额，执行使用当前请求的 context，并设独立 1 秒期限；无外部模块、文件、输入和环境变量加载器。gojq 与原版 jq 并非逐项完全等价。
 
-顺序为请求 Header → URL → Map Remote → Body（含 jq）→ 请求脚本 → Map Local → 上游 → 响应 Header → Body（含 jq）→ 响应脚本。重定向、拒绝或脚本 Mock 提前结束请求路径，响应仍经过响应阶段。脚本未捕获异常、超时或源码加载失败时，本次脚本不生效，保留前序改写后的报文并继续，记录告警；不尝试后续匹配脚本。`$done({abort:true})` 终止当前 HTTP 交换：HTTP/1 关闭连接，HTTP/2 只重置当前流，不返回合成错误页。非法 `$done` 结果、分帧错误、正则处理错误和上游失败返回 502，超限请求正文返回 413。
+顺序为请求 Header → URL → Map Remote → Body（含 jq）→ 请求脚本 → Map Local → 上游 → 响应 Header → Body（含 jq）→ 响应脚本。重定向、拒绝、Map Local 或脚本 Mock 返回本地响应，不再经过响应阶段。脚本未捕获异常、超时或源码加载失败时，本次脚本不生效，保留前序改写后的报文并继续，记录告警并继续后续匹配脚本。`$done({abort:true})` 终止当前 HTTP 交换：HTTP/1 关闭连接，HTTP/2 只重置当前流，不返回合成错误页。非法 `$done` 结果、分帧错误、正则处理错误和上游失败返回 502，超限请求正文返回 413。
 
 HTTP/1 请求处理错误立即终止后续正文读取并关闭连接，避免半上传阻塞错误响应；HTTP/2 只关闭本次请求正文。只缓冲需要正文的匹配规则，编码及分层限制见 [HTTP 调试](#httphttps-请求调试)。压缩前后检查限额；不支持/无效编码和非 UTF-8 文本保留原文。响应超限回放已读前缀继续转发；SSE、未显式选择[一元处理](#一元-grpc-正文脚本)的 gRPC/grpc-web、NDJSON、JSON sequence、multipart/x-mixed-replace、协议升级、HEAD 和 206 响应跳过正文处理，无需正文的规则仍可执行。普通 HTTP 改写后移除旧压缩、摘要、ETag、范围及 trailer，重算 Content-Length；gRPC 改写保留协议 trailers。禁止手动改变分帧/升级头或 101 状态。HEAD/204/205/304 不发送不允许的正文。B-box 保留 chunked 和 Expect 上传处理，不完全复制 Surge 的跳过条件。
 
-[body_budget.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/body_budget.go) 按实际正文缓冲长度记账，生产环境不设全局容量配额，不再按配置上限倍数预留。脚本主动请求先检查累计次数、取消与服务可用性，再解析选项；目标校验通过后才访问 body getter 或 JSON 序列化。字符串按 Goja UTF-16 精确计算 UTF-8 字节数，TypedArray 按子视图长度检查用户限额，并在分配自己的正文副本前登记；异步 worker 将所有权交给 VM 回调，结束或取消后释放。JSON 序列化本身发生在 VM 内，统计不涵盖任意 JS/gojq 分配、缓冲容量或进程 RSS，也不是实机容量测量。结果及响应回放保持登记直到正文关闭，`bodyBudgetLimit=0` 表示没有全局配额。
+[body_budget.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/body_budget.go) 按实际正文缓冲长度记账，生产环境不设全局容量配额，不再按配置上限倍数预留。脚本主动请求先检查累计次数、取消与服务可用性，再解析选项；目标校验通过后才访问 body getter 或 JSON 序列化。字符串按 Goja UTF-16 精确计算 UTF-8 字节数，TypedArray 按子视图长度检查用户限额，并在分配自己的正文副本前登记；异步 worker 将所有权交给 VM 回调，结束或取消后释放。JSON 序列化本身发生在 VM 内，统计不涵盖任意 JS/gojq 分配、缓冲容量或进程 RSS，也不是实机容量测量。HTTP、Stream、WebSocket、gRPC 的输入副本、输出及注入正文均登记；结果及响应回放保持登记直到正文关闭，`bodyBudgetLimit=0` 表示没有全局配额。
 
 保留的数值边界来自格式或表示范围：端口和 gRPC 长度字段、DNS 标签/域名长度、Go 整数与 duration 范围，以及 [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html#section-6.5.2) 的 HTTP/2 SETTINGS/帧长度字段。HTTP zstd 保留 [RFC 9659 §3](https://www.rfc-editor.org/rfc/rfc9659.html#section-3) 要求的 8 MiB 最大窗口，采用流式解码；这不限制完整正文长度。`crypto/tls` 的 ClientHello 解析边界由固定 Go 版本决定，见 [Go 1.27.4 源码](https://github.com/golang/go/blob/go1.27.4/src/crypto/tls/conn.go)。Surge iOS/macOS 的容量值不作为 Android 容量依据。
 
 未改变 origin 的请求沿用原出站、解析结果和网络选项；跨 origin 重新进入同一核心，保留入站、来源和应用归属，清除旧目的地/规则缓存并防止递归处理，无直连回退。记录保留原 URL 和命中说明，路由字段表示原连接。
 
-为支持离线静态/脚本 Mock，[rewrite_transport.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/rewrite_transport.go) 对确定按 HTTP 处理且配置了 HTTP 规则的 TLS 连接先完成客户端握手，实际转发时才连接上游。真实上游沿用 MITM 证书校验和 HTTP/2 选项，Mock 不伪造上游 TLS 信息。纯 MITM、原始 TCP 及待识别的无 ALPN 流使用上游优先握手。
+为支持离线静态/脚本 Mock，[rewrite_transport.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/rewrite_transport.go) 对确定按 HTTP 处理且配置了 HTTP 规则的 TLS 连接先完成客户端握手，实际转发时才连接上游。真实上游沿用 MITM 证书校验和 HTTP/2 选项，Mock 不伪造上游 TLS 信息。纯 MITM 使用上游优先握手；启用 HTTP 处理的无 ALPN TCP 流先完成客户端握手并在 100 毫秒窗口内探测 HTTP，未识别时并行尝试上游握手和继续探测，识别 HTTP 后取消探测拨号，原始 TCP 则恢复双向转发。
 
 ### 文件和 URL 资源加载
 
 [processing_resources.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/processing_resources.go) 供 Map Local 和脚本共用。`data_type: "file"` 的 `data` 为相对实际配置文件目录的路径或 HTTP(S) URL；文件和脚本源码不设固定容量上限。文件读取、下载及每层解压随实际大小[登记正文缓冲](#json-配置中的-http-改写)。拒绝绝对本地路径、目录逃逸及非普通文件。配置 JSON 的校验、编辑、格式化、导入及应用内备份不读取其引用的文件，不下载或执行代码，缺失资源在运行时处理。Android 的主动本地资源导入负责复制用户选择的文档并写入相对引用，见 [应用导入流程](app.md#配置处理生命周期)。配置导出仅携带引用，不打包实际文件或下载缓存。
 
-本地 Map Local 每次命中重新读，按后缀推断 MIME，显式 Content-Type 优先；内嵌资源引用继承其 data_type。本地脚本编译结果默认缓存到服务结束，`debug: true` 每次重新读/编译。URL 资源在服务成功激活后经当前核心路由自动下载、后台刷新，默认 86400 秒；资源 `update_interval` 或脚本 `script_update_interval` 接受可表示为 duration 的正整数秒。下载由调用方及服务取消，不另加固定期限；检测重复 URL/方法的重定向循环。同资源合并并发下载，不同资源独立刷新，同一身份使用最短配置间隔，不递归改写/脚本。
+本地 Map Local 每次命中重新读，按后缀推断 MIME，显式 Content-Type 优先；内嵌资源引用继承其 data_type。本地脚本编译结果默认缓存到服务结束，`debug: true` 每次重新读/编译。URL 资源在服务成功激活后经当前核心路由自动下载、后台刷新，默认 86400 秒；资源 `update_interval` 或脚本 `script_update_interval` 接受可表示为 duration 的正整数秒。下载由调用方及服务取消，并有 30 秒兜底期限；检测重复 URL/方法的重定向循环并最多跟随 10 跳。同资源合并并发下载，不同资源独立刷新，同一身份使用最短配置间隔，不递归改写/脚本。
 
 URL 内容和成功时间原子存入私有 `captures/resource-cache/`，按资源身份哈希命名，不设累计磁盘配额。处理配置激活时按当前引用集合清理过期身份及未提交的 `.pending`；只处理缓存拥有的 64 位十六进制文件名，不删除无关文件、目录或符号链接，不淘汰仍在引用的最后可用版本。缓存写入与清理共用锁，保持临时文件、同步及原子替换。更新、磁盘提交或新脚本编译失败保留上次可用缓存；无缓存时，Map Local 跳过并回到上游，脚本保留报文，均告警。首次命中可能等待下载，加载也计入用户脚本期限；有缓存则使用缓存并后台刷新。停止/重载取消下载、等待后台退出。清空抓包不删除缓存；目录和备份边界见 [应用生命周期](app.md#配置处理生命周期)。
 
-URL 脚本默认按资源身份及内容 SHA-256 缓存编译结果，命中磁盘或重新下载相同内容时复用；`debug: true` 每次重新编译。每个资源仅保留当前一份编译结果，随服务结束释放，重载后首次读取重新编译。新下载脚本只有编译及磁盘提交均成功才更新编译缓存；各次执行仍使用独立 Goja VM。
+后台刷新尚未到期时不重读磁盘或编译脚本。URL 脚本默认按资源身份及内容 SHA-256 缓存编译结果，命中磁盘或重新下载相同内容时复用；`debug: true` 每次重新编译。每个资源仅保留当前一份编译结果，随服务结束释放，重载后首次读取重新编译。新下载脚本只有编译及磁盘提交均成功才更新编译缓存；各次执行仍使用独立 Goja VM。
 
 ### 独立脚本与 Cron
 
@@ -455,21 +461,23 @@ URL 脚本默认按资源身份及内容 SHA-256 缓存编译结果，命中磁�
 
 `ports`/`packages` 限制被处理的 HTTP、TCP/WebSocket 流，默认端口同改写，不限制脚本主动请求。被拦截正文及脚本输出 `max_body_bytes` 缺省、`0` 或 `-1` 不限制，正整数按字节限制，HTTP/Stream 规则可覆盖。主动 HTTP 客户端可独立配置限额。
 
-HTTP 规则指定 `pattern` 或 [复合 `match`](#json-配置中的-http-改写)、`phase`（request/response）、可选 `name`/`disabled`，每个方向只执行首条完整匹配脚本，失败不尝试下一条。HTTPS 必须另启 MITM 并匹配域名。[script.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script.go) 提供：
+HTTP 规则指定 `pattern` 或 [复合 `match`](#json-配置中的-http-改写)、`phase`（request/response）、可选 `name`/`disabled`，每个方向按列表顺序执行全部匹配脚本；匹配使用原报文快照，后条读取前条已经应用的 URL、头和正文。显式中止或生成本地响应结束请求链。HTTPS 必须另启 MITM 并匹配域名。[script.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script.go) 提供：
 
-- `$request` 有 url/method/headers/id；请求阶段 `requires_body: true` 且正文非空时有 body，响应阶段 request 不带正文；URL 是前序规则处理后的值。
-- `$response` 有 status/headers，`requires_body: true` 且正文非空时有 body，包含前序正文规则和 jq 的结果。空正文不注入 body 属性。
+- `$request` 有 url/method/headers/id；请求阶段 `requires_body: true` 时有 body（空正文为 `""` 或空 Uint8Array），响应阶段 request 不带正文；URL 是前序规则处理后的值。
+- `$response` 有 status/headers，`requires_body: true` 时有 body，包含前序正文规则和 jq 的结果；空正文仍提供空字符串或空 Uint8Array。
 - `$done()`/`$done({})` 保持当前报文并结束执行；请求可返回 url/headers/body/response/abort，以及 B-box 的 method；响应可返回 status/headers/body/abort。Mock response 支持 status/headers/body，状态码 200～999。`abort: true` 终止当前 HTTP/1 连接或 HTTP/2 流。
 - body 默认 UTF-8，`binary_body: true` 用 Uint8Array。替换当前 body 要求 requires_body，Mock response.body 不要求读取请求正文。
 - `full_headers: true` 以 `{field,value}` 数组保留重复头，返回值接受数组/对象，普通输入对象每字段只取首值。
-- 各类脚本均提供 `$environment["surge-version"] = "B-box"`，供 BoxJS 等脚本选择 Surge 兼容的 HTTP 和持久存储接口。该字符串是兼容标识，不是 Surge 版本号；不提供虚构的构建号、系统通知或 Surge 控制 API。
+- 各类脚本均提供 `$environment["surge-version"] = "B-box"`，供 BoxJS 等脚本选择 Surge 兼容的 HTTP 和持久存储接口。该字符串是兼容标识，不是 Surge 版本号；不提供虚构的构建号或 Surge 控制 API。
 - 非空 `argument` 通过 `$argument` 提供；未配置或为空时不注入该全局，避免脚本把缺省参数当成空 JSON。`$script` 有 name/type/binaryBodyMode/startTime/sessionID，name 优先取配置名称，startTime 为 Unix 秒数，sessionID 每次执行独立生成。console.log/info/warn/error/debug 进入服务日志，对象按 JSON 输出，不设每次执行的条数或单条截断配额；HTTP 脚本 `debug: true` 还将同一内容附到请求备注。
 
 各类脚本的 `timeout_ms` 均默认 5000，正整数使用可表示的毫秒期限，`-1` 不增加期限；资源加载、网络、定时器和执行共享调用方期限及服务取消。每次使用独立 Goja VM，不设固定解释器数量或 B-box 调用栈配额。JS 原生正则在回溯循环中检查同一 VM 的中断，不另加匹配时限；一个 VM 的取消不会影响共享编译代码的其他 VM。Goja 并非 WebView 或进程级内存隔离。
 
-Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`timeout_ms` 和源码字段。支持五段“分 时 日 月 周”或六段“秒 分 时 日 月 周”，范围、列表、步长及月份/星期名称；IANA 时区未指定时用服务启动时的 Android 时区，包含 tzdata。`$cronexp` 是原表达式，`$script.type` 为 cron，无 `$request`/`$response`。常规 HTTP、自动 Cron 和自动事件执行不注入 `$trigger`。
+Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`timeout_ms` 和源码字段。支持五段“分 时 日 月 周”或六段“秒 分 时 日 月 周”，范围、列表、步长及月份/星期名称；IANA 时区未指定时跟随 Android 当前时区，时区/时钟广播更新调度，包含 tzdata；系统时间回拨重新计算下一次执行，无到期补跑。没有 Cron 或任务均显式指定时区时，不校验无关的设备时区。`$cronexp` 是原表达式，`$script.type` 为 cron，无 `$request`/`$response`。常规 HTTP、自动 Cron 和自动事件执行不注入 `$trigger`。
 
 [调度器](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_cron.go) 只在本地服务启动成功后运行；重载/停止取消任务并等待退出，抓包启停不重置调度。不同到期任务独立开始，不经过固定 worker 配额或排队；同任务仍在运行时跳过重复到期并记日志，防止自身重叠。设备休眠错过周期不补跑、不申请系统唤醒；必须调用 `$done`，异常及用户期限超时进入日志。
+
+各类脚本提供执行时 `$network` 的当前接口地址、DNS 和核心已取得的 Wi-Fi 信息；Wi-Fi 不可用时保持空。`network-changed` 的 `$event.data` 保存触发时网络快照，可能与稍后执行时的 `$network` 不同。`$notification.post(title, subtitle, body, options)` 通过 Android 平台通知，支持文本及 `open-url`；`clipboard`、`media-url` 明确拒绝。`$done` 参数错误可被 JS 捕获并修正后重试；console 使用宿主保留的 JSON 序列化函数，不受脚本覆盖全局 JSON 影响。
 
 #### 事件与手动调试
 
@@ -481,7 +489,7 @@ Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`ti
 | `engine-started` | 核心成功启动并激活本配置处理后触发一次；此时默认接口的首次确认已完成，缺少网络仍可能处于内核暂停网络状态 |
 | `profile-reloaded` | 已运行核心成功重载并激活新配置后触发一次；初次启动不作为重载，核心校验或启动失败不执行该配置的事件脚本 |
 
-事件注入 `$event = {name: "事件名", data: {}}`，`$script.type` 为 event。`generic` 的 `$script.type` 为 generic，只按用户请求运行，不随启服、切网或 Cron 自动运行。两类任务均无 `$request`/`$response`；源码加载、HTTP 客户端、存储和定时器复用现有实现，无须启用 MITM 或记录。
+事件注入 `$event = {name: "事件名", data: {...}}`，除 `network-changed` 的真实网络快照外 data 为空对象；`$script.type` 为 event。`generic` 的 `$script.type` 为 generic，只按用户请求运行，不随启服、切网或 Cron 自动运行。两类任务均无 `$request`/`$response`；源码加载、HTTP 客户端、存储和定时器复用现有实现，无须启用 MITM 或记录。
 
 [统一任务执行器](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_tasks.go) 按任务类别及原配置数组下标登记运行，同名或未命名任务仍可分别选择。Cron 自动调度、事件触发及手动执行共用同任务互斥：运行中收到自动触发时跳过并记录原因，手动重复请求明确失败；不同任务独立开始。停止/重载先关闭准入，再取消并等待全部调用退出，旧处理实例的迟到网络回调不能触发新配置；抓包启停不重置这些任务。
 
@@ -495,7 +503,7 @@ Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`ti
 
 `experimental.scripts.stream` 为 [script_stream.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_stream.go) 定义的独立数组，每项沿用脚本的 `name`、`disabled`、`source`/`resource`/`script_path`、资源更新、`timeout_ms`、`argument`、`debug`、`http_client` 和 `storage_namespace`。`type` 为 `tcp` 或 `websocket`，`direction` 可省略或为 `client`/`server`，`pattern` 匹配完整 TCP/TLS/WS/WSS URL，省略匹配全部。`binary_body` 控制输入为 UTF-8 字符串或 `Uint8Array`；非 UTF-8 消息需要二进制模式。`max_body_bytes` 省略或为零时继承 section 的用户限额，`-1` 不限。匹配规则按配置顺序执行，每条规则按前序结果检查正文限额；WebSocket 预加载仅采用首条匹配且启用规则的输入限额。无抓包时脚本仍可处理流量；HTTPS/WSS/非 HTTP TLS/HTTP/3 解密仍要求命中独立 MITM。
 
-每次调用得到 `$message`，包含 `body`、`type`、`direction`、`opcode`、`url`、`streamId`、`parentId` 和 `id`；`id` 在同一消息的规则间保持一致，不同消息独立，有录制记录时使用该消息的记录 ID。`$done()` 保留原数据；`$done({body: ...})` 用字符串或 `Uint8Array` 替换；`drop: true` 丢弃当前消息；`abort: true` 终止连接；`inject` 数组在当前消息后发送额外数据，每项必须带 `direction` 和 `body`，WebSocket 的 `opcode` 可为文本 `1` 或二进制 `2`。注入不再运行同一消息脚本，避免递归。TCP 按当前读取数据块调用，不保证业务协议的消息边界；WebSocket 在完整分片消息上调用，注入等待当前输出消息结束。普通脚本异常或超限保留原消息并记录原因，显式 abort 或连接取消终止流。运行时、HTTP 客户端、持久存储和取消沿用既有脚本生命周期。
+每次调用得到 `$message`，包含 `body`、`type`、`direction`、`opcode`、`url`、`streamId`、`parentId` 和 `id`；`id` 在同一消息的规则间保持一致，不同消息独立，有录制记录时使用该消息的记录 ID。`$done()` 保留原数据；`$done({body: ...})` 用字符串或 `Uint8Array` 替换；`drop: true` 丢弃当前消息；`abort: true` 终止连接；`inject` 数组在当前消息后发送额外数据，每项必须带 `direction` 和 `body`，WebSocket 的 `opcode` 可为文本 `1` 或二进制 `2`。注入不再运行同一消息脚本，避免递归；每次执行的注入累计遵守用户 `max_body_bytes`，空消息按 1 字节计数。TCP 按当前读取数据块调用，不保证业务协议的消息边界；WebSocket 在完整分片消息上调用，注入等待当前输出消息结束。普通脚本异常或超限保留原消息并记录原因，显式 abort 或连接取消终止流。运行时、HTTP 客户端、持久存储和取消沿用既有脚本生命周期。
 
 ```json
 {
@@ -535,19 +543,19 @@ Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`ti
 
 无消息、多个消息、损坏分帧、不支持的压缩或响应超过用户限额时均跳过脚本、记录原因并保留原文；请求正文及解压消息超过用户限额仍返回 413。非法输出拒绝转发。`$done()`、异常等未提供替换正文时保留原有压缩和传输字节。读取使用当前请求的取消，不增加固定正文期限；声明为 unary 的调用必须等完整正文才能处理，不能将此模式作为流式处理。SSE 和持续流式 RPC 的正文改写不在本次支持范围。
 
-协议依据为 gRPC 官方 [HTTP/2 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md) 和 [gRPC-Web 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-WEB.md)。Surge 脚本行为对照官方 [HTTP 请求](https://manual.nssurge.com/scripting/http-request.html)、[HTTP 响应](https://manual.nssurge.com/scripting/http-response.html)及 [JavaScript API](https://manual.nssurge.com/scripting/api.html)。B-box 不提供 WebView/Node、通知或完整 Surge 控制 API；`reject-200`/`reject-dict` 是 B-box 空响应动作，不将它们记为 Surge 官方 URL Rewrite 类型。
+协议依据为 gRPC 官方 [HTTP/2 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md) 和 [gRPC-Web 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-WEB.md)。Surge 脚本行为对照官方 [HTTP 请求](https://manual.nssurge.com/scripting/http-request.html)、[HTTP 响应](https://manual.nssurge.com/scripting/http-response.html)及 [JavaScript API](https://manual.nssurge.com/scripting/api.html)。B-box 不提供 WebView/Node 或完整 Surge 控制 API；`reject-200`/`reject-dict` 是 B-box 空响应动作，不将它们记为 Surge 官方 URL Rewrite 类型。
 
 #### B-box 模块
 
 B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块直接声明当前 sing-box/B-box 已有选项，不解析或转换 Surge 分节文本、策略名称、参数占位符或行规则。完整示例见 [example.bbmd](examples/example.bbmd)。
 
-文档根对象必须包含 `"format": "b-box-module"`、`"version": 1`，可填写 `name`、`description`。当前贡献范围如下；数组中的规则使用对应原生 JSON 对象，未知字段、重复键、非法类型、未知版本或任一无效条目使整个模块校验失败。完整文档先经标准 `encoding/json` 语法检查，再保留数字并检查重复键，深度边界沿用原生 JSON 解码器。
+文档根对象必须包含 `"format": "b-box-module"`、`"version": 1`，可填写 `name`、`description`。当前贡献范围如下；数组中的规则使用对应原生 JSON 对象及规范小写字段名，资源/附件名及 HTTP 头字典保持原样；大小写别名不能绕过文件隔离，未知字段、重复键、非法类型、未知版本或任一无效条目使整个模块校验失败。完整文档先经标准 `encoding/json` 语法检查，再保留数字并检查重复键，深度边界沿用原生 JSON 解码器。
 
 | 模块字段 | 当前能力及合并方式 |
 | --- | --- |
 | `dns.servers` / `dns.rules` | 原生 DNS 服务器追加、DNS 规则前插 |
-| `route.rule_set` / `route.rules` | 原生规则集追加、路由规则前插；支持 inline 和 remote 规则集，不支持需要模块文件落盘的 local `path` 或 remote `initial_path` |
-| `mitm.hosts` | 严格校验的主机模式追加到基础列表；不覆盖基础主机或修改协议/证书选项 |
+| `route.rule_set` / `route.rules` | 原生规则集追加、路由规则插入基础配置开头的 sniff/hijack-dns 序列之后；支持 inline 和 remote 规则集，不支持需要模块文件落盘的 local `path` 或 remote `initial_path` |
+| `mitm.hosts` | 严格校验的主机模式放在基础列表之前，保留模块顺序；不修改协议/证书选项 |
 | `http_rewrite` | URL、Header、Body、Map Local、Map Remote 对象数组前插，以及原生 `resources` 字典 |
 | `scripts` | HTTP 和 TCP/WebSocket `stream` 数组前插；Cron、event、generic 追加到基础任务后；支持原生 `resources` 字典 |
 | `panels` | JSON 面板对象，绑定本模块内唯一同名的 generic 任务 |
@@ -556,7 +564,7 @@ B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块�
 
 `experimental.modules` 在所属配置中保存唯一 `id`、`name`、`enabled`、JSON 原文 `content`、可选来源 `url`、`updated_at`（Unix 毫秒）和按文件名索引的 base64 `attachments`。格式化、导出和备份保留模块文档，不将贡献规则写回基础配置。检查、CA 需求判断和服务启动共用 [ui_modules.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules.go) 的展开函数，禁用或移除后对应贡献消失；数字通过 `UseNumber` 保留，JSON 注释及本地节点标记仍遵循配置自己的保存规则。
 
-模块中的 `script_path` 及资源/Map Local 的 `data_type: "file"`、`data` 使用现有资源模型：HTTP(S) 地址直接使用，远程相对地址相对于模块来源 URL 解析，本地相对地址仅取该模块的附件，脚本附件还须为 UTF-8。本地附件内嵌为 base64 或脚本源码，不读取配置目录里的同名脚本/数据文件。资源字典按模块 ID 隔离，并只改写显式 `resource` 引用；同名资源不会替换基础配置或其他模块的资源。校验不下载资源或执行脚本，运行中资源的缓存、取消及失败恢复沿用[既有加载器](#文件和-url-资源加载)。
+模块中的 `script_path` 及资源/Map Local 的 `data_type: "file"`、`data` 使用现有资源模型：HTTP(S) 地址直接使用，远程相对地址相对于模块来源 URL 解析，本地相对地址先按字面文件名匹配该模块附件（支持 `#`、`?`、`%`、`:`），脚本附件还须为 UTF-8。模块来源 URL 不接受用户名、密码或片段。本地附件内嵌为 base64 或脚本源码，不读取配置目录里的同名脚本/数据文件。脚本命名空间按模块 ID 与声明的命名空间隔离，不与主配置或其他模块共用；资源字典按模块 ID 隔离，并只改写显式 `resource` 引用；同名资源不会替换基础配置或其他模块的资源。校验不下载资源或执行脚本，运行中资源的缓存、取消及失败恢复沿用[既有加载器](#文件和-url-资源加载)。
 
 面板字段为 `name`、`title`、`content`、`style`、`script`、`update_interval`；`style` 可为 `good`、`info`、`alert`、`error`，不接收 SF Symbol 或 Surge 面板字段。脚本绑定缺失、重名或面板名重复时报错。面板和模块详情的 generic/Cron/event 下标包含基础任务、前面已启用模块及禁用任务占位；首项下标 `0` 同样显式序列化，界面不猜测缺失下标。描述中的脚本及绑定面板还带有原生 `disabled` 标记，界面据此控制运行入口；执行继续复用真实服务的互斥、取消和生命周期检查。
 
@@ -576,7 +584,7 @@ B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块�
 | --- | --- |
 | `url` / `headers` / `body` | HTTP(S) URL，头接受对象或完整头数组；body 支持字符串、JSON 对象/数组、TypedArray 子视图；对象自动序列化并在缺少类型时设 application/json |
 | `timeout` | 单次请求秒数，默认 5，接受可表示的正数或 `-1` 不增加期限，同时受脚本总期限约束 |
-| `auto-redirect` / `auto-cookie` | 默认 true；检查重定向循环，307/308 可重放正文；Cookie 在同次执行内共享，可分别关闭 |
+| `auto-redirect` / `auto-cookie` | 默认 true；检查重定向循环，最多跟随 10 跳，307/308 可重放正文；Cookie 在同次执行内共享，可分别关闭 |
 | `binary-mode` / `full-header-mode` | 默认 false；分别返回 Uint8Array 或保留重复响应头的 `{field,value}` 数组 |
 | `insecure` | 默认 false；true 仅关闭该客户端请求的 TLS 证书校验 |
 | `policy` | 当前实例中真实 outbound tag（含 selector）；未知 tag 回调报错，无直连回退。不支持 Surge `policy-descriptor`，会明确报错 |
@@ -595,20 +603,20 @@ B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块�
 
 #### 脚本持久存储
 
-[script_storage.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_storage.go) 默认共享 `default` 命名空间；`storage_namespace` 使用非空 ASCII 字母、数字、点、下划线或连字符，首字符为字母/数字。规则只能用固定命名空间，不能枚举/切换；同名空间在本机配置及各类脚本间共享，保留原显式命名空间兼容。名称用于私有文件名，实际文件系统错误继续报告，不另设经验长度上限。
+[script_storage.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_storage.go) 默认共享 `default` 命名空间；`storage_namespace` 使用非空 ASCII 字母、数字、点、下划线或连字符，首字符为字母/数字。规则只能用固定命名空间，不能枚举/切换；非模块脚本的同名空间在本机配置及各类脚本间共享，模块命名空间按上述模块规则隔离。名称用于私有文件名，实际文件系统错误继续报告，不另设经验长度上限。
 
-- `$persistentStore.read(key)` 返回字符串，不存在为 null，空字符串有效；`write(value,key)` 成功为 true，字符串写入，null 删除。省略 key 按脚本身份生成，同一文件/URL 的各类脚本共享；内联源码变化改变默认 key，规则改名/排序不改变。
-- 读取失败抛异常；存储不可用或 I/O 写入失败为 false，首次失败记日志；非法类型抛异常。key 为非空合法 UTF-8 字符串，不用作文件路径。不设调用次数、键/命名空间数量、键/值长度或空间容量配额。
+- `$persistentStore.read(key)` 返回字符串，不存在为 null，空字符串有效；`write(value,key)` 成功为 true，字符串原样写入，其他可序列化值按 JSON 写入，null/undefined 删除。省略 key 按脚本身份生成，同一文件/URL 的各类脚本共享；内联脚本按忽略注释和源码位置的 AST 生成默认 key，改注释/改名/排序不改变；兼容迁移原源码哈希键。
+- 读取失败抛异常；存储不可用、值无法序列化或 I/O 写入失败为 false，I/O 首次失败记日志；非法 key 抛异常。key 为非空合法 UTF-8 字符串，不用作文件路径。不设调用次数、键/命名空间数量、键/值长度或空间容量配额。
 - 写入持锁读取最新数据，同步临时文件并原子替换后才更新内存。等锁和提交前检查取消；每次调用独立原子化，read 后 write 不是事务，成功写入不因脚本异常/非法 `$done` 回滚。
-- 打开时校验版本及内容，拒绝快照/专用目录符号链接；中断写入不提升为快照。移除规则不自动删数据，删除最后一键释放空间。目录、备份和清理见[应用生命周期](app.md#配置处理生命周期)。
+- 打开时校验版本及内容，损坏命名空间改名为 `.corrupt-*` 隔离并保留，健康文件继续工作；快照符号链接隔离且不跟随，专用目录符号链接拒绝打开；中断写入不提升为快照。移除规则不自动删数据，删除最后一键释放空间。目录、备份和清理见[应用生命周期](app.md#配置处理生命周期)。
 
 #### 脚本定时器
 
 [script_timers.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_timers.go) 提供 `setTimeout(function,delayMs,...args)`、`setInterval(function,delayMs,...args)` 和可互换句柄的 `clearTimeout`/`clearInterval`。回调须为函数，不执行字符串；delay 默认 0，接受可表示为 duration 的非负有限毫秒数，实际最小调度间隔 1 毫秒。
 
-待执行定时器、累计注册及回调次数不设固定配额。顶层返回后，定时器和 HTTP 回调在同一事件循环运行，可调用 HTTP、存储和 `$done`。重复定时器从回调结束后计下一次，不补跑错过间隔；不延长调用方期限、不跨执行/重启保存、不提供系统唤醒。无待执行事件也须调用 `$done`，它与 Cron 日历调度独立。
+待执行定时器、累计注册及回调次数不设固定配额。顶层返回后，定时器和 HTTP 回调在同一事件循环运行，可调用 HTTP、存储和 `$done`。重复定时器从回调结束后计下一次，不补跑错过间隔；不延长调用方期限、不跨执行/重启保存、不提供系统唤醒。无待执行定时器、HTTP 调用和排队回调且未调用 `$done` 时立即报错退出，`timeout_ms: -1` 也不会留下空闲任务槽；它与 Cron 日历调度独立。
 
-上述语义对照 2026-11-05 的 Surge [HTTP Processing](https://manual.nssurge.com/http/overview.html)、[URL Rewrite](https://manual.nssurge.com/http/url-rewrite.html)、[Header Rewrite](https://manual.nssurge.com/http/header-rewrite.html)、[Body Rewrite](https://manual.nssurge.com/http/body-rewrite.html)、[Map Local](https://manual.nssurge.com/http/map-local.html)、[脚本概览](https://manual.nssurge.com/scripting/overview.html)、[请求](https://manual.nssurge.com/scripting/http-request.html)、[响应](https://manual.nssurge.com/scripting/http-response.html)、[Cron](https://manual.nssurge.com/scripting/cron.html)及 [JavaScript API](https://manual.nssurge.com/scripting/api.html)。B-box 使用 JSON 和 Goja，不沿用仅有 iOS/macOS 出处的固定容量配额；用户配置的正文限制及执行期限继续生效。核心不读取 Surge INI，改写列表保留独立[单行写法](#surge-行写法)；不提供 Node.js、通知、完整 WebView/Surge API，也不引入 Mihomo 覆写。
+上述语义对照 2026-11-05 的 Surge [HTTP Processing](https://manual.nssurge.com/http/overview.html)、[URL Rewrite](https://manual.nssurge.com/http/url-rewrite.html)、[Header Rewrite](https://manual.nssurge.com/http/header-rewrite.html)、[Body Rewrite](https://manual.nssurge.com/http/body-rewrite.html)、[Map Local](https://manual.nssurge.com/http/map-local.html)、[脚本概览](https://manual.nssurge.com/scripting/overview.html)、[请求](https://manual.nssurge.com/scripting/http-request.html)、[响应](https://manual.nssurge.com/scripting/http-response.html)、[Cron](https://manual.nssurge.com/scripting/cron.html)及 [JavaScript API](https://manual.nssurge.com/scripting/api.html)。B-box 使用 JSON 和 Goja，不沿用仅有 iOS/macOS 出处的固定容量配额；用户配置的正文限制及执行期限继续生效。核心不读取 Surge INI，改写列表保留独立[单行写法](#surge-行写法)；不提供 Node.js 或完整 WebView/Surge API，也不引入 Mihomo 覆写。
 
 核心固定 [Goja a177d211bf606f6275674a35bc0d31d8ee0ee396](https://github.com/dop251/goja/tree/a177d211bf606f6275674a35bc0d31d8ee0ee396)、[regexp2/v2 v2.11.0](https://github.com/dlclark/regexp2/tree/v2.11.0)、[gojq v0.12.17](https://github.com/itchyny/gojq/tree/v0.12.17)、[timefmt-go v0.1.6](https://github.com/itchyny/timefmt-go/tree/v0.1.6) 和 [robfig/cron v3.0.1](https://github.com/robfig/cron/tree/v3.0.1)。核心 `go.mod` 的最低 Go 版本为 1.26.11，CI 工具链见[基线与集成方式](#基线与集成方式)；Goja 引入 sourcemap 和 pprof，核心选用 x/text v0.44.0。正文解码复用核心的 [brotli v1.1.0](https://github.com/andybalholm/brotli/tree/v1.1.0) 和 [klauspost/compress v1.20.2](https://github.com/klauspost/compress/tree/v1.20.2)。许可证随 Flutter assets 注册；统一测试和 Release 共用核心准备入口。
 
@@ -747,7 +755,7 @@ MITM 与 TLS：
 - [script_http_lifecycle_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_http_lifecycle_test.go)：单次 HTTP 请求期限取消实际路由，脚本等待路由退出和迟到连接的关闭；等待期间其他脚本仍可完成 HTTP 调用，结束后释放正文登记。
 - [script_tasks_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_tasks_test.go)：事件/Generic 校验不读取或执行源码，各类手动任务的上下文、JSON 结果与错误前日志，重复/未命名任务的原下标、自动与手动共用互斥、不同任务并行，启动/重载与旧回调隔离，以及停服等待路由退出、文件刷新、HTTP、定时器和共享存储。
 - [script_admission_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_admission_test.go)：HTTP 准入先于正文读取和序列化、复制到宿主前检查 UTF-8 与视图长度、原生正则取消按 VM 隔离，以及 HTTP 脚本无固定 VM 栈或日志配额。
-- [script_storage_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_storage_test.go)：持久化、命名空间隔离与删除、超过旧配额的写入、并发写入与取消的锁等待、原子失败和中断写入恢复、损坏与符号链接拒绝且不丢数据、HTTP/Cron 共享且无调用次数配额，以及重载/清空记录后保留。
+- [script_storage_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_storage_test.go)：持久化、命名空间隔离与删除、超过旧配额的写入、并发写入与取消的锁等待、原子失败和中断写入恢复、损坏与快照符号链接隔离且不丢数据、HTTP/Cron 共享且无调用次数配额，以及重载/清空记录后保留。
 - [script_timers_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_timers_test.go)：顺序、参数、interval 清理与 `$done`，延迟校验和取消，以及 Cron 定时器使用同一调用期限。
 - [script_source_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_source_test.go)：执行含 256 KiB 字符串的请求、响应及 Cron 脚本，覆盖内联、text/base64 资源、相对文件、URL、资源引用、压缩及多层下载和离线缓存；源码加载登记共享正文预留，加载失败后释放。
 - [processing_resources_cache_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/processing_resources_cache_test.go)：使用实际磁盘、HTTP 下载和 Goja 编译结果，检查同 URL 并发加载、离线重载、按内容哈希复用编译结果、`debug` 绕过、刷新失败保留上次可用程序，以及取消源码限额后仍可加载既有版本写入的缓存。

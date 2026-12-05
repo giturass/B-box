@@ -2,8 +2,10 @@ package io.nekohasekai.sfa.database
 
 import android.util.AtomicFile
 import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.bg.BoxService
 import io.nekohasekai.sfa.constant.Status
+import io.nekohasekai.sfa.flutter.MitmCertificate
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -27,6 +29,12 @@ internal object ProfileContent {
     /** A profile is checked as the complete configuration the core runs. */
     fun validate(content: String) {
         Libbox.checkConfig(ProfileFormat.stripBom(content))
+    }
+
+    fun validateRunningCertificate(content: String) {
+        if (BoxService.currentStatus == Status.Started && Libbox.needsUIMITMCA(content)) {
+            MitmCertificate(Application.application).material()
+        }
     }
 
     fun requireStableService(status: Status = BoxService.currentStatus) {
@@ -78,7 +86,10 @@ internal object ProfileContent {
         val savedAt = updatedAt ?: if (changed && profile.typed.type == TypedProfile.Type.Local) Date() else null
 
         val apply = changed && profile.id == Settings.selectedProfile
-        if (apply) beforeSave()
+        if (apply) {
+            beforeSave()
+            validateRunningCertificate(cleaned)
+        }
         val previousUpdatedAt = Date(profile.typed.lastUpdated.time)
         val previousMode = Settings.serviceMode
         val restore = mutableListOf<suspend () -> Unit>()
@@ -98,7 +109,10 @@ internal object ProfileContent {
             save = {
                 snapshotMutex.withLock {
                     beforeCommit()
-                    if (apply) beforeSave()
+                    if (apply) {
+                        beforeSave()
+                        validateRunningCertificate(cleaned)
+                    }
                     if (changed) write(file, cleaned)
                     if (savedAt != null || sourcesChanged) {
                         if (savedAt != null) profile.typed.lastUpdated = savedAt
@@ -111,6 +125,17 @@ internal object ProfileContent {
             restoreBarrier = { work -> snapshotMutex.withLock { work() } },
             applyService = { recover -> if (apply) applySelected(recover) },
         )
+        if (changed) cleanupResourcesLocked()
+    }
+
+    /** Run only after successful commit/application, with [mutex] still held. */
+    suspend fun cleanupResourcesLocked() {
+        val files = try {
+            ProfileManager.list().map { File(it.typed.path) }
+        } catch (_: Exception) {
+            return
+        }
+        ProfileResourceFiles.clean(File(Application.application.filesDir, "configs"), files)
     }
 
     fun write(file: File, content: String) = write(file) { it.write(content.toByteArray()) }
