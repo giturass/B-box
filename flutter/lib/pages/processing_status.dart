@@ -14,8 +14,8 @@ class RewriteMitmNotice extends StatelessWidget {
       : status == null ? 'Checking HTTPS decryption'
       : !enabled ? 'HTTPS decryption is disabled in this profile.'
       : url == null ? 'HTTPS rules apply only to the configured decryption domains.'
-      : status['matched'] == true ? 'The captured host matches the decryption domains.'
-      : 'The captured host does not match the decryption domains.';
+      : status['matched'] == true ? 'The captured URL matches the HTTPS decryption scope.'
+      : 'The captured URL does not match the HTTPS decryption scope.';
     return generateSection(title: context.tr('HTTPS decryption'), items: [
       ListItem(key: const ValueKey('rewrite-mitm-status'), title: Text(context.tr(message)),
         subtitle: url == null ? null : Text(Uri.tryParse(url!)?.authority ?? url!),

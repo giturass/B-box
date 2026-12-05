@@ -23,6 +23,7 @@ class _Harness {
   Json config = {'experimental': {'mitm': {'enabled': false, 'hosts': ['-*.test']}, 'scripts': {'enabled': true}}};
   String revision = 'r1';
   Future<Json>? nextConfig;
+  Future<void>? nextWrite;
   late final BoxController box;
   late final ProfileConfigStore store;
   Future<dynamic> Function(MethodCall)? handler;
@@ -43,6 +44,8 @@ Future<_Harness> _mount(WidgetTester tester, {String status = 'Started'}) async 
     }
     if (call.method == 'profiles.write') {
       final args = json(call.arguments); expect(args['revision'], harness.revision);
+      final pending = harness.nextWrite; harness.nextWrite = null;
+      if (pending != null) await pending;
       harness.config = json(jsonDecode(args['content'] as String)); harness.revision += '+';
       return {'revision': harness.revision, 'formatted': jsonEncode(harness.config)};
     }
@@ -259,6 +262,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('scripts master switch gates readiness loading rule-set updates and stale revision callbacks', (tester) async {
+    final harness = await _mount(tester);
+    harness.config = {'route': {'rule_set': [{'tag': 'remote', 'type': 'remote', 'url': 'https://rules.test/set.srs'}]},
+      'experimental': {'scripts': {'enabled': true, 'generic': [{'name': 'Keep', 'source': r'$done()'}]}}};
+    final store = ProfileConfigStore(harness.box, {'id': 7, 'name': 'Local'});
+    addTearDown(() async { await tester.pumpWidget(const SizedBox()); store.dispose(); });
+    await _open(tester, ScriptsConfigPage(store: store));
+    final toggle = find.descendant(of: find.byKey(const ValueKey('scripts-enabled')), matching: find.byType(Switch));
+    expect(tester.widget<Switch>(toggle).onChanged, isNull, reason: 'An unloaded profile must not accept changes.');
+    await store.load(); await tester.pumpAndSettle();
+    final obsolete = tester.widget<Switch>(toggle).onChanged!;
+    final config = Completer<Json>(); harness.nextConfig = config.future;
+    final loading = store.load(); await tester.pump();
+    expect(tester.widget<Switch>(toggle).onChanged, isNull);
+    obsolete(false); await tester.pump();
+    expect(harness.calls.where((call) => call.method == 'profiles.write'), isEmpty);
+    harness.revision = 'r2';
+    config.complete({'revision': harness.revision, 'formatted': jsonEncode(harness.config)});
+    await loading; await tester.pumpAndSettle();
+    obsolete(false); await tester.pumpAndSettle();
+    expect(harness.calls.where((call) => call.method == 'profiles.write'), isEmpty);
+    expect(store.value(const ['experimental', 'scripts', 'enabled']), isTrue);
+    await tester.pump(const Duration(seconds: 7)); await tester.pumpAndSettle();
+
+    final beforeUpdate = tester.widget<Switch>(toggle).onChanged!, update = Completer<void>();
+    harness.handler = (call) async => call.method == 'profiles.updateRuleSet' ? update.future : null;
+    final updating = store.updateRuleSets(['remote'], expectedRevision: store.revision); await tester.pump();
+    expect(harness.calls.where((call) => call.method == 'profiles.updateRuleSet'), hasLength(1));
+    expect(tester.widget<Switch>(toggle).onChanged, isNull);
+    beforeUpdate(false); await tester.pump();
+    expect(harness.calls.where((call) => call.method == 'profiles.write'), isEmpty);
+    update.complete(); expect(await updating, isTrue); await tester.pumpAndSettle();
+    await _tap(tester, toggle);
+    expect(store.value(const ['experimental', 'scripts', 'enabled']), isFalse);
+    expect(store.entries(const ['experimental', 'scripts', 'generic']), [{'name': 'Keep', 'source': r'$done()'}]);
+    expect(store.entries(const ['route', 'rule_set']).single['tag'], 'remote');
+    expect(json(harness.calls.singleWhere((call) => call.method == 'profiles.write').arguments)['revision'], 'r2');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('scripts master switch blocks duplicate writes and recovers its saved value after native rejection', (tester) async {
+    final harness = await _mount(tester, status: 'Stopped');
+    harness.config = {'experimental': {'scripts': {'enabled': true, 'storage_namespace': 'keep', 'generic': [{'source': r'$done()'}]}}};
+    await harness.store.load(); await _open(tester, ScriptsConfigPage(store: harness.store));
+    final toggle = find.descendant(of: find.byKey(const ValueKey('scripts-enabled')), matching: find.byType(Switch));
+    final beforeSave = tester.widget<Switch>(toggle).onChanged!, pending = Completer<void>();
+    harness.nextWrite = pending.future;
+    await tester.tap(toggle); await tester.pump();
+    expect(tester.widget<Switch>(toggle).onChanged, isNull);
+    beforeSave(false); beforeSave(true); await tester.pump();
+    expect(harness.calls.where((call) => call.method == 'profiles.write'), hasLength(1));
+    expect(harness.store.value(const ['experimental', 'scripts', 'enabled']), isTrue);
+    pending.completeError(PlatformException(code: 'validation', message: 'Script configuration rejected'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Script configuration rejected'), findsWidgets);
+    expect(tester.widget<Switch>(toggle).value, isTrue);
+    expect(tester.widget<Switch>(toggle).onChanged, isNotNull);
+    expect(harness.store.revision, 'r1');
+    await tester.pump(const Duration(seconds: 7)); await tester.pumpAndSettle();
+    await _tap(tester, toggle);
+    expect(harness.store.value(ScriptsConfigPage.path), {'enabled': false, 'storage_namespace': 'keep', 'generic': [{'source': r'$done()'}]});
+    expect(harness.calls.where((call) => call.method == 'profiles.write'), hasLength(2));
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('deleting a script then its unused resource submits both revision checked changes', (tester) async {
     final harness = await _mount(tester);
     const survivor = {'name': 'Keep task', 'source': r'$done()'};
@@ -377,7 +446,7 @@ void main() {
       _ => null,
     };
     await _open(tester, BoxPage(title: 'Rewrite', children: [RewriteMitmNotice(store: harness.store, url: 'https://api.test:8443/mock')]));
-    expect(find.text('The captured host does not match the decryption domains.'), findsOneWidget);
+    expect(find.text('The captured URL does not match the HTTPS decryption scope.'), findsOneWidget);
     expect(find.text('Decryption is also limited to the configured applications.'), findsOneWidget);
     final check = json(harness.calls.firstWhere((call) => call.method == 'profiles.mitmCheck').arguments);
     expect(check, {'id': 7, 'revision': 'r1', 'url': 'https://api.test:8443/mock'});
@@ -579,7 +648,7 @@ void main() {
     harness.events.add({'type': 'dashboard', 'value': {'status': 'Started', 'selectedProfileId': 7, 'remote': 'Remote box', 'remoteConnected': true}});
     await tester.pumpAndSettle(); pending.complete({'enabled': true, 'matched': true}); await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('rewrite-mitm-status')), findsNothing);
-    expect(find.text('The captured host matches the decryption domains.'), findsNothing);
+    expect(find.text('The captured URL matches the HTTPS decryption scope.'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -600,8 +669,8 @@ void main() {
     expect(find.text('Checking HTTPS decryption'), findsOneWidget);
     harness.revision = 'r3'; await harness.store.load(); await tester.pumpAndSettle();
     old.complete({'enabled': true, 'matched': false}); await tester.pumpAndSettle();
-    expect(find.text('The captured host matches the decryption domains.'), findsOneWidget);
-    expect(find.text('The captured host does not match the decryption domains.'), findsNothing);
+    expect(find.text('The captured URL matches the HTTPS decryption scope.'), findsOneWidget);
+    expect(find.text('The captured URL does not match the HTTPS decryption scope.'), findsNothing);
     expect(harness.calls.where((call) => call.method == 'profiles.mitmCheck').map((call) => json(call.arguments)['revision']), ['r1', 'r2', 'r3']);
     expect(tester.takeException(), isNull);
   });
