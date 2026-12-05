@@ -11,6 +11,11 @@ bool processingResourceReferenced(Object? section, String name) {
   return section['resource'] == name || section.entries.any((entry) => entry.key != 'resources' && processingResourceReferenced(entry.value, name));
 }
 
+Widget? _inputPreview(Object? value) {
+  final text = value?.toString() ?? '';
+  return text.isEmpty ? null : Text(text, maxLines: 2, overflow: TextOverflow.ellipsis);
+}
+
 class ProcessingScope extends StatelessWidget {
   const ProcessingScope({super.key, required this.store, required this.path, this.bodyLimits = const []});
   final ProfileConfigStore store;
@@ -23,9 +28,10 @@ class ProcessingScope extends StatelessWidget {
   @override Widget build(BuildContext context) {
     final revision = store.revision, blocked = store.saving || store.loading || store.updatingRuleSets;
     final packages = (store.value([...path, 'packages']) as List? ?? []).cast<String>();
+    final ports = (store.value([...path, 'ports']) as List? ?? []).join(', ');
     return generateSection(title: context.tr('Scope and limits'), items: [
       ListItem.input(title: Text(context.tr('Ports')), dialogTitle: context.tr('Ports'),
-        value: (store.value([...path, 'ports']) as List? ?? []).join(', '),
+        subtitle: _inputPreview(ports), value: ports,
         validator: (value) => (value ?? '').split(RegExp(r'[\s,;]+')).where((item) => item.isNotEmpty).any((item) {
           final port = int.tryParse(item); return port == null || port < 1 || port > 65535;
         }) ? context.tr('Ports must be between 1 and 65535') : null,
@@ -37,7 +43,7 @@ class ProcessingScope extends StatelessWidget {
           if (context.mounted && selected != null) await store.set([...path, 'packages'], selected, expectedRevision: revision);
         }),
       for (final field in bodyLimits) ListItem.input(title: Text(context.tr(_limitLabel(field))), dialogTitle: context.tr(_limitLabel(field)),
-        value: '${store.value([...path, field]) ?? 0}', keyboardType: TextInputType.number,
+        subtitle: _inputPreview(store.value([...path, field]) ?? 0), value: '${store.value([...path, field]) ?? 0}', keyboardType: TextInputType.number,
         validator: (value) => int.tryParse(value ?? '') != null && int.parse(value!) >= -1 ? null : context.tr('Invalid value'),
         onChanged: (value) { if (!blocked && value != null) store.set([...path, field], int.parse(value), expectedRevision: revision); }),
     ]);
@@ -73,6 +79,7 @@ class _ProcessingRuleEditorState extends State<ProcessingRuleEditor> {
   void put(String key, dynamic next) => setState(() { if (next == null) { value.remove(key); } else { value[key] = next; } });
   Widget text(String key, String label, {bool number = false}) => ListItem.input(
     key: ValueKey('processing-field-$key'), title: Text(context.tr(label)), dialogTitle: context.tr(label), value: value[key]?.toString() ?? '',
+    subtitle: _inputPreview(value[key]),
     keyboardType: number ? TextInputType.number : TextInputType.text,
     validator: number ? (input) => input == null || input.isEmpty || int.tryParse(input) != null ? null : context.tr('Invalid value') : null,
     onChanged: (input) { if (input != null) put(key, input.isEmpty ? null : number ? int.parse(input) : input); });
@@ -208,6 +215,7 @@ class _HTTPMatchEditorState extends State<HTTPMatchEditor> {
               if (value.containsKey('equals')) value['equals'] = _matchValue(value['equals'].toString());
             })),
           if ((value['subject'] as String? ?? '').endsWith('.header')) ListItem.input(title: Text(context.tr('Header')), dialogTitle: context.tr('Header'), value: value['header'] as String? ?? '',
+            subtitle: _inputPreview(value['header']),
             onChanged: (next) { if (next != null) setState(() => value['header'] = next); }),
           ListItem.toggle(title: Text(context.tr('Regular expression')), value: value.containsKey('regex'), onChanged: (regex) => setState(() {
             value.putIfAbsent('subject', () => 'url');
@@ -215,6 +223,7 @@ class _HTTPMatchEditorState extends State<HTTPMatchEditor> {
             value[regex ? 'regex' : 'equals'] = regex ? previous : _matchValue(previous);
           })),
           ListItem.input(title: Text(context.tr('Value')), dialogTitle: context.tr('Value'), value: (value['regex'] ?? value['equals'] ?? '').toString(),
+            subtitle: _inputPreview(value['regex'] ?? value['equals']),
             onChanged: (next) { if (next != null) setState(() {
               value.putIfAbsent('subject', () => 'url');
               value[value.containsKey('regex') ? 'regex' : 'equals'] = _matchValue(next);
