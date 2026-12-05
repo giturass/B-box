@@ -203,6 +203,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('match fields construct nested all and any conditions with typed status and header predicates', (tester) async {
+    await _mount(tester); Json? saved;
+    await _open(tester, HTTPMatchEditor(initial: const {}, onSave: (value) async { saved = value; return true; }));
+    await _choose(tester, find.text('Match type').last, 'all');
+    Future<void> addLeaf(String subject, String value, {String? header, bool regex = false}) async {
+      await _tap(tester, find.text('Add condition').last);
+      await _choose(tester, find.text('Subject').last, subject);
+      if (header != null) await _input(tester, find.text('Header').last, header);
+      if (regex) await _tap(tester, find.byType(Switch).last);
+      await _input(tester, find.text('Value').last, value);
+      await _tap(tester, find.byTooltip('Save').last);
+    }
+    await addLeaf('request.method', 'POST');
+    await addLeaf('url', '^https://api.test/', regex: true);
+    await _tap(tester, find.text('Add condition').last);
+    await _choose(tester, find.text('Match type').last, 'any');
+    await addLeaf('request.header', '^Bearer ', header: 'Authorization', regex: true);
+    await addLeaf('response.status', '201');
+    await addLeaf('response.header', 'application/json', header: 'Content-Type');
+    await _tap(tester, find.byTooltip('Save').last);
+    await _tap(tester, find.byTooltip('Save').last);
+    expect(saved, {'all': [
+      {'subject': 'request.method', 'equals': 'POST'}, {'subject': 'url', 'regex': '^https://api.test/'},
+      {'any': [{'subject': 'request.header', 'header': 'Authorization', 'regex': '^Bearer '},
+        {'subject': 'response.status', 'equals': 201}, {'subject': 'response.header', 'header': 'Content-Type', 'equals': 'application/json'}]},
+    ]});
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('script switch callbacks cannot save while loading or overwrite a newer revision', (tester) async {
     final harness = await _mount(tester);
     const path = ['experimental', 'scripts', 'generic'];
@@ -222,6 +251,8 @@ void main() {
     await loading; await tester.pumpAndSettle();
     oldCallback(false); await tester.pumpAndSettle();
     expect(harness.calls.where((call) => call.method == 'profiles.write'), isEmpty);
+    // The revision error banner overlays the first row until it dismisses.
+    await tester.pump(const Duration(seconds: 7)); await tester.pumpAndSettle();
     await _tap(tester, toggle);
     expect(harness.store.entries(path).single, {'name': 'Task', 'source': r'$done({value: 2})', 'disabled': true});
     expect(harness.calls.where((call) => call.method == 'profiles.write'), hasLength(1));
@@ -240,6 +271,7 @@ void main() {
     await _tap(tester, find.text('Delete').hitTestable().last); await _tap(tester, find.text('Delete').hitTestable().last);
     expect(harness.store.entries(const ['experimental', 'scripts', 'generic']), [survivor]);
     expect(json(harness.store.value(const ['experimental', 'scripts', 'resources'])).keys, ['owned']);
+    Navigator.of(tester.element(find.byType(ConfigListPage))).pop(); await tester.pumpAndSettle();
     await _open(tester, ProcessingResourcesPage(store: harness.store, section: 'scripts'));
     await tester.longPress(find.text('owned')); await tester.pumpAndSettle();
     await _tap(tester, find.text('Delete').hitTestable().last); await _tap(tester, find.text('Delete').hitTestable().last);
@@ -261,6 +293,21 @@ void main() {
       await _reveal(tester, find.byKey(const ValueKey('rewrite-mitm-certificate')));
       expect(find.text(state == 'query failed' ? 'Unable to check the MITM certificate.' : 'A valid MITM certificate and signing key are required.'), findsOneWidget);
       expect(find.text('Install the CA in the target application or its trusted certificate store.'), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('rewrite-mitm-certificate')));
+      expect(find.byType(MitmCertificatePage), findsOneWidget);
+      if (state == 'query failed') {
+        expect(find.textContaining('Snapshot failed'), findsOneWidget);
+        expect(find.byKey(const ValueKey('mitm-ca-generate')), findsNothing);
+      } else if (state == 'missing') {
+        expect(find.text('No MITM certificate'), findsOneWidget);
+        expect(tester.widget<ListItem>(find.byKey(const ValueKey('mitm-ca-generate'))).onTap, isNotNull);
+        expect(find.byKey(const ValueKey('mitm-ca-export')), findsNothing);
+      } else {
+        await _reveal(tester, find.text('Certificate expired or signing key unavailable. Regenerate the CA.'));
+        expect(find.text('Certificate expired or signing key unavailable. Regenerate the CA.'), findsOneWidget);
+        await _reveal(tester, find.byKey(const ValueKey('mitm-ca-export')));
+        expect(tester.widget<ListItem>(find.byKey(const ValueKey('mitm-ca-export'))).onTap, isNull);
+      }
       expect(tester.takeException(), isNull);
     });
   }
@@ -305,6 +352,8 @@ void main() {
       'url_rewrite': [{'pattern': '^https://kept.test/', 'action': 'reject'}]}}};
     await harness.store.load();
     await _open(tester, HttpRewriteConfigPage(store: harness.store));
+    await _input(tester, find.text('Ports'), '8080, 9443, 8080');
+    await _tap(tester, find.text('Applications')); await _tap(tester, find.text('Example')); await _tap(tester, find.byTooltip('Done'));
     await _input(tester, find.text('Body limit (bytes)'), '-1');
     var rewrite = json(harness.store.value(HttpRewriteConfigPage.path));
     expect(rewrite['max_body_bytes'], -1); expect(rewrite['max_request_body_bytes'], 2048); expect(rewrite['max_response_body_bytes'], 4096);
@@ -313,10 +362,10 @@ void main() {
     expect(rewrite['max_request_body_bytes'], 0); expect(rewrite['max_body_bytes'], -1); expect(rewrite['max_response_body_bytes'], 4096);
     await _input(tester, find.text('Response body limit (bytes)'), '8192');
     rewrite = json(harness.store.value(HttpRewriteConfigPage.path));
-    expect(rewrite, {'enabled': true, 'ports': [8443], 'packages': ['com.example'],
+    expect(rewrite, {'enabled': true, 'ports': [8080, 9443], 'packages': [],
       'max_body_bytes': -1, 'max_request_body_bytes': 0, 'max_response_body_bytes': 8192,
       'url_rewrite': [{'pattern': '^https://kept.test/', 'action': 'reject'}]});
-    expect(harness.calls.where((call) => call.method == 'profiles.write'), hasLength(3));
+    expect(harness.calls.where((call) => call.method == 'profiles.write'), hasLength(5));
     expect(tester.takeException(), isNull);
   });
 
@@ -489,9 +538,12 @@ void main() {
     await _open(tester, BBoxModulesPage(store: harness.store));
     await _tap(tester, find.text('Tools').last); await _tap(tester, find.text('Script'));
     await tester.longPress(find.text('Slow task')); await tester.pumpAndSettle();
-    await tester.tap(find.text('Run now').hitTestable()); await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Run now').hitTestable());
+    await tester.pump(); await tester.pump(const Duration(milliseconds: 600)); await tester.pump();
     expect(run?['type'], 'generic'); expect(run?['index'], 0);
-    await tester.longPress(find.text('Slow task')); await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Slow task').hitTestable(), findsOneWidget);
+    await tester.longPress(find.text('Slow task'));
+    await tester.pump(); await tester.pump(const Duration(milliseconds: 600));
     await tester.tap(find.text('Cancel script').hitTestable()); await tester.pumpAndSettle();
     expect(harness.calls.where((call) => call.method == 'scripts.cancel'), hasLength(1));
     expect(tester.takeException(), isNull);
@@ -528,6 +580,29 @@ void main() {
     await tester.pumpAndSettle(); pending.complete({'enabled': true, 'matched': true}); await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('rewrite-mitm-status')), findsNothing);
     expect(find.text('The captured host matches the decryption domains.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MITM notice replaces disabled state and ignores a result from an obsolete profile revision', (tester) async {
+    final harness = await _mount(tester), old = Completer<Json>();
+    harness.handler = (call) async {
+      if (call.method == 'capture.ca.snapshot') return {'exists': true, 'valid': true, 'keyAvailable': true, 'userTrusted': true};
+      if (call.method != 'profiles.mitmCheck') return null;
+      return switch (json(call.arguments)['revision']) {
+        'r1' => {'enabled': false, 'matched': false},
+        'r2' => old.future,
+        _ => {'enabled': true, 'matched': true},
+      };
+    };
+    await _open(tester, BoxPage(title: 'Rewrite', children: [RewriteMitmNotice(store: harness.store, url: 'https://api.test/mock')]));
+    expect(find.text('HTTPS decryption is disabled in this profile.'), findsOneWidget);
+    harness.revision = 'r2'; await harness.store.load(); await tester.pumpAndSettle();
+    expect(find.text('Checking HTTPS decryption'), findsOneWidget);
+    harness.revision = 'r3'; await harness.store.load(); await tester.pumpAndSettle();
+    old.complete({'enabled': true, 'matched': false}); await tester.pumpAndSettle();
+    expect(find.text('The captured host matches the decryption domains.'), findsOneWidget);
+    expect(find.text('The captured host does not match the decryption domains.'), findsNothing);
+    expect(harness.calls.where((call) => call.method == 'profiles.mitmCheck').map((call) => json(call.arguments)['revision']), ['r1', 'r2', 'r3']);
     expect(tester.takeException(), isNull);
   });
 

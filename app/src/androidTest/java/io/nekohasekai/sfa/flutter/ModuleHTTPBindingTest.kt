@@ -3,6 +3,8 @@ package io.nekohasekai.sfa.flutter
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.Application
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,7 +17,7 @@ import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
 class ModuleHTTPBindingTest {
-    @Test fun moduleDownloaderRejectsInitialAndRedirectCredentialsThroughJNI() {
+    @Test fun moduleDownloaderRejectsInitialAndRedirectCredentialsThroughJNI() = runBlocking(Dispatchers.IO) {
         Application.application.setupLibbox()
         ModuleServer().use { server ->
             val task = Libbox.newUIHTTPTask()

@@ -204,7 +204,7 @@ HTTP 改写页面的四个列表仍接受原先的对象或独立[行写法](lib
 
 结构化 Map Local 表单支持从当前配置资源字典选择资源、编辑可重复名称的头部行，并互斥保存资源引用与内嵌正文。规则摘要包含替换目标。抓包快捷 Map Local 可选文本/字节、透明 GIF 或已有资源；截断或二进制预览仍提示补齐完整正文。HTTP 改写页提供当前 HTTPS 解密和证书状态及设置入口；快捷规则由核心按当前修订检查捕获 URL 的有序域名/端口匹配，并注明应用范围限制。用户显式选择为捕获主机开启解密时，域名与规则按一次修订提交；域名前插，保存失败保留草稿。此状态不代替目标应用的证书信任判断。
 
-脚本页显示本地运行服务中的 HTTP、Cron、Event、Generic、Stream 活跃计数及其总数，来自只读核心状态；页面不可见、进入远程会话或服务停止时停止相应展示/轮询。模块面板不可见时不显示“启动本地服务”的误导提示。[processing_followup_test.dart](flutter/test/processing_followup_test.dart) 覆盖头部/资源字段、MITM 作用域、证书与服务变化、计数刷新、脚本存储确认竞态、模块任务和面板取消按钮，以及刷新途中配置修订变化、无效模块详情逐个修复/删除附件、列表和详情关闭开关、三个正文限额独立提交；[request_rule_actions_test.dart](flutter/test/request_rule_actions_test.dart) 另验证快捷规则保存 600/999 状态码并拒绝 1000。本轮测试使用 SDK Roboto 与 JetBrainsMono 输出 `build/screenshots/processing/` 的头部、资源、快捷规则、MITM 状态和计数截图，待本轮 Actions 实际产出后检查；这些桥接替身交互不等于实机运行验收。
+脚本页显示本地运行服务中的 HTTP、Cron、Event、Generic、Stream 活跃计数及其总数，来自只读核心状态；页面不可见、进入远程会话或服务停止时停止相应展示/轮询。模块面板不可见时不显示“启动本地服务”的误导提示。[processing_followup_test.dart](flutter/test/processing_followup_test.dart) 覆盖五类规则经列表实际保存、递归 all/any 的五种 subject、重复头部/资源字段、列表开关与加载中/过期回调保护、端口/应用与三个正文限额独立提交、脚本及无引用资源删除、四种 CA 失败提示与服务变化、MITM 修订/会话变化后的迟到结果隔离、计数刷新、脚本存储确认竞态、模块任务和面板取消按钮，以及刷新途中配置修订变化、无效模块详情逐个修复/删除附件和列表/详情关闭开关。[request_rule_actions_test.dart](flutter/test/request_rule_actions_test.dart) 另验证快捷规则保存 600/999 状态码并拒绝 1000、截断/二进制预览警告、Base64/Hex 实际提交和错误草稿保留。本轮测试使用 SDK Roboto 与 JetBrainsMono 输出 `build/screenshots/processing/` 的头部、资源、快捷规则、MITM 状态和计数截图，待本轮 Actions 实际产出后检查；这些桥接替身交互不等于实机运行验收。
 
 字段修改通过 ProfileConfigStore.set，本地资源导入通过独立桥接；二者均保留其他字段、修订及原生校验/失败恢复；关闭失败表单前保留草稿。CA 不写入配置，活跃 MITM 或手动记录时禁用重新生成，独立脚本/改写不占用证书。映射请求详情继续把连接出站/规则标为原连接。
 
@@ -247,7 +247,7 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 测试入口与产物
 
-[newui.yml](.github/workflows/newui.yml) 在各分支代码推送时自动运行，统一包含核心、Flutter、JVM 和 Android smoke；[setup-flutter](.github/actions/setup-flutter/action.yml) 固定 SDK 和依赖锁文件。Flutter job 先运行 [verify_newui.py](tools/verify_newui.py) 核验 FlClash/prism_ui 文件哈希、许可、适配目标和退役依赖等源码约束，再依次执行 `flutter analyze --no-fatal-infos`、`flutter test --reporter expanded test packages/prism_ui/test` 和 `flutter build aar --no-profile --target-platform android-arm64`。上游 Prism 测试与 B-box 测试共用应用锁文件，不另行解析组件的开发依赖。截图和像素比较由同一测试入口生成，截图及失败对比图上传为 `newui-validation`，验证用 AAR 上传为 `flutter-aar-arm64`。手动 Release 构建独立准备所需的 Flutter Release AAR，不依赖测试运行，见 [构建与发布](app.md#构建与发布)。
+[newui.yml](.github/workflows/newui.yml) 在各分支代码推送时自动运行，统一包含核心、Flutter、JVM 和 Android smoke；[setup-flutter](.github/actions/setup-flutter/action.yml) 固定 SDK 和依赖锁文件。Flutter job 先运行 [verify_newui.py](tools/verify_newui.py) 核验 FlClash/prism_ui 文件哈希、许可、适配目标和退役依赖等源码约束，再依次执行 `flutter analyze --no-fatal-infos`、`flutter test --machine test packages/prism_ui/test`（逐用例结果写入 `build/test-results.jsonl`） 和 `flutter build aar --no-profile --target-platform android-arm64`。上游 Prism 测试与 B-box 测试共用应用锁文件，不另行解析组件的开发依赖。截图和像素比较由同一测试入口生成，截图及失败对比图上传为 `newui-validation`，验证用 AAR 上传为 `flutter-aar-arm64`。手动 Release 构建独立准备所需的 Flutter Release AAR，不依赖测试运行，见 [构建与发布](app.md#构建与发布)。
 
 ### 测试文件覆盖
 
