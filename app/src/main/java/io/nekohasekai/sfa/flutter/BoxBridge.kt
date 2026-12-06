@@ -60,6 +60,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 
 internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMessenger) : Closeable {
@@ -115,6 +116,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         recover -> withContext(Dispatchers.Main) { activity.applyProfile(recover = recover) }
     }
     private val capture = BoxCapture(activity)
+    private val scriptStorageRoot = File(activity.noBackupFilesDir, "http-debug/captures")
     private val panels = BoxPanelCache(activity.cacheDir)
     private val scripts = BoxScripts(
         prepare = { request, created ->
@@ -335,6 +337,20 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             }
         }
         "scripts.cancel" -> scripts.cancel(args.string("requestId"))
+        "scripts.storage.list" -> withContext(Dispatchers.IO) {
+            require(!CommandTarget.isRemote) { "Script storage is only available for the local service" }
+            jsonValue(JSONArray(Libbox.listUIScriptStorage(scriptStorageRoot.absolutePath)))
+        }
+        "scripts.storage.delete" -> withContext(Dispatchers.IO) {
+            require(!CommandTarget.isRemote) { "Script storage is only available for the local service" }
+            Libbox.deleteUIScriptStorage(scriptStorageRoot.absolutePath, args.string("namespace"), (args["key"] as? String).orEmpty())
+            true
+        }
+        "scripts.storage.clear" -> withContext(Dispatchers.IO) {
+            require(!CommandTarget.isRemote) { "Script storage is only available for the local service" }
+            Libbox.clearUIScriptStorage(scriptStorageRoot.absolutePath)
+            true
+        }
         else -> error("Unknown script operation")
     }
 
@@ -519,7 +535,11 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             "profiles.save" -> return saveProfile(args)
             "profiles.update" -> updateProfile(args)
             "profiles.updateRuleSet" -> return ruleSets.update(RuleSetUpdateRequest(args.id(), args.string("revision"), args.string("tag"))).let { null }
-            "profiles.delete" -> changeProfiles { profiles.delete(args.id()) }
+            "profiles.delete" -> changeProfiles {
+                val id = args.id()
+                profiles.delete(id)
+                panels.delete(id)
+            }
             "profiles.reorder" -> changeProfiles { profiles.reorder((args["ids"] as List<*>).map { (it as Number).toLong() }) }
             "profiles.importFile" -> return importProfile()
             "profiles.moduleFile", "profiles.moduleFetch", "profiles.moduleDescribe", "profiles.moduleDetails", "profiles.modulePanels", "profiles.moduleCheck" -> return moduleInput(method, args)
@@ -576,7 +596,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                 }
             }
             "profiles.moduleFetch" -> {
-                val url = BoxProfiles.validateUrl(args.string("url"))
+                val url = BoxProfiles.validateModuleUrl(args.string("url"))
                 HTTPClient.withTask { it.moduleGet(url, HTTPClient.userAgent).unwrap }
             }
             "profiles.moduleDescribe" -> withContext(Dispatchers.Default) { Libbox.describeModule(args.string("module")) }

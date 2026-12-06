@@ -21,9 +21,12 @@ internal object MitmCertificateModule {
                 zip.closeEntry()
             }
             for (name in assets) add(name) { context.assets.open("mitm-ca/$name").use { it.copyTo(zip) } }
+            val fingerprint = MitmCertificate.fingerprint(certificate)
+            val shortFingerprint = fingerprint.take(12)
+            val versionCode = 30000 + ((fingerprint.take(6).toIntOrNull(16) ?: 0) % 100000)
             add("module.prop") { zip.write((
-                "id=bbox_mitm_ca\nname=B-box Root CA\nversion=3\nversionCode=3\nauthor=Eric Lee\n" +
-                "description=Reboot after installing, updating or removing\n"
+                "id=bbox_mitm_ca\nname=B-box Root CA\nversion=3-$shortFingerprint\nversionCode=$versionCode\nauthor=Eric Lee\n" +
+                "description=B-box MITM CA ($shortFingerprint). Reboot after installing, updating or removing\n"
             ).toByteArray(Charsets.UTF_8)) }
             add("skip_mount") { }
             add("cacert/${MitmCertificate.systemName(certificate)}") {

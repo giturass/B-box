@@ -97,7 +97,10 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
                         )
                         "capture.ca.generate" -> {
                             require(!status().optBoolean("active")) { "Stop capture before changing the MITM certificate" }
-                            certificate.generate(args["revision"] as? String ?: error("Missing certificate revision"))
+                            certificate.generate(args["revision"] as? String ?: error("Missing certificate revision")) + mapOf(
+                                "captureActive" to status().optBoolean("active"),
+                                "mitmActive" to status().optBoolean("mitmActive"),
+                            )
                         }
                         "capture.settings" -> settings.snapshot()
                         "capture.configure" -> {

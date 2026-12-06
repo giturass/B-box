@@ -6,12 +6,20 @@ import java.io.File
 import java.io.IOException
 
 internal class BoxPanelCache(private val directory: File) {
-    private companion object {
+    internal companion object {
         val access = Any()
         const val maxBytes = 1024 * 1024
+        val allowedStyles = setOf("good", "info", "alert", "error")
+
+        fun normalizeStyle(raw: String?): String? =
+            raw?.trim()?.lowercase()?.takeIf { it in allowedStyles }
     }
 
     private fun file(id: Long) = File(directory, "bbox-panels-$id.json")
+
+    fun delete(id: Long) = synchronized(access) {
+        file(id).delete()
+    }
     private fun key(moduleId: String, name: String) = JSONArray().put(moduleId).put(name).toString()
     private fun entries(id: Long, revision: String): JSONObject = runCatching {
         val source = file(id)
@@ -34,8 +42,11 @@ internal class BoxPanelCache(private val directory: File) {
         val value = runCatching { JSONObject(result) }.getOrNull()
         require(value != null && (value.opt("title") as? String)?.isNotBlank() == true) { "Panel script returned no title" }
         val panel = JSONObject().put("updatedAt", System.currentTimeMillis())
-        for (field in listOf("title", "content", "style")) {
+        for (field in listOf("title", "content")) {
             (value.opt(field) as? String)?.let { panel.put(field, it) }
+        }
+        normalizeStyle(value.opt("style") as? String)?.let {
+            panel.put("style", it)
         }
         val cached = entries(id, revision)
         val current = key(moduleId, name)

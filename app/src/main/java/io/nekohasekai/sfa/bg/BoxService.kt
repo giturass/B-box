@@ -24,6 +24,7 @@ import io.nekohasekai.libbox.Notification
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.SystemProxyStatus
+import io.nekohasekai.libbox.UIScriptNotificationHandler
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.R
 import io.nekohasekai.sfa.compose.MainActivity
@@ -69,6 +70,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         private val _processingApplying = MutableStateFlow(false)
         internal val processingApplying = _processingApplying.asStateFlow()
         private val processingGenerations = AtomicLong()
+        private val scriptNotificationIds = AtomicInteger(1000)
         @Volatile internal var dashboardServer: CommandServer? = null
             private set
         private val _dashboardConfig = MutableStateFlow<DashboardConfig?>(null)
@@ -136,6 +138,11 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     private fun startCommandServer() {
         Libbox.promoteOOMDraft()
         Libbox.discardPowerReportDraft()
+        Libbox.setUIScriptNotificationHandler(object : UIScriptNotificationHandler {
+            override fun onScriptNotification(title: String?, subtitle: String?, body: String?, url: String?) {
+                sendScriptNotification(title.orEmpty(), subtitle.orEmpty(), body.orEmpty(), url.orEmpty())
+            }
+        })
         val commandServer = CommandServer(this, platformInterface)
         commandServer.start()
         this.commandServer = commandServer
@@ -363,7 +370,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 
     private fun closeService() {
         if (dashboardConfig.value?.server === commandServer) _dashboardConfig.value = null
-        if (dashboardServer === commandServer) dashboardServer = null
+        if (dashboardServer === commandServer) {
+            dashboardServer = null
+            Libbox.setUIScriptNotificationHandler(null)
+        }
         runCatching {
             commandServer.closeService()
         }.onFailure {
@@ -426,7 +436,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     internal fun onDestroy() {
         if (activeService === this) activeService = null
         if (::commandServer.isInitialized && dashboardConfig.value?.server === commandServer) _dashboardConfig.value = null
-        if (::commandServer.isInitialized && dashboardServer === commandServer) dashboardServer = null
+        if (::commandServer.isInitialized && dashboardServer === commandServer) {
+            dashboardServer = null
+            Libbox.setUIScriptNotificationHandler(null)
+        }
         idleModeUpdates.cancel()
         idleModeScope.cancel()
         binder.close()
@@ -480,6 +493,47 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     internal fun cancelNotification(identifier: String, typeID: Int) {
         GlobalScope.launch(Dispatchers.Main) {
             Application.notification.cancel(identifier, typeID)
+        }
+    }
+
+    private fun sendScriptNotification(title: String, subtitle: String, body: String, link: String) {
+        val channel = "notification-script"
+        val resolvedTitle = title.ifBlank { subtitle.ifBlank { "B-box Script" } }
+        val builder = NotificationCompat.Builder(service, channel)
+            .setContentTitle(resolvedTitle)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setSmallIcon(R.drawable.ic_menu)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+        if (subtitle.isNotBlank() && title.isNotBlank()) {
+            builder.setSubText(subtitle)
+        }
+        val parsed = runCatching { Uri.parse(link) }.getOrNull()
+        if (parsed != null && parsed.scheme in setOf("http", "https") && !parsed.host.isNullOrBlank()) {
+            builder.setContentIntent(
+                PendingIntent.getActivity(
+                    service,
+                    0,
+                    Intent(service, MainActivity::class.java).apply {
+                        setAction(Action.OPEN_URL).setData(parsed)
+                        setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    },
+                    ServiceNotification.flags,
+                ),
+            )
+        }
+        val id = 1000 + (scriptNotificationIds.incrementAndGet() and 0x3f)
+        GlobalScope.launch(Dispatchers.Main) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Application.notification.createNotificationChannel(
+                        NotificationChannel(channel, "Script notifications", NotificationManager.IMPORTANCE_DEFAULT),
+                    )
+                }
+                Application.notification.notify("script", id, builder.build())
+            }.onFailure { Log.w(TAG, "Unable to post script notification", it) }
         }
     }
 

@@ -66,28 +66,34 @@ internal class BoxProfiles(
 
     suspend fun config(id: Long): Map<String, Any?> = mutex.withLock { configLocked(id) }
 
-    private suspend fun configLocked(id: Long): Map<String, Any?> {
-        val content = File(get(id).typed.path).readText()
-        val formatted = Libbox.formatConfig(content).value
-        val root = JSONObject(formatted)
+    private fun statsFromRoot(root: JSONObject): Map<String, Int> {
         val outbounds = root.optJSONArray("outbounds")
         var groupCount = 0
         for (index in 0 until (outbounds?.length() ?: 0)) {
             if (outbounds?.optJSONObject(index)?.optString("type") in setOf("selector", "urltest")) groupCount++
         }
         val route = root.optJSONObject("route")
-        return mapOf("content" to content, "formatted" to formatted, "revision" to revision(content), "stats" to mapOf(
+        return mapOf(
             "groups" to groupCount, "outbounds" to (outbounds?.length() ?: 0),
             "rules" to (route?.optJSONArray("rules")?.length() ?: 0),
             "ruleSets" to (route?.optJSONArray("rule_set")?.length() ?: 0),
             "dnsServers" to (root.optJSONObject("dns")?.optJSONArray("servers")?.length() ?: 0),
             "endpoints" to (root.optJSONArray("endpoints")?.length() ?: 0),
             "modules" to (root.optJSONObject("experimental")?.optJSONArray("modules")?.length() ?: 0),
-        ))
+        )
+    }
+
+    private suspend fun configLocked(id: Long): Map<String, Any?> {
+        val content = File(get(id).typed.path).readText()
+        val formatted = Libbox.formatConfig(content).value
+        val root = JSONObject(formatted)
+        return mapOf("content" to content, "formatted" to formatted, "revision" to revision(content), "stats" to statsFromRoot(root))
     }
 
     suspend fun stats(id: Long): Any? = mutex.withLock {
-        if (File(get(id).typed.path).length() > 8L * 1024 * 1024) null else configLocked(id)["stats"]
+        val file = File(get(id).typed.path)
+        if (file.length() > 64L * 1024 * 1024) return@withLock null
+        runCatching { statsFromRoot(JSONObject(file.readText())) }.getOrNull()
     }
 
     suspend fun <T> withRevision(id: Long, expectedRevision: String, use: (String) -> T): T = mutex.withLock {
@@ -235,8 +241,10 @@ internal class BoxProfiles(
 
     private suspend fun writeContentLocked(id: Long, content: String, expectedRevision: String,
         normalizeTemplateAuto: Boolean = false, renamedNode: Pair<String, String>? = null): Map<String, Any?> {
-        ProfileContent.replaceLocked(get(id), content, expectedRevision = expectedRevision, beforeSave = beforeApply,
+        val profile = get(id)
+        ProfileContent.replaceLocked(profile, content, expectedRevision = expectedRevision, beforeSave = beforeApply,
             normalizeTemplateAuto = normalizeTemplateAuto, renamedNode = renamedNode, applySelected = applySelected)
+        cleanupOrphanResources(File(profile.typed.path).parentFile)
         return configLocked(id)
     }
 
@@ -381,9 +389,29 @@ internal class BoxProfiles(
         require(id != Settings.selectedProfile) { "Select another profile before deleting this one" }
         val profile = get(id)
         require(!profile.typed.isDefault) { "The default profile cannot be deleted" }
+        val profileFile = File(profile.typed.path)
         ProfileManager.delete(profile)
-        File(profile.typed.path).delete()
+        profileFile.delete()
+        cleanupOrphanResources(profileFile.parentFile)
         UpdateProfileWork.reconfigureUpdater()
+    }
+
+    private suspend fun cleanupOrphanResources(directory: File?) {
+        if (directory == null || !directory.isDirectory) return
+        val candidates = directory.listFiles { file ->
+            file.isFile && managedResourceFile.matches(file.name)
+        }.orEmpty()
+        if (candidates.isEmpty()) return
+        val referenced = mutableSetOf<String>()
+        for (profile in ProfileManager.list()) {
+            val file = File(profile.typed.path)
+            if (!file.isFile) continue
+            val names = runCatching { collectReferencedResources(file.readText()) }.getOrNull() ?: return
+            referenced.addAll(names)
+        }
+        for (file in candidates) {
+            if (file.name !in referenced) file.delete()
+        }
     }
 
     suspend fun reorder(ids: List<Long>) = mutex.withLock {
@@ -438,9 +466,33 @@ internal class BoxProfiles(
             Libbox.checkConfig(temporary.toString())
         }
 
+        private val managedResourceFile = Regex("^resource-[0-9a-fA-F-]+(?:\\.[A-Za-z0-9]+)?$")
+
+        internal fun collectReferencedResources(content: String): Set<String> {
+            val result = mutableSetOf<String>()
+            val experimental = JSONObject(content).optJSONObject("experimental") ?: return result
+            for (sectionName in listOf("http_rewrite", "scripts")) {
+                val resources = experimental.optJSONObject(sectionName)?.optJSONObject("resources") ?: continue
+                for (key in resources.keys()) {
+                    val entry = resources.optJSONObject(key) ?: continue
+                    val data = entry.optString("data")
+                    if (managedResourceFile.matches(data)) result.add(data)
+                }
+            }
+            return result
+        }
+
         fun validateUrl(value: String): String {
             val uri = URI(value)
             require(uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank()) { "Enter an HTTP or HTTPS URL" }
+            return value
+        }
+
+        fun validateModuleUrl(value: String): String {
+            val uri = URI(value)
+            require(uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank() && uri.userInfo.isNullOrEmpty()) {
+                "Enter an HTTP or HTTPS URL without embedded credentials"
+            }
             return value
         }
 
