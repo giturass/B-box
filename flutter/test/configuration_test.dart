@@ -467,6 +467,8 @@ void main() {
     await tester.pumpAndSettle();
     final limitsRow = find.byKey(const ValueKey('http-rewrite-limits'));
     await tester.scrollUntilVisible(limitsRow, 200, scrollable: find.descendant(of: find.byType(HttpRewriteConfigPage), matching: find.byType(Scrollable)).first);
+    await Scrollable.ensureVisible(tester.element(limitsRow), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(limitsRow);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('rewrite-max-body')), '262144');
@@ -561,7 +563,7 @@ void main() {
     await tester.pumpAndSettle();
     const surgeLine = '^https://surge.test/ https://dst.test/ 302';
     await tester.enterText(find.descendant(of: find.byType(ConfigValueEditor), matching: find.byType(TextField)).last, surgeLine);
-    await tester.tap(find.byTooltip('Save').last);
+    await tester.tap(find.text('Save').last);
     await tester.pumpAndSettle();
     final items = store.items(const ['experimental', 'http_rewrite', 'url_rewrite']);
     expect(items, hasLength(2));
@@ -576,9 +578,11 @@ void main() {
     await tester.pumpAndSettle();
     final addMatch = find.byKey(const ValueKey('add-match-conditions'));
     await tester.scrollUntilVisible(addMatch, 200, scrollable: find.descendant(of: find.byType(ConfigValueEditor), matching: find.byType(Scrollable)).first);
+    await Scrollable.ensureVisible(tester.element(addMatch), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(addMatch);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Save').last);
+    await tester.tap(find.text('Save').last);
     await tester.pumpAndSettle();
     final updated = store.entries(const ['experimental', 'http_rewrite', 'url_rewrite']).first;
     expect(updated['match'], isA<Map>());

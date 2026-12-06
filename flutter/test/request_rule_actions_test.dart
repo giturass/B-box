@@ -498,6 +498,7 @@ void main() {
     expect(find.textContaining('Captured response body was truncated'), findsOneWidget);
     expect(find.textContaining('Captured response is binary; using Base64 data.'), findsOneWidget);
     expect(find.textContaining('HTTPS URLs require MITM decryption'), findsOneWidget);
+    await reveal(tester, find.byKey(const ValueKey('quick-map-local-body')));
     expect(fieldText(tester, 'quick-map-local-body'), 'AAEC');
 
     // Invalid Base64 blocks save

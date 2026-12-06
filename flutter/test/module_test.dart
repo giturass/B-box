@@ -705,7 +705,7 @@ void main() {
     expect(store.entries(['experimental', 'modules']).single['enabled'], isFalse);
 
     // ModulePanelsPage: cancel running panel script and ignore late output
-    openPage(tester.element(find.byType(HomePage)), const ModulePanelsPage());
+    openPage(tester.element(find.byType(HomePage, skipOffstage: false)), const ModulePanelsPage());
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Refresh').hitTestable());
     await tester.pump(const Duration(milliseconds: 200));
