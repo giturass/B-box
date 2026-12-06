@@ -11,20 +11,27 @@ class _MitmCertificatePageState extends State<MitmCertificatePage> with WidgetsB
   Object? _error;
   bool _busy = false;
   bool? _remote;
+  Object? _serviceKey;
   int _epoch = 0;
 
   @override void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); }
   @override void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   @override void didChangeDependencies() {
     super.didChangeDependencies();
-    final remote = context.box.remote;
+    final box = context.watchBox(BoxAspect.state);
+    final remote = box.remote;
+    final serviceKey = (box.dashboard['status'], box.dashboard['captureActive'], box.dashboard['mitmActive']);
     if (_remote != remote) {
       _remote = remote;
+      _serviceKey = serviceKey;
       _epoch++;
       _state = null;
       _error = null;
       _busy = false;
       if (!remote) _refresh();
+    } else if (_serviceKey != serviceKey) {
+      _serviceKey = serviceKey;
+      if (!remote && !_busy) _refresh();
     }
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state) {

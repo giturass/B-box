@@ -668,4 +668,61 @@ void main() {
       } finally { debugDefaultTargetPlatformOverride = previousPlatform; }
     });
   }
+
+  testWidgets('ScriptsConfigPage displays live running counts and ScriptStoragePage manages persisted entries', (tester) async {
+    var entries = <Json>[
+      {'key': 'token', 'value': 'secret-1'},
+      {'key': 'cursor', 'value': '42'},
+    ];
+    final harness = await _mount(tester, handler: (call) async {
+      switch (call.method) {
+        case 'capture.snapshot':
+          return {
+            'state': {
+              'httpScriptsRunning': 2,
+              'cronScriptsRunning': 1,
+              'genericScriptsRunning': 3,
+            },
+          };
+        case 'scripts.storage.list':
+          return entries;
+        case 'scripts.storage.delete':
+          final key = json(call.arguments)['key'] as String;
+          entries = entries.where((item) => item['key'] != key).toList();
+          return true;
+        case 'scripts.storage.clear':
+          entries = const [];
+          return true;
+      }
+      return null;
+    });
+    expect(find.text('1 · 3 running'), findsOneWidget);
+    expect(find.text('1 · 2 running'), findsOneWidget);
+    expect(find.text('1 · 1 running'), findsOneWidget);
+
+    final storageRow = find.byKey(const ValueKey('script-storage'));
+    await tester.scrollUntilVisible(storageRow, 160, scrollable: find.descendant(of: find.byType(ScriptsConfigPage), matching: find.byType(Scrollable)).first);
+    await tester.tap(storageRow);
+    await tester.pumpAndSettle();
+    expect(find.byType(ScriptStoragePage), findsOneWidget);
+    expect(find.text('token'), findsOneWidget);
+    expect(find.text('cursor'), findsOneWidget);
+
+    // Delete single key
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('script-storage-token')), matching: find.byTooltip('Delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    expect(find.text('token'), findsNothing);
+    expect(find.text('cursor'), findsOneWidget);
+
+    // Clear remaining keys
+    await tester.tap(find.byTooltip('Clear').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear').last);
+    await tester.pumpAndSettle();
+    expect(find.text('No script storage entries'), findsOneWidget);
+    expect(harness.calls.where((call) => call.method == 'scripts.storage.clear'), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
 }

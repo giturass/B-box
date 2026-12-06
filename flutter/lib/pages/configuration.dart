@@ -315,6 +315,14 @@ class HttpRewriteConfigPage extends StatelessWidget {
 
   @override Widget build(BuildContext context) => ListenableBuilder(listenable: store, builder: (context, _) {
     final revision = store.revision;
+    final enabled = store.value([...path, 'enabled']) == true;
+    final mitmEnabled = store.value([...MitmConfigPage.path, 'enabled']) == true;
+    final ports = (store.value([...path, 'ports']) as List? ?? const []).map((item) => item.toString()).toList();
+    final packages = (store.value([...path, 'packages']) as List? ?? const []).map((item) => item.toString()).toList();
+    final maxBody = store.value([...path, 'max_body_bytes']);
+    final maxReqBody = store.value([...path, 'max_request_body_bytes']);
+    final maxResBody = store.value([...path, 'max_response_body_bytes']);
+    final hasLimits = maxBody != null || maxReqBody != null || maxResBody != null;
     const pattern = r'^https?://example\.com/(.*)';
     final sections = <(String, String, Json)>[
       ('URL Rewrite', 'url_rewrite', {'action': 'header', 'replacement': r'https://example.com/$1'}),
@@ -331,16 +339,30 @@ class HttpRewriteConfigPage extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(16, contentGap > 0 ? contentGap : 0, 16, 24 + context.bottomInset),
         children: [
       if (store.error != null) SelectableText(store.error!, style: TextStyle(color: context.colorScheme.error)),
-      generateSection(items: [
-        ListItem.toggle(key: const ValueKey('http-rewrite-enabled'), title: Text(context.tr('Enable HTTP rewriting')),
-          value: store.value([...path, 'enabled']) == true,
-          onChanged: store.saving ? null : (value) => store.set([...path, 'enabled'], value)),
-      ]),
+      generateSection(
+        footer: enabled && !mitmEnabled ? context.tr('HTTPS URLs require MITM decryption to be enabled.') : null,
+        items: [
+          ListItem.toggle(key: const ValueKey('http-rewrite-enabled'), title: Text(context.tr('Enable HTTP rewriting')),
+            value: enabled,
+            onChanged: store.saving ? null : (value) => store.set([...path, 'enabled'], value)),
+        ],
+      ),
       generateSection(items: [
         for (final (title, key, initial) in sections)
           ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr(title)), subtitle: Text('${store.items([...path, key]).length}'),
             widget: ConfigListPage(store: store, title: title, path: [...path, key], initial: {'pattern': pattern, 'disabled': true, ...initial},
               allowLines: key != 'map_remote')),
+      ]),
+      generateSection(items: [
+        ListItem.open(key: const ValueKey('http-rewrite-ports'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Target ports')),
+          subtitle: Text(ports.isEmpty ? context.tr('Default') : ports.join(', ')),
+          widget: _PortsEditor(store: store, path: [...path, 'ports'], title: 'Target ports')),
+        ListItem.open(key: const ValueKey('http-rewrite-packages'), leading: const GlyphIcon(AppGlyphs.devices), title: Text(context.tr('Target packages')),
+          subtitle: Text(packages.isEmpty ? context.tr('All apps') : '${packages.length}'),
+          widget: _PackageFilterEditor(store: store, path: [...path, 'packages'], title: 'Target packages')),
+        ListItem.open(key: const ValueKey('http-rewrite-limits'), leading: const GlyphIcon(AppGlyphs.settings), title: Text(context.tr('Body size limits')),
+          subtitle: Text(hasLimits ? context.tr('Custom') : context.tr('Default')),
+          widget: _RewriteLimitsEditor(store: store)),
       ]),
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Rewrite resources')),
@@ -372,9 +394,10 @@ class MitmConfigPage extends StatelessWidget {
 
   // An option that the profile does not set shows [byDefault].
   Widget _toggle(BuildContext context, ProfileConfigStore store, String key, String title, String option,
-      {bool byDefault = false}) {
+      {bool byDefault = false, String? subtitle}) {
     final current = store.value([...path, option]);
     return ListItem.toggle(key: ValueKey(key), title: Text(context.tr(title)),
+      subtitle: subtitle == null ? null : Text(context.tr(subtitle)),
       value: byDefault ? current != false : current == true,
       onChanged: store.saving ? null : (value) => store.set([...path, option], value));
   }
@@ -382,6 +405,9 @@ class MitmConfigPage extends StatelessWidget {
   Widget _build(BuildContext context, ProfileConfigStore? store) {
     final revision = store?.revision;
     if (context.box.remote) return const BoxPage(title: 'MITM', children: [EmptyState('Disconnect remote session to edit local profiles')]);
+    final h3Enabled = store != null && store.ready && store.value([...path, 'h3']) == true;
+    final ports = store != null && store.ready ? (store.value([...path, 'ports']) as List? ?? const []).map((item) => item.toString()).toList() : const <String>[];
+    final packages = store != null && store.ready ? (store.value([...path, 'packages']) as List? ?? const []).map((item) => item.toString()).toList() : const <String>[];
     return ProcessingConfigScaffold(title: 'MITM', store: store, showProfileName: false, children: [
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.key), title: Text(context.tr('MITM certificate')), widget: const MitmCertificatePage()),
@@ -400,7 +426,14 @@ class MitmConfigPage extends StatelessWidget {
         _toggle(context, store, 'mitm-h3', 'MITM over HTTP/3', 'h3'),
         _toggle(context, store, 'mitm-skip-server-cert-verify', 'Skip server certificate verification', 'skip_server_cert_verify'),
         _toggle(context, store, 'mitm-tcp', 'Decrypt TCP', 'tcp'),
-        _toggle(context, store, 'mitm-block-quic', 'Request TCP fallback for QUIC', 'block_quic', byDefault: true),
+        _toggle(context, store, 'mitm-block-quic', 'Request TCP fallback for QUIC', 'block_quic', byDefault: true,
+          subtitle: h3Enabled ? 'Ignored while HTTP/3 MITM is enabled' : null),
+        ListItem.open(key: const ValueKey('mitm-ports'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Decryption ports')),
+          subtitle: Text(ports.isEmpty ? context.tr('Default') : ports.join(', ')),
+          widget: _PortsEditor(store: store, path: [...path, 'ports'], title: 'Decryption ports')),
+        ListItem.open(key: const ValueKey('mitm-packages'), leading: const GlyphIcon(AppGlyphs.devices), title: Text(context.tr('Target packages')),
+          subtitle: Text(packages.isEmpty ? context.tr('All apps') : '${packages.length}'),
+          widget: _PackageFilterEditor(store: store, path: [...path, 'packages'], title: 'Target packages')),
       ]),
       if (store != null && store.ready) generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Edit MITM options')),
@@ -409,6 +442,169 @@ class MitmConfigPage extends StatelessWidget {
       ]),
     ]);
   }
+}
+
+class _PortsEditor extends StatefulWidget {
+  const _PortsEditor({required this.store, required this.path, required this.title});
+  final ProfileConfigStore store;
+  final List<String> path;
+  final String title;
+  @override State<_PortsEditor> createState() => _PortsEditorState();
+}
+
+class _PortsEditorState extends State<_PortsEditor> {
+  late final _ports = TextEditingController(text: (widget.store.value(widget.path) as List? ?? const []).join('\n'));
+  late final String _revision = widget.store.revision;
+  bool _busy = false, _dirty = false;
+  String? _error;
+
+  @override void dispose() { _ports.dispose(); super.dispose(); }
+
+  Future<void> _save() async {
+    if (_busy || context.box.remote) return;
+    final tokens = _ports.text.split(RegExp(r'[\s,;]+')).where((token) => token.isNotEmpty).toList();
+    final parsed = <int>[];
+    for (final token in tokens) {
+      final port = int.tryParse(token);
+      if (port == null || port < 1 || port > 65535) {
+        setState(() => _error = '${context.tr('Invalid port')}: $token');
+        return;
+      }
+      if (!parsed.contains(port)) parsed.add(port);
+    }
+    setState(() { _busy = true; _error = null; });
+    try {
+      final saved = await widget.store.set(widget.path, parsed, remove: parsed.isEmpty, expectedRevision: _revision, rethrowFailure: true);
+      if (saved && mounted) { setState(() { _dirty = false; _busy = false; }); Navigator.pop(context); }
+    } catch (error) { if (mounted) setState(() => _error = BoxController.describe(error)); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override Widget build(BuildContext context) => BoxEditGuard(dirty: _dirty, busy: _busy, child: FormPage(
+    title: widget.title, saving: _busy, error: _error, onSave: _save, children: [
+      ListFooter(text: context.tr('Enter one port per line (1–65535). Leave empty to use defaults.')),
+      BoxField(label: context.tr(widget.title), borderRadius: AppRadius.md,
+        child: TextField(key: const ValueKey('ports-input'), controller: _ports, minLines: 3, maxLines: 8, readOnly: _busy,
+          autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.multiline,
+          onChanged: (_) => setState(() { _dirty = true; _error = null; }))),
+    ],
+  ));
+}
+
+class _PackageFilterEditor extends StatefulWidget {
+  const _PackageFilterEditor({required this.store, required this.path, required this.title});
+  final ProfileConfigStore store;
+  final List<String> path;
+  final String title;
+  @override State<_PackageFilterEditor> createState() => _PackageFilterEditorState();
+}
+
+class _PackageFilterEditorState extends State<_PackageFilterEditor> {
+  late final _packages = TextEditingController(text: (widget.store.value(widget.path) as List? ?? const []).join('\n'));
+  late final String _revision = widget.store.revision;
+  bool _busy = false, _dirty = false;
+  String? _error;
+
+  @override void dispose() { _packages.dispose(); super.dispose(); }
+
+  Future<void> _save() async {
+    if (_busy || context.box.remote) return;
+    final parsed = _packages.text.split(RegExp(r'[\s,;]+')).where((token) => token.isNotEmpty).toSet().toList();
+    setState(() { _busy = true; _error = null; });
+    try {
+      final saved = await widget.store.set(widget.path, parsed, remove: parsed.isEmpty, expectedRevision: _revision, rethrowFailure: true);
+      if (saved && mounted) { setState(() { _dirty = false; _busy = false; }); Navigator.pop(context); }
+    } catch (error) { if (mounted) setState(() => _error = BoxController.describe(error)); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override Widget build(BuildContext context) => BoxEditGuard(dirty: _dirty, busy: _busy, child: FormPage(
+    title: widget.title, saving: _busy, error: _error, onSave: _save, children: [
+      ListFooter(text: context.tr('Enter one Android package name per line. Leave empty to match all apps.')),
+      BoxField(label: context.tr(widget.title), borderRadius: AppRadius.md,
+        child: TextField(key: const ValueKey('packages-input'), controller: _packages, minLines: 3, maxLines: 8, readOnly: _busy,
+          autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.multiline,
+          onChanged: (_) => setState(() { _dirty = true; _error = null; }))),
+    ],
+  ));
+}
+
+class _RewriteLimitsEditor extends StatefulWidget {
+  const _RewriteLimitsEditor({required this.store});
+  final ProfileConfigStore store;
+  @override State<_RewriteLimitsEditor> createState() => _RewriteLimitsEditorState();
+}
+
+class _RewriteLimitsEditorState extends State<_RewriteLimitsEditor> {
+  late final _maxBody = TextEditingController(text: _text('max_body_bytes'));
+  late final _maxReq = TextEditingController(text: _text('max_request_body_bytes'));
+  late final _maxRes = TextEditingController(text: _text('max_response_body_bytes'));
+  late final String _revision = widget.store.revision;
+  bool _busy = false, _dirty = false;
+  String? _error;
+
+  String _text(String key) {
+    final value = widget.store.value([...HttpRewriteConfigPage.path, key]);
+    return value == null ? '' : '$value';
+  }
+
+  @override void dispose() {
+    _maxBody.dispose();
+    _maxReq.dispose();
+    _maxRes.dispose();
+    super.dispose();
+  }
+
+  int? _parseLimit(String raw, String label) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null || parsed < 0) throw FormatException('${context.tr('Invalid value')}: $label');
+    return parsed == 0 ? null : parsed;
+  }
+
+  Future<void> _save() async {
+    if (_busy || context.box.remote) return;
+    int? maxBody, maxReq, maxRes;
+    try {
+      maxBody = _parseLimit(_maxBody.text, 'max_body_bytes');
+      maxReq = _parseLimit(_maxReq.text, 'max_request_body_bytes');
+      maxRes = _parseLimit(_maxRes.text, 'max_response_body_bytes');
+    } on FormatException catch (failure) {
+      setState(() => _error = failure.message);
+      return;
+    }
+    final rewrite = Map<String, dynamic>.of(json(widget.store.value(HttpRewriteConfigPage.path)));
+    void put(String key, int? value) { if (value == null) rewrite.remove(key); else rewrite[key] = value; }
+    put('max_body_bytes', maxBody);
+    put('max_request_body_bytes', maxReq);
+    put('max_response_body_bytes', maxRes);
+    setState(() { _busy = true; _error = null; });
+    try {
+      final saved = await widget.store.set(HttpRewriteConfigPage.path, rewrite, expectedRevision: _revision, rethrowFailure: true);
+      if (saved && mounted) { setState(() { _dirty = false; _busy = false; }); Navigator.pop(context); }
+    } catch (error) { if (mounted) setState(() => _error = BoxController.describe(error)); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override Widget build(BuildContext context) => BoxEditGuard(dirty: _dirty, busy: _busy, child: FormPage(
+    title: 'Body size limits', saving: _busy, error: _error, onSave: _save, children: [
+      generateSection(
+        footer: context.tr('Maximum body bytes buffered for rewriting. Leave empty for default.'),
+        items: [
+          FormRow(title: context.tr('Max body bytes'), trailing: FormRowTextField(
+            key: const ValueKey('rewrite-max-body'), controller: _maxBody, keyboardType: TextInputType.number,
+            autocorrect: false, enableSuggestions: false, onChanged: (_) => setState(() { _dirty = true; _error = null; }))),
+          FormRow(title: context.tr('Max request body bytes'), trailing: FormRowTextField(
+            key: const ValueKey('rewrite-max-req-body'), controller: _maxReq, keyboardType: TextInputType.number,
+            autocorrect: false, enableSuggestions: false, onChanged: (_) => setState(() { _dirty = true; _error = null; }))),
+          FormRow(title: context.tr('Max response body bytes'), trailing: FormRowTextField(
+            key: const ValueKey('rewrite-max-res-body'), controller: _maxRes, keyboardType: TextInputType.number,
+            autocorrect: false, enableSuggestions: false, onChanged: (_) => setState(() { _dirty = true; _error = null; }))),
+        ],
+      ),
+    ],
+  ));
 }
 
 class MitmHostsEditor extends StatefulWidget {
@@ -448,64 +644,255 @@ class _MitmHostsEditorState extends State<MitmHostsEditor> {
   ));
 }
 
-class ScriptsConfigPage extends StatelessWidget {
+class ScriptsConfigPage extends StatefulWidget {
   const ScriptsConfigPage({super.key, required this.store});
   final ProfileConfigStore store;
   static const path = ['experimental', 'scripts'];
-  @override Widget build(BuildContext context) => ListenableBuilder(listenable: store, builder: (context, _) {
-    final revision = store.revision;
-    if (context.box.remote) return const BoxPage(title: 'Scripts', children: [EmptyState('Disconnect remote session to edit local profiles')]);
-    return ProcessingConfigScaffold(title: 'Scripts', store: store, showProfileName: false, children: [
-      generateSection(items: [
-        ListItem.toggle(key: const ValueKey('scripts-enabled'), title: Text(context.tr('Enable scripts')),
-          value: store.value([...path, 'enabled']) == true,
-          onChanged: store.saving ? null : (value) => store.set([...path, 'enabled'], value)),
-        ListItem.open(key: const ValueKey('generic-scripts'), leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Generic scripts')),
-          subtitle: Text('${store.entries([...path, 'generic']).length}'),
-          widget: ConfigListPage(store: store, title: 'Generic scripts', path: [...path, 'generic'], scriptType: 'generic', initial: const {
-            'name': 'Generic script', 'disabled': true, 'timeout_ms': 5000,
-            'source': r'$done({title: "B-box", content: "Script completed"});',
-          })),
-        ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('HTTP scripts')),
-          subtitle: Text('${store.entries([...path, 'http']).length}'),
-          widget: ConfigListPage(store: store, title: 'HTTP scripts', path: [...path, 'http'], initial: const {
-            'name': 'HTTP script', 'disabled': true, 'pattern': r'^https?://example\.com/', 'phase': 'response',
-            'requires_body': true, 'source': r'$done({body: $response.body});',
-          })),
-        ListItem.open(key: const ValueKey('stream-scripts'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Stream scripts')),
-          subtitle: Text('${store.entries([...path, 'stream']).length}'),
-          widget: ConfigListPage(store: store, title: 'Stream scripts', path: [...path, 'stream'], initial: const {
-            'name': 'WebSocket script', 'disabled': true, 'type': 'websocket', 'pattern': r'^wss?://example\.com/',
-            'direction': 'server', 'source': r'$done();',
-          })),
-        ListItem.open(key: const ValueKey('event-scripts'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Event scripts')),
-          subtitle: Text('${store.entries([...path, 'event']).length}'),
-          widget: ConfigListPage(store: store, title: 'Event scripts', path: [...path, 'event'], scriptType: 'event', initial: const {
-            'name': 'Network change task', 'disabled': true, 'event': 'network-changed', 'timeout_ms': 5000,
-            'source': r'$done();',
-          })),
-        ListItem.open(key: const ValueKey('cron-scripts'), leading: const GlyphIcon(AppGlyphs.logs), title: Text(context.tr('Cron tasks')),
-          subtitle: Text('${store.entries([...path, 'cron']).length}'),
-          widget: ConfigListPage(store: store, title: 'Cron tasks', path: [...path, 'cron'], scriptType: 'cron', initial: const {
-            'name': 'Scheduled task', 'disabled': true, 'cron': '0 2 * * *', 'timeout_ms': 5000,
-            'source': r'console.log($cronexp); $done();',
-          })),
-      ]),
-      generateSection(items: [
-        ListItem.open(leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Script resources')),
-          widget: ProcessingResourcesPage(store: store, section: 'scripts')),
-        ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Edit script options')),
-          widget: ConfigValueEditor(title: 'Scripts', initial: store.value(path) ?? const {'enabled': false},
-            onSave: (value) => store.set(path, value, expectedRevision: revision, rethrowFailure: true))),
-      ]),
-    ]);
-  });
+  @override State<ScriptsConfigPage> createState() => _ScriptsConfigPageState();
+}
+
+class _ScriptsConfigPageState extends State<ScriptsConfigPage> {
+  Json _runningCounts = const {};
+  Object? _snapshotKey;
+
+  @override void didChangeDependencies() {
+    super.didChangeDependencies();
+    final box = context.watchBox(BoxAspect.state);
+    final key = (box.remote, box.running, box.selectedProfileId, box.dashboard['processingGeneration']);
+    if (_snapshotKey != key) {
+      _snapshotKey = key;
+      unawaited(_refreshRunning(box));
+    }
+  }
+
+  Future<void> _refreshRunning(BoxController box) async {
+    if (box.remote || !box.running) {
+      if (_runningCounts.isNotEmpty && mounted) setState(() => _runningCounts = const {});
+      return;
+    }
+    try {
+      final result = await box.call('capture.snapshot', const {'limit': 0});
+      if (!mounted) return;
+      final state = json(json(result)['state']);
+      setState(() => _runningCounts = {
+        'http': (state['httpScriptsRunning'] as num?)?.toInt() ?? 0,
+        'stream': (state['streamScriptsRunning'] as num?)?.toInt() ?? 0,
+        'cron': (state['cronScriptsRunning'] as num?)?.toInt() ?? 0,
+        'event': (state['eventScriptsRunning'] as num?)?.toInt() ?? 0,
+        'generic': (state['genericScriptsRunning'] as num?)?.toInt() ?? 0,
+      });
+    } catch (_) {}
+  }
+
+  String _countLabel(BuildContext context, String type, int count) {
+    final running = (_runningCounts[type] as num?)?.toInt() ?? 0;
+    return running > 0 ? '$count · $running ${context.tr('running')}' : '$count';
+  }
+
+  @override Widget build(BuildContext context) {
+    final store = widget.store;
+    const path = ScriptsConfigPage.path;
+    return ListenableBuilder(listenable: store, builder: (context, _) {
+      final revision = store.revision;
+      if (context.box.remote) return const BoxPage(title: 'Scripts', children: [EmptyState('Disconnect remote session to edit local profiles')]);
+      return ProcessingConfigScaffold(title: 'Scripts', store: store, showProfileName: false, children: [
+        generateSection(items: [
+          ListItem.toggle(key: const ValueKey('scripts-enabled'), title: Text(context.tr('Enable scripts')),
+            value: store.value([...path, 'enabled']) == true,
+            onChanged: store.saving ? null : (value) => store.set([...path, 'enabled'], value)),
+          ListItem.open(key: const ValueKey('generic-scripts'), leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Generic scripts')),
+            subtitle: Text(_countLabel(context, 'generic', store.entries([...path, 'generic']).length)),
+            widget: ConfigListPage(store: store, title: 'Generic scripts', path: [...path, 'generic'], scriptType: 'generic', initial: const {
+              'name': 'Generic script', 'disabled': true, 'timeout_ms': 5000,
+              'source': r'$done({title: "B-box", content: "Script completed"});',
+            })),
+          ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('HTTP scripts')),
+            subtitle: Text(_countLabel(context, 'http', store.entries([...path, 'http']).length)),
+            widget: ConfigListPage(store: store, title: 'HTTP scripts', path: [...path, 'http'], initial: const {
+              'name': 'HTTP script', 'disabled': true, 'pattern': r'^https?://example\.com/', 'phase': 'response',
+              'requires_body': true, 'source': r'$done({body: $response.body});',
+            })),
+          ListItem.open(key: const ValueKey('stream-scripts'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Stream scripts')),
+            subtitle: Text(_countLabel(context, 'stream', store.entries([...path, 'stream']).length)),
+            widget: ConfigListPage(store: store, title: 'Stream scripts', path: [...path, 'stream'], initial: const {
+              'name': 'WebSocket script', 'disabled': true, 'type': 'websocket', 'pattern': r'^wss?://example\.com/',
+              'direction': 'server', 'source': r'$done();',
+            })),
+          ListItem.open(key: const ValueKey('event-scripts'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Event scripts')),
+            subtitle: Text(_countLabel(context, 'event', store.entries([...path, 'event']).length)),
+            widget: ConfigListPage(store: store, title: 'Event scripts', path: [...path, 'event'], scriptType: 'event', initial: const {
+              'name': 'Network change task', 'disabled': true, 'event': 'network-changed', 'timeout_ms': 5000,
+              'source': r'$done();',
+            })),
+          ListItem.open(key: const ValueKey('cron-scripts'), leading: const GlyphIcon(AppGlyphs.logs), title: Text(context.tr('Cron tasks')),
+            subtitle: Text(_countLabel(context, 'cron', store.entries([...path, 'cron']).length)),
+            widget: ConfigListPage(store: store, title: 'Cron tasks', path: [...path, 'cron'], scriptType: 'cron', initial: const {
+              'name': 'Scheduled task', 'disabled': true, 'cron': '0 2 * * *', 'timeout_ms': 5000,
+              'source': r'console.log($cronexp); $done();',
+            })),
+        ]),
+        generateSection(items: [
+          ListItem.open(leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Script resources')),
+            widget: ProcessingResourcesPage(store: store, section: 'scripts')),
+          ListItem.open(key: const ValueKey('script-storage'), leading: const GlyphIcon(AppGlyphs.resources), title: Text(context.tr('Script storage')),
+            widget: const ScriptStoragePage()),
+          ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Edit script options')),
+            widget: ConfigValueEditor(title: 'Scripts', initial: store.value(path) ?? const {'enabled': false},
+              onSave: (value) => store.set(path, value, expectedRevision: revision, rethrowFailure: true))),
+        ]),
+      ]);
+    });
+  }
+}
+
+class ScriptStoragePage extends StatefulWidget {
+  const ScriptStoragePage({super.key});
+  @override State<ScriptStoragePage> createState() => _ScriptStoragePageState();
+}
+
+class _ScriptStoragePageState extends State<ScriptStoragePage> {
+  List<Json>? _entries;
+  Object? _error;
+  bool _busy = false;
+  bool? _remote;
+
+  @override void didChangeDependencies() {
+    super.didChangeDependencies();
+    final remote = context.watchBox(BoxAspect.state).remote;
+    if (_remote != remote) {
+      _remote = remote;
+      _entries = null;
+      _error = null;
+      if (!remote) unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    if (_busy || context.box.remote) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      final result = await context.box.call('scripts.storage.list');
+      if (!mounted) return;
+      setState(() => _entries = rows(result));
+    } catch (failure) {
+      if (mounted) setState(() => _error = failure);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteKey(String key) async {
+    if (_busy || context.box.remote) return;
+    if (!await confirm(context, 'Delete', message: key) || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await context.box.call('scripts.storage.delete', {'key': key});
+      if (!mounted) return;
+      setState(() => _entries = _entries?.where((entry) => entry['key'] != key).toList());
+    } catch (failure) {
+      if (mounted) setState(() => _error = failure);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _clearAll() async {
+    if (_busy || context.box.remote) return;
+    if (!await confirm(context, 'Clear script storage', message: context.tr('Remove all stored script key-value entries?'), action: 'Clear') || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await context.box.call('scripts.storage.clear');
+      if (!mounted) return;
+      setState(() => _entries = const []);
+    } catch (failure) {
+      if (mounted) setState(() => _error = failure);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _inspect(Json entry) async {
+    final key = entry['key']?.toString() ?? '';
+    final value = entry['value']?.toString() ?? '';
+    await showBoxDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+      title: key,
+      child: SelectableText(value.isEmpty ? context.tr('Empty') : value,
+        style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.5)),
+      actions: [
+        TextButton(onPressed: () async {
+          try {
+            await Clipboard.setData(ClipboardData(text: value));
+            if (mounted) context.box.messages.add(context.tr('Copied'));
+          } catch (failure) { if (mounted) context.box.report(failure); }
+        }, child: Text(context.tr('Copy'))),
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(context.tr('Close'))),
+      ],
+    ));
+  }
+
+  @override Widget build(BuildContext context) {
+    if (context.box.remote) return const BoxPage(title: 'Script storage', children: [EmptyState('Disconnect remote session to edit local profiles')]);
+    final entries = _entries;
+    return BoxPage(
+      title: 'Script storage',
+      loading: _busy,
+      actions: [
+        IconButtonData(glyph: AppGlyphs.refresh, tooltip: context.tr('Reload'), onPressed: _busy ? null : _load),
+        if (entries != null && entries.isNotEmpty)
+          IconButtonData(glyph: AppGlyphs.delete, tooltip: context.tr('Clear'), onPressed: _busy ? null : _clearAll),
+      ],
+      children: [
+        if (_error != null) ErrorState(_error!, retry: _load),
+        if (entries == null && _error == null) const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Center(child: ActivityIndicator.page())),
+        if (entries != null && entries.isEmpty) const EmptyState('No script storage entries'),
+        if (entries != null && entries.isNotEmpty) generateSection(items: [
+          for (final entry in entries)
+            ListItem(
+              key: ValueKey('script-storage-${entry['key']}'),
+              title: Text(entry['key']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(entry['value']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
+              onTap: () => _inspect(entry),
+              trailing: IconButton(
+                tooltip: context.tr('Delete'),
+                icon: const GlyphIcon(AppGlyphs.delete),
+                onPressed: _busy ? null : () => _deleteKey(entry['key']?.toString() ?? ''),
+              ),
+            ),
+        ]),
+      ],
+    );
+  }
 }
 
 class ProcessingResourcesPage extends StatelessWidget {
   const ProcessingResourcesPage({super.key, required this.store, required this.section});
   final ProfileConfigStore store;
   final String section;
+
+  int _referenceCount(String name) {
+    var count = 0;
+    if (section == 'http_rewrite') {
+      for (final item in store.items([...HttpRewriteConfigPage.path, 'map_local'])) {
+        if (item is Map && item['resource'] == name) count++;
+      }
+    } else if (section == 'scripts') {
+      for (final type in const ['http', 'stream', 'cron', 'event', 'generic']) {
+        for (final entry in store.entries([...ScriptsConfigPage.path, type])) {
+          if (entry['resource'] == name || entry['script_path'] == name) count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  Future<void> _deleteResource(BuildContext context, List<String> path, String name, String revision) async {
+    final refs = _referenceCount(name);
+    final message = refs > 0
+      ? '$name\n${context.tr('Referenced by rules in this profile. Deleting it may break validation.')}'
+      : name;
+    if (!await confirm(context, 'Delete', message: message) || !context.mounted) return;
+    await store.set([...path, name], null, remove: true, expectedRevision: revision);
+  }
 
   @override Widget build(BuildContext context) => ListenableBuilder(listenable: store, builder: (context, _) {
     if (context.box.remote) return const BoxPage(title: 'Resources', children: [EmptyState('Disconnect remote session to edit local profiles')]);
@@ -522,9 +909,19 @@ class ProcessingResourcesPage extends StatelessWidget {
       ]),
       if (resources.isNotEmpty) generateSection(items: [
         for (final entry in resources.entries)
-          ListItem.open(title: Text(entry.key), subtitle: Text(json(entry.value)['data_type']?.toString() ?? 'text'),
+          ListItem.open(
+            key: ValueKey('processing-resource-${entry.key}'),
+            title: Text(entry.key),
+            subtitle: Text(json(entry.value)['data_type']?.toString() ?? 'text'),
+            trailing: IconButton(
+              key: ValueKey('delete-processing-resource-${entry.key}'),
+              tooltip: context.tr('Delete'),
+              icon: const GlyphIcon(AppGlyphs.delete),
+              onPressed: store.saving ? null : () => _deleteResource(context, path, entry.key, revision),
+            ),
             widget: ConfigValueEditor(title: entry.key, initial: entry.value,
-              onSave: (value) => store.set([...path, entry.key], value, expectedRevision: revision, rethrowFailure: true))),
+              onSave: (value) => store.set([...path, entry.key], value, expectedRevision: revision, rethrowFailure: true)),
+          ),
       ]),
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Edit resources JSON')),
@@ -663,6 +1060,11 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
   String get title => widget.title;
   bool get _networkEntries => path.length == 1 && const {'outbounds', 'endpoints'}.contains(path.single);
   bool get _ruleSetEntries => path.length == 2 && path[0] == 'route' && path[1] == 'rule_set';
+  bool get _toggleableEntries => path.length == 3 && path[0] == 'experimental' && (path[1] == 'http_rewrite' || path[1] == 'scripts');
+  String? get _ruleKind => _toggleableEntries ? '${path[1]}.${path[2]}' : null;
+  List<String> get _availableResources => path.length >= 2 && path[0] == 'experimental' && (path[1] == 'http_rewrite' || path[1] == 'scripts')
+    ? (json(store.value(['experimental', path[1], 'resources'])).keys.toList()..sort())
+    : const [];
 
   @override void initState() {
     super.initState();
@@ -839,7 +1241,8 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
     setState(() => _editing = true);
     try {
       await openForm(context, ConfigValueEditor(title: index == null ? 'Add' : 'Edit', initial: value,
-        scriptType: widget.scriptType, onSave: (value) async {
+        scriptType: widget.scriptType, allowLines: widget.allowLines, ruleKind: _ruleKind, resources: _availableResources,
+        onSave: (value) async {
         final line = widget.allowLines && value is String && value.trim().isNotEmpty;
         if (value is! Map && !line) throw FormatException(widget.allowLines ? 'JSON object or rule line required' : 'JSON object required');
         final next = List<Object?>.of(entries), item = line ? value : json(value);
@@ -850,6 +1253,21 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
         return targetStore.set(targetPath, next, expectedRevision: revision, rethrowFailure: true);
       }));
     } finally { if (mounted) setState(() => _editing = false); }
+  }
+
+  Future<void> _toggleDisabled(int index, {required ProfileConfigStore expectedStore, required String expectedRevision}) async {
+    if (!_canEdit(expectedStore, expectedRevision)) return;
+    final entries = store.items(path), targetPath = List<String>.of(path);
+    if (index < 0 || index >= entries.length || entries[index] is! Map) return;
+    final item = Map<String, dynamic>.of(json(entries[index]));
+    if (item['disabled'] == true) {
+      item.remove('disabled');
+    } else {
+      item['disabled'] = true;
+    }
+    final next = List<Object?>.of(entries)..[index] = item;
+    _invalidateRuns();
+    await expectedStore.set(targetPath, next, expectedRevision: expectedRevision);
   }
 
   Future<void> _remove(int index, {required ProfileConfigStore expectedStore, required String expectedRevision}) async {
@@ -913,6 +1331,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
               final remoteTags = _ruleSetEntries && json(entry)['type'] == 'remote' ? ruleSetTags(entry) : const <String>[];
               final updatingRuleSet = remoteTags.any(store.isRuleSetUpdating);
               final ruleSetError = _ruleSetErrors[remoteTags.join('\u0000')];
+              final isDisabled = _toggleableEntries && entry is Map && entry['disabled'] == true;
               final menu = [
                 if (remoteTags.isNotEmpty)
                   PopupMenuItem(glyph: AppGlyphs.sync, label: context.tr('Update'),
@@ -924,19 +1343,27 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
                 if (type != null && requestId != null && _visible && !_editing && !store.isScriptCanceling(type, index))
                   PopupMenuItem(glyph: AppGlyphs.close, label: context.tr('Cancel script'), onPressed: () => _cancel(index,
                     expectedStore: targetStore, expectedRequestId: requestId)),
+                if (_toggleableEntries && entry is Map)
+                  PopupMenuItem(glyph: isDisabled ? AppGlyphs.toggleOn : AppGlyphs.toggle,
+                    label: context.tr(isDisabled ? 'Enable' : 'Disable'),
+                    onPressed: blocked ? null : () => _toggleDisabled(index, expectedStore: targetStore, expectedRevision: revision)),
                 PopupMenuItem(glyph: AppGlyphs.edit, label: context.tr('Edit'), onPressed: blocked ? null : () =>
                   _edit(context, index: index, expectedStore: targetStore, expectedRevision: revision)),
                 PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Delete'), danger: true, onPressed: blocked ? null : () =>
                   _remove(index, expectedStore: targetStore, expectedRevision: revision)),
               ];
+              final summary = configEntrySummary(entry);
               return ContextMenuRegion(key: ValueKey('config-entry-$index'), menuItems: menu,
                 child: Card(radius: AppCorner.xl, onPressed: blocked ? null : () =>
                   _edit(context, index: index, expectedStore: targetStore, expectedRevision: revision), child: ListItem(
-                leading: GlyphIcon(type == null ? AppGlyphs.profiles : AppGlyphs.code), title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: ruleSetError == null ? Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis)
+                leading: GlyphIcon(type == null ? AppGlyphs.profiles : AppGlyphs.code),
+                title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: ruleSetError == null && !isDisabled
+                  ? Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis)
                   : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(configEntrySummary(entry), maxLines: 2, overflow: TextOverflow.ellipsis),
-                      Text(context.tr(ruleSetError), style: context.listCaptionStyle.copyWith(color: context.colorScheme.error)),
+                      Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      if (isDisabled) Text(context.tr('Disabled'), style: context.listCaptionStyle),
+                      if (ruleSetError != null) Text(context.tr(ruleSetError), style: context.listCaptionStyle.copyWith(color: context.colorScheme.error)),
                     ]),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (updatingRuleSet) Padding(padding: const EdgeInsets.only(right: 8),
@@ -1111,25 +1538,66 @@ class _ConfigOrderPageState extends State<ConfigOrderPage> {
 
 class ConfigValueEditor extends StatefulWidget {
   const ConfigValueEditor({super.key, required this.title, required this.initial, required this.onSave,
-    this.scriptType});
+    this.scriptType, this.allowLines = false, this.ruleKind, this.resources = const []});
   final String title;
   final dynamic initial;
   final Future<bool> Function(dynamic value) onSave;
   final String? scriptType;
+  final bool allowLines;
+  final String? ruleKind;
+  final List<String> resources;
   @override State<ConfigValueEditor> createState() => _ConfigValueEditorState();
 }
+
+enum _EditorMode { json, line, source, form }
+
 class _ConfigValueEditorState extends State<ConfigValueEditor> {
+  static const _mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.6);
   late final _original = configEncoder.convert(widget.initial);
   late final _text = JsonEditorController()..text = _original;
+  late final _line = TextEditingController(text: widget.initial is String ? widget.initial as String : '');
+  late final _source = TextEditingController();
   late String _lastText = _original;
+  late _EditorMode _mode = widget.allowLines && widget.initial is String ? _EditorMode.line : _EditorMode.json;
+  Json _formMap = {};
+  final Map<String, TextEditingController> _formFields = {};
   bool _saving = false;
   String? _error;
-  @override void initState() { super.initState(); _text.addListener(_changed); }
+
+  bool get _isScript => widget.ruleKind != null && widget.ruleKind!.startsWith('scripts.');
+  bool get _supportsMatch => widget.ruleKind != null &&
+    (widget.ruleKind!.startsWith('http_rewrite.') || widget.ruleKind == 'scripts.http');
+
+  List<_EditorMode> get _availableModes => [
+    _EditorMode.json,
+    if (widget.allowLines) _EditorMode.line,
+    if (_isScript) _EditorMode.source,
+    if (widget.ruleKind != null) _EditorMode.form,
+  ];
+
+  @override void initState() {
+    super.initState();
+    _text.addListener(_changed);
+    _line.addListener(_changed);
+    _source.addListener(_changed);
+  }
+
   void _changed() {
-    if (_lastText == _text.text) return;
-    _lastText = _text.text;
+    final current = _currentSerialized();
+    if (_lastText == current) return;
+    _lastText = current;
     if (mounted) setState(() {});
   }
+
+  String _currentSerialized() => switch (_mode) {
+    _EditorMode.json => _text.text,
+    _EditorMode.line => configEncoder.convert(_line.text),
+    _EditorMode.source => configEncoder.convert({..._formMap, 'source': _source.text}),
+    _EditorMode.form => configEncoder.convert(_formMap),
+  };
+
+  bool get _dirty => _currentSerialized() != _original;
+
   String _eventName() {
     try { return json(decodeConfigJson(_text.text))['event'] as String? ?? 'network-changed'; }
     catch (_) { return 'network-changed'; }
@@ -1139,37 +1607,546 @@ class _ConfigValueEditorState extends State<ConfigValueEditor> {
     try {
       final value = decodeConfigJson(_text.text);
       if (value is! Map) throw const FormatException('JSON object required');
-      _text.text = configEncoder.convert({...json(value), 'event': event});
+      final updated = {...json(value), 'event': event};
+      _formMap = Map<String, dynamic>.of(updated);
+      _text.text = configEncoder.convert(updated);
       setState(() => _error = null);
     } catch (failure) { setState(() => _error = BoxController.describe(failure)); }
   }
-  @override void dispose() { _text.dispose(); super.dispose(); }
-  @override Widget build(BuildContext context) => BoxEditGuard(dirty: _text.text != _original, busy: _saving,
-    child: BoxPage(title: widget.title, loading: _saving,
-    confirmationAction: IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'), onPressed: _saving ? null : () async {
-      dynamic value;
-      try { value = decodeConfigJson(_text.text); } catch (failure) { setState(() => _error = BoxController.describe(failure)); return; }
-      setState(() { _saving = true; _error = null; });
-      try {
-        final saved = await widget.onSave(value);
-        if (mounted && saved) context.safeNestedPop();
-      } catch (failure) { if (mounted) setState(() => _error = BoxController.describe(failure)); }
-      finally { if (mounted) setState(() => _saving = false); }
-    }),
-    children: [
-      if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: SelectableText(_error!, style: TextStyle(color: context.colorScheme.error))),
-      if (widget.scriptType == 'event')
-        AbsorbPointer(absorbing: _saving, child: ListItem<String>.options(key: const ValueKey('script-event-trigger'), title: Text(context.tr('Event trigger')),
-          options: const ['network-changed', 'engine-started', 'profile-reloaded'], value: _eventName(),
-          textBuilder: (event) => context.tr(switch (event) {
-            'network-changed' => 'Network changes', 'engine-started' => 'Engine startup', 'profile-reloaded' => 'Configuration reload', _ => event,
-          }), onChanged: (event) { if (!_saving) _setEvent(event); })),
-      BoxField(label: context.tr('Configuration'), borderRadius: AppRadius.md,
-        child: TextField(controller: _text, readOnly: _saving, maxLines: 16, minLines: 8, autocorrect: false, enableSuggestions: false,
-        smartDashesType: SmartDashesType.disabled, smartQuotesType: SmartQuotesType.disabled,
-        textAlignVertical: TextAlignVertical.top,
-        style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.6),
-      )),
-    ],
-  ));
+
+  TextEditingController _fieldController(String key, String initial) {
+    return _formFields.putIfAbsent(key, () => TextEditingController(text: initial));
+  }
+
+  void _syncFormControllers() {
+    for (final controller in _formFields.values) { controller.dispose(); }
+    _formFields.clear();
+  }
+
+  void _switchMode(_EditorMode next) {
+    if (next == _mode || _saving) return;
+    // Commit current mode to _text first.
+    if (_mode == _EditorMode.line) {
+      _text.text = configEncoder.convert(_line.text);
+    } else if (_mode == _EditorMode.source) {
+      final merged = Map<String, dynamic>.of(_formMap);
+      merged['source'] = _source.text;
+      _formMap = merged;
+      _text.text = configEncoder.convert(merged);
+    } else if (_mode == _EditorMode.form) {
+      _text.text = configEncoder.convert(_formMap);
+    }
+
+    // Load next mode from _text.
+    try {
+      if (next == _EditorMode.line) {
+        final decoded = decodeConfigJson(_text.text);
+        if (decoded is String) {
+          _line.text = decoded;
+        } else {
+          _line.text = '';
+        }
+      } else if (next == _EditorMode.source) {
+        final decoded = decodeConfigJson(_text.text);
+        if (decoded is! Map) throw const FormatException('JSON object required');
+        _formMap = json(decoded);
+        _source.text = _formMap['source']?.toString() ?? '';
+      } else if (next == _EditorMode.form) {
+        final decoded = decodeConfigJson(_text.text);
+        if (decoded is! Map) throw const FormatException('JSON object required');
+        _formMap = json(jsonDecode(jsonEncode(decoded)));
+        _syncFormControllers();
+      }
+      setState(() { _mode = next; _error = null; _lastText = _currentSerialized(); });
+    } catch (failure) {
+      setState(() => _error = BoxController.describe(failure));
+    }
+  }
+
+  void _setFormValue(String key, dynamic value, {bool removeWhenEmpty = true}) {
+    setState(() {
+      if (value == null || (removeWhenEmpty && value is String && value.isEmpty)) {
+        _formMap.remove(key);
+      } else {
+        _formMap[key] = value;
+      }
+      _text.text = configEncoder.convert(_formMap);
+      _lastText = _text.text;
+      _error = null;
+    });
+  }
+
+  void _setFormInt(String key, String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      _setFormValue(key, null);
+      return;
+    }
+    final parsed = int.tryParse(trimmed);
+    if (parsed != null) {
+      _setFormValue(key, parsed, removeWhenEmpty: false);
+    } else {
+      setState(() => _error = '${context.tr('Invalid value')}: $key');
+    }
+  }
+
+  Future<void> _save() async {
+    dynamic value;
+    try {
+      value = switch (_mode) {
+        _EditorMode.json => decodeConfigJson(_text.text),
+        _EditorMode.line => _line.text,
+        _EditorMode.source => {..._formMap, 'source': _source.text},
+        _EditorMode.form => Map<String, dynamic>.of(_formMap),
+      };
+    } catch (failure) {
+      setState(() => _error = BoxController.describe(failure));
+      return;
+    }
+    setState(() { _saving = true; _error = null; });
+    try {
+      final saved = await widget.onSave(value);
+      if (mounted && saved) context.safeNestedPop();
+    } catch (failure) { if (mounted) setState(() => _error = BoxController.describe(failure)); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Widget _formTextRow(String key, String label, {TextInputType? keyboardType, bool numeric = false, int maxLines = 1}) {
+    final controller = _fieldController(key, _formMap[key]?.toString() ?? '');
+    if (maxLines > 1) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: BoxField(
+          label: context.tr(label),
+          borderRadius: AppRadius.md,
+          child: TextField(
+            key: ValueKey('form-field-$key'),
+            controller: controller,
+            readOnly: _saving,
+            minLines: 3,
+            maxLines: maxLines,
+            autocorrect: false,
+            enableSuggestions: false,
+            style: _mono,
+            onChanged: (v) => _setFormValue(key, v, removeWhenEmpty: false),
+          ),
+        ),
+      );
+    }
+    return FormRow(
+      title: context.tr(label),
+      trailing: FormRowTextField(
+        key: ValueKey('form-field-$key'),
+        controller: controller,
+        keyboardType: keyboardType ?? (numeric ? TextInputType.number : TextInputType.text),
+        autocorrect: false,
+        enableSuggestions: false,
+        onChanged: (v) => numeric ? _setFormInt(key, v) : _setFormValue(key, v),
+      ),
+    );
+  }
+
+  Widget _formToggleRow(String key, String label) {
+    final value = _formMap[key] == true;
+    return ListItem.toggle(
+      key: ValueKey('form-toggle-$key'),
+      title: Text(context.tr(label)),
+      value: value,
+      onChanged: _saving ? null : (next) => _setFormValue(key, next ? true : null, removeWhenEmpty: false),
+    );
+  }
+
+  Widget _formOptionsRow(String key, String label, List<String> options, {String fallback = '', String emptyLabel = 'None'}) {
+    final current = _formMap[key]?.toString() ?? fallback;
+    final list = options.contains(current) ? options : [current, ...options];
+    return AbsorbPointer(
+      absorbing: _saving,
+      child: ListItem<String>.options(
+        key: ValueKey('form-options-$key'),
+        title: Text(context.tr(label)),
+        options: list,
+        value: current,
+        textBuilder: (v) => v.isEmpty ? context.tr(emptyLabel) : v,
+        onChanged: (v) { if (!_saving) _setFormValue(key, v); },
+      ),
+    );
+  }
+
+  List<Widget> _buildFormWidgets(BuildContext context) {
+    final kind = widget.ruleKind ?? '';
+    final resourceOptions = ['', ...widget.resources];
+    final items = <Widget>[
+      _formTextRow('name', 'Name'),
+      _formToggleRow('disabled', 'Disabled'),
+      if (kind.startsWith('http_rewrite.') || kind == 'scripts.http' || kind == 'scripts.stream')
+        _formTextRow('pattern', 'URL regex', keyboardType: TextInputType.url),
+    ];
+    switch (kind) {
+      case 'http_rewrite.url_rewrite':
+        items.addAll([
+          _formOptionsRow('action', 'Action', const ['header', '302', '307', 'reject', 'reject-200', 'reject-dict', 'reject-tinygif'], fallback: 'header'),
+          _formTextRow('replacement', 'Replacement', keyboardType: TextInputType.url),
+        ]);
+      case 'http_rewrite.header_rewrite':
+        items.addAll([
+          _formOptionsRow('phase', 'Phase', const ['request', 'response'], fallback: 'request'),
+          _formOptionsRow('operation', 'Operation', const ['add', 'delete', 'replace', 'replace_regex'], fallback: 'add'),
+          _formTextRow('header', 'Header'),
+          _formTextRow('value', 'Value'),
+          _formTextRow('regex', 'Regex'),
+          _formTextRow('replacement', 'Replacement'),
+        ]);
+      case 'http_rewrite.body_rewrite':
+        items.addAll([
+          _formOptionsRow('phase', 'Phase', const ['request', 'response'], fallback: 'response'),
+          _formTextRow('regex', 'Regex'),
+          _formTextRow('replacement', 'Replacement'),
+          _formTextRow('jq', 'jq expression'),
+        ]);
+      case 'http_rewrite.map_local':
+        items.addAll([
+          _formTextRow('status', 'Status', numeric: true),
+          _formOptionsRow('data_type', 'Response data type', const ['', 'text', 'base64', 'tiny-gif', 'file']),
+          if (widget.resources.isNotEmpty) _formOptionsRow('resource', 'Resource', resourceOptions),
+        ]);
+      case 'http_rewrite.map_remote':
+        items.addAll([
+          _formTextRow('replacement', 'Target URL', keyboardType: TextInputType.url),
+          _formToggleRow('preserve_host', 'Preserve Host header'),
+        ]);
+      case 'scripts.http':
+        items.addAll([
+          _formOptionsRow('phase', 'Phase', const ['request', 'response'], fallback: 'response'),
+          _formToggleRow('requires_body', 'Requires body'),
+          _formToggleRow('binary_body', 'Binary body'),
+          _formToggleRow('full_headers', 'Full headers'),
+          _formOptionsRow('grpc_mode', 'gRPC mode', const ['', 'unary']),
+          _formTextRow('max_body_bytes', 'Max body bytes', numeric: true),
+          _formTextRow('timeout_ms', 'Timeout (ms)', numeric: true),
+          if (widget.resources.isNotEmpty) _formOptionsRow('resource', 'Resource', resourceOptions),
+          _formTextRow('argument', 'Argument'),
+        ]);
+      case 'scripts.stream':
+        items.addAll([
+          _formOptionsRow('type', 'Stream type', const ['websocket', 'tcp'], fallback: 'websocket'),
+          _formOptionsRow('direction', 'Direction', const ['', 'client', 'server'], emptyLabel: 'Both'),
+          _formToggleRow('binary_body', 'Binary body'),
+          _formTextRow('max_body_bytes', 'Max body bytes', numeric: true),
+          _formTextRow('timeout_ms', 'Timeout (ms)', numeric: true),
+          if (widget.resources.isNotEmpty) _formOptionsRow('resource', 'Resource', resourceOptions),
+          _formTextRow('argument', 'Argument'),
+        ]);
+      case 'scripts.cron':
+        items.addAll([
+          _formTextRow('cron', 'Cron expression'),
+          _formTextRow('timezone', 'Timezone'),
+          _formTextRow('timeout_ms', 'Timeout (ms)', numeric: true),
+          if (widget.resources.isNotEmpty) _formOptionsRow('resource', 'Resource', resourceOptions),
+          _formTextRow('argument', 'Argument'),
+        ]);
+      case 'scripts.event':
+        items.addAll([
+          _formOptionsRow('event', 'Event trigger', const ['network-changed', 'engine-started', 'profile-reloaded'], fallback: 'network-changed'),
+          _formTextRow('timeout_ms', 'Timeout (ms)', numeric: true),
+          if (widget.resources.isNotEmpty) _formOptionsRow('resource', 'Resource', resourceOptions),
+          _formTextRow('argument', 'Argument'),
+        ]);
+      case 'scripts.generic':
+        items.addAll([
+          _formTextRow('timeout_ms', 'Timeout (ms)', numeric: true),
+          if (widget.resources.isNotEmpty) _formOptionsRow('resource', 'Resource', resourceOptions),
+          _formTextRow('argument', 'Argument'),
+        ]);
+    }
+    final allowResponseSubjects = (kind == 'http_rewrite.header_rewrite' || kind == 'http_rewrite.body_rewrite' || kind == 'scripts.http') &&
+      _formMap['phase'] == 'response';
+    return [
+      generateSection(items: items),
+      if (kind == 'http_rewrite.map_local') _formTextRow('data', 'Body', maxLines: 10),
+      if (_supportsMatch)
+        _MatchConditionEditor(
+          value: _formMap['match'] is Map ? json(_formMap['match']) : null,
+          allowResponseSubjects: allowResponseSubjects,
+          disabled: _saving,
+          onChanged: (next) => _setFormValue('match', next, removeWhenEmpty: false),
+        ),
+    ];
+  }
+
+  @override void dispose() {
+    _text.dispose();
+    _line.dispose();
+    _source.dispose();
+    for (final controller in _formFields.values) { controller.dispose(); }
+    super.dispose();
+  }
+
+  @override Widget build(BuildContext context) {
+    final modes = _availableModes;
+    return BoxEditGuard(dirty: _dirty, busy: _saving,
+      child: BoxPage(title: widget.title, loading: _saving,
+      confirmationAction: IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'), onPressed: _saving ? null : _save),
+      children: [
+        if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: SelectableText(_error!, style: TextStyle(color: context.colorScheme.error))),
+        if (modes.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: AbsorbPointer(
+              absorbing: _saving,
+              child: ListItem<_EditorMode>.options(
+                key: const ValueKey('config-editor-mode'),
+                title: Text(context.tr('Editor mode')),
+                options: modes,
+                value: _mode,
+                textBuilder: (mode) => context.tr(switch (mode) {
+                  _EditorMode.json => 'JSON',
+                  _EditorMode.line => 'Rule line',
+                  _EditorMode.source => 'Script source',
+                  _EditorMode.form => 'Structured form',
+                }),
+                onChanged: _switchMode,
+              ),
+            ),
+          ),
+        if (widget.scriptType == 'event' && _mode == _EditorMode.json)
+          AbsorbPointer(absorbing: _saving, child: ListItem<String>.options(key: const ValueKey('script-event-trigger'), title: Text(context.tr('Event trigger')),
+            options: const ['network-changed', 'engine-started', 'profile-reloaded'], value: _eventName(),
+            textBuilder: (event) => context.tr(switch (event) {
+              'network-changed' => 'Network changes', 'engine-started' => 'Engine startup', 'profile-reloaded' => 'Configuration reload', _ => event,
+            }), onChanged: (event) { if (!_saving) _setEvent(event); })),
+        if (_mode == _EditorMode.json)
+          BoxField(label: context.tr('Configuration'), borderRadius: AppRadius.md,
+            child: TextField(controller: _text, readOnly: _saving, maxLines: 16, minLines: 8, autocorrect: false, enableSuggestions: false,
+            smartDashesType: SmartDashesType.disabled, smartQuotesType: SmartQuotesType.disabled,
+            textAlignVertical: TextAlignVertical.top,
+            style: _mono,
+          ))
+        else if (_mode == _EditorMode.line)
+          BoxField(label: context.tr('Rule line'), borderRadius: AppRadius.md,
+            child: TextField(key: const ValueKey('config-line-editor'), controller: _line, readOnly: _saving, maxLines: 8, minLines: 3,
+            autocorrect: false, enableSuggestions: false,
+            smartDashesType: SmartDashesType.disabled, smartQuotesType: SmartQuotesType.disabled,
+            textAlignVertical: TextAlignVertical.top,
+            style: _mono,
+          ))
+        else if (_mode == _EditorMode.source)
+          BoxField(label: context.tr('Script source'), borderRadius: AppRadius.md,
+            child: TextField(key: const ValueKey('config-source-editor'), controller: _source, readOnly: _saving, maxLines: 20, minLines: 10,
+            autocorrect: false, enableSuggestions: false,
+            smartDashesType: SmartDashesType.disabled, smartQuotesType: SmartQuotesType.disabled,
+            textAlignVertical: TextAlignVertical.top,
+            style: _mono,
+          ))
+        else
+          ..._buildFormWidgets(context),
+      ],
+    ));
+  }
+}
+
+class _MatchConditionEditor extends StatelessWidget {
+  const _MatchConditionEditor({
+    required this.value,
+    required this.allowResponseSubjects,
+    required this.disabled,
+    required this.onChanged,
+  });
+  final Json? value;
+  final bool allowResponseSubjects;
+  final bool disabled;
+  final ValueChanged<Json?> onChanged;
+
+  static const _requestSubjects = ['url', 'request.method', 'request.header'];
+  static const _responseSubjects = ['url', 'request.method', 'request.header', 'response.status', 'response.header'];
+  static const _operators = ['equals', 'regex'];
+
+  List<String> get _subjects => allowResponseSubjects ? _responseSubjects : _requestSubjects;
+
+  static Json _defaultLeaf() => {'subject': 'request.method', 'equals': 'GET'};
+  static Json _defaultGroup(String kind) => {kind: [_defaultLeaf()]};
+
+  static String _nodeKind(Json node) {
+    if (node['all'] is List) return 'all';
+    if (node['any'] is List) return 'any';
+    return 'leaf';
+  }
+
+  static String _leafOperator(Json node) => node.containsKey('regex') ? 'regex' : 'equals';
+
+  Widget _buildNode(BuildContext context, Json node, int depth, String nodePath, ValueChanged<Json> onUpdate, VoidCallback? onRemove) {
+    final kind = _nodeKind(node);
+    final indent = depth * 12.0;
+    if (kind == 'all' || kind == 'any') {
+      final children = (node[kind] as List? ?? const []).map((item) => json(item)).toList();
+      return Padding(
+        padding: EdgeInsets.only(left: indent, top: 8),
+        child: Card(radius: AppCorner.lg, child: Padding(padding: const EdgeInsets.all(8), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(child: AbsorbPointer(
+                absorbing: disabled,
+                child: ListItem<String>.options(
+                  title: Text(context.tr('Match group')),
+                  options: const ['all', 'any', 'leaf'],
+                  value: kind,
+                  textBuilder: (k) => context.tr(switch (k) { 'all' => 'All (AND)', 'any' => 'Any (OR)', _ => 'Condition' }),
+                  onChanged: (next) {
+                    if (next == kind) return;
+                    if (next == 'all' || next == 'any') {
+                      onUpdate({next: children.isEmpty ? [_defaultLeaf()] : children});
+                    } else {
+                      onUpdate(children.isNotEmpty ? children.first : _defaultLeaf());
+                    }
+                  },
+                ),
+              )),
+              if (onRemove != null)
+                IconButton(tooltip: context.tr('Remove'), icon: const GlyphIcon(AppGlyphs.delete), onPressed: disabled ? null : onRemove),
+            ]),
+            for (var i = 0; i < children.length; i++)
+              _buildNode(
+                context,
+                children[i],
+                depth + 1,
+                '$nodePath.$i',
+                (updated) {
+                  final next = List<Json>.of(children)..[i] = updated;
+                  onUpdate({kind: next});
+                },
+                children.length > 1 ? () {
+                  final next = List<Json>.of(children)..removeAt(i);
+                  onUpdate({kind: next});
+                } : null,
+              ),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              TonalButton(label: context.tr('Add condition'), onPressed: disabled ? null : () => onUpdate({kind: [...children, _defaultLeaf()]})),
+              TonalButton(label: context.tr('Add group'), onPressed: disabled ? null : () => onUpdate({kind: [...children, _defaultGroup(kind == 'all' ? 'any' : 'all')]})),
+            ]),
+          ],
+        ))),
+      );
+    }
+    // Leaf predicate
+    final rawSubject = node['subject']?.toString() ?? 'url';
+    final subjectOptions = _subjects.contains(rawSubject) ? _subjects : [rawSubject, ..._subjects];
+    final subject = rawSubject.isEmpty ? 'url' : rawSubject;
+    final op = _leafOperator(node);
+    final needsHeader = subject == 'request.header' || subject == 'response.header';
+    final header = node['header']?.toString() ?? '';
+    final val = node[op]?.toString() ?? '';
+    return Padding(
+      padding: EdgeInsets.only(left: indent, top: 8),
+      child: Card(radius: AppCorner.lg, child: Padding(padding: const EdgeInsets.all(8), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(child: AbsorbPointer(
+              absorbing: disabled,
+              child: ListItem<String>.options(
+                title: Text(context.tr('Subject')),
+                options: subjectOptions,
+                value: subject,
+                textBuilder: (s) => s,
+                onChanged: (next) {
+                  final updated = Map<String, dynamic>.of(node)..['subject'] = next;
+                  if (next != 'request.header' && next != 'response.header') updated.remove('header');
+                  if (next == 'response.status' && op == 'equals') {
+                    final parsed = int.tryParse(val.trim());
+                    updated['equals'] = parsed ?? 200;
+                  } else if (op == 'equals' && updated['equals'] is int) {
+                    updated['equals'] = updated['equals'].toString();
+                  }
+                  onUpdate(updated);
+                },
+              ),
+            )),
+            if (onRemove != null)
+              IconButton(tooltip: context.tr('Remove'), icon: const GlyphIcon(AppGlyphs.delete), onPressed: disabled ? null : onRemove),
+          ]),
+          if (needsHeader)
+            AbsorbPointer(
+              absorbing: disabled,
+              child: FormRow(
+                title: context.tr('Header'),
+                trailing: FormRowTextField(
+                  key: ValueKey('match-header-$nodePath-$subject'),
+                  initialValue: header,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (v) => onUpdate({...node, 'header': v}),
+                ),
+              ),
+            ),
+          AbsorbPointer(
+            absorbing: disabled,
+            child: ListItem<String>.options(
+              title: Text(context.tr('Operator')),
+              options: _operators,
+              value: op,
+              textBuilder: (o) => o,
+              onChanged: (next) {
+                if (next == op) return;
+                final updated = Map<String, dynamic>.of(node);
+                updated.remove('equals');
+                updated.remove('regex');
+                updated[next] = subject == 'response.status' && next == 'equals' ? (int.tryParse(val.trim()) ?? 200) : val;
+                onUpdate(updated);
+              },
+            ),
+          ),
+          AbsorbPointer(
+            absorbing: disabled,
+            child: FormRow(
+              title: context.tr('Value'),
+              trailing: FormRowTextField(
+                key: ValueKey('match-val-$nodePath-$subject-$op'),
+                initialValue: val,
+                keyboardType: subject == 'response.status' && op == 'equals' ? TextInputType.number : TextInputType.text,
+                autocorrect: false,
+                enableSuggestions: false,
+                onChanged: (v) {
+                  final dynamic typed = subject == 'response.status' && op == 'equals' ? (int.tryParse(v.trim()) ?? v) : v;
+                  onUpdate({...node, op: typed});
+                },
+              ),
+            ),
+          ),
+        ],
+      ))),
+    );
+  }
+
+  @override Widget build(BuildContext context) {
+    final current = value;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          generateSection(
+            title: context.tr('Match conditions'),
+            items: [
+              if (current == null)
+                ListItem(
+                  key: const ValueKey('add-match-conditions'),
+                  title: Text(context.tr('Add match conditions')),
+                  trailing: const GlyphIcon(AppGlyphs.add),
+                  onTap: disabled ? null : () => onChanged(_defaultGroup('all')),
+                )
+              else
+                ListItem(
+                  key: const ValueKey('clear-match-conditions'),
+                  title: Text(context.tr('Clear match conditions')),
+                  trailing: const GlyphIcon(AppGlyphs.delete),
+                  onTap: disabled ? null : () => onChanged(null),
+                ),
+            ],
+          ),
+          if (current != null) _buildNode(context, current, 0, 'root', onChanged, null),
+        ],
+      ),
+    );
+  }
 }

@@ -1491,6 +1491,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Present in system CA store'), findsOneWidget);
     expect(calls.where((call) => call.method.startsWith('capture.ca.')), hasLength(count + 1));
+    // Status change while remaining local refreshes CA state automatically
+    caState = {...caState, 'mitmActive': false, 'captureActive': false};
+    events.add({'type': 'dashboard', 'value': {'status': 'Stopped'}});
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.method.startsWith('capture.ca.')), hasLength(count + 2));
     expect(tester.takeException(), isNull);
   });
 

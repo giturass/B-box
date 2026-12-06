@@ -39,7 +39,9 @@ List<String> moduleUrls(String text) {
   final urls = <String>{};
   for (final token in text.trim().split(RegExp(r'\s+'))) {
     final uri = Uri.tryParse(token);
-    if (uri == null || !{'http','https'}.contains(uri.scheme) || uri.host.isEmpty) throw const FormatException('Enter an HTTP or HTTPS URL');
+    if (uri == null || !{'http','https'}.contains(uri.scheme) || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      throw const FormatException('Enter an HTTP or HTTPS URL');
+    }
     urls.add(uri.toString());
   }
   return urls.toList();
@@ -272,8 +274,8 @@ class _BBoxModulesPageState extends State<BBoxModulesPage> {
             subtitle: Text(note.isEmpty ? source : '$source · $note', style: context.listCaptionStyle),
             trailing: Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: actions.working == id || snapshot.connectionState != ConnectionState.done
               ? const Padding(padding: EdgeInsetsDirectional.only(end: 8), child: ActivityIndicator(size: 24))
-              : Switch(value: valid && item['enabled'] == true,
-                onChanged: available && valid ? (value) => actions.toggle(context, item, value, revision) : null)),
+              : Switch(value: item['enabled'] == true,
+                onChanged: available && (valid || item['enabled'] == true) ? (value) => actions.toggle(context, item, value, revision) : null)),
             onPressed: () => BaseNavigator.push(context, _ModuleDetail(actions: actions, id: id)),
           );
         }))));
@@ -440,8 +442,8 @@ class _ModuleDetailState extends State<_ModuleDetail> {
       final remote = url.isNotEmpty, busy = refreshing || actions.working != null || actions.store.saving || actions.store.loading;
       return Scaffold(title: item['name'] as String? ?? context.tr('Module'), body: NullStatusSwitcher(isLoading: info == null, child: IgnorePointer(ignoring: refreshing, child: ListView(
         padding: EdgeInsets.fromLTRB(16, context.sectionsTopPadding, 16, 16 + context.bottomInset), children: [
-          generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: valid && item['enabled'] == true,
-            onChanged: busy || !valid ? null : (enabled) => actions.toggle(context, item, enabled, revision)),
+          generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: item['enabled'] == true,
+            onChanged: busy || (!valid && item['enabled'] != true) ? null : (enabled) => actions.toggle(context, item, enabled, revision)),
             if (description.isNotEmpty) ListItem(title: SelectableText(description), minVerticalPadding: 12),
           ], footer: about.isEmpty ? null : about),
           generateSection(items: [
@@ -455,9 +457,9 @@ class _ModuleDetailState extends State<_ModuleDetail> {
           ]),
           if (!remote) generateSection(title: context.tr('Attachments'),
             footer: context.tr(_attachmentHelp), items: [
-            for (final name in json(item['attachments']).keys) ContextMenuRegion(menuItems: busy || !valid ? null : [PopupMenuItem(danger: true, glyph: AppGlyphs.delete,
+            for (final name in json(item['attachments']).keys) ContextMenuRegion(menuItems: busy ? null : [PopupMenuItem(danger: true, glyph: AppGlyphs.delete,
               label: context.tr('Delete'), onPressed: () => _attachment(item, revision, remove: name))], child: ListItem(title: Text(name))),
-            ListItem(title: Text(context.tr('Add local file')), onTap: busy || !valid ? null : () => _attachment(item, revision)),
+            ListItem(title: Text(context.tr('Add local file')), onTap: busy ? null : () => _attachment(item, revision)),
           ]),
           if (valid) generateSection(title: context.tr('Configuration entries'), items: [
             if (hasLines('panel') && item['enabled'] == true && actions.store.box.selectedProfileId == actions.store.profile['id'])
@@ -482,6 +484,7 @@ class _ModuleLines extends StatefulWidget {
 class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver {
   final invalidation = ValueNotifier(0);
   final requests = <String>{};
+  final canceled = <String>{};
   static int sequence = 0;
   bool visible = false;
   Object? identity;
@@ -492,7 +495,10 @@ class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver 
     store.box.dashboard['processingGeneration'], store.box.dashboard['processingApplying'], store.box.serviceSettingsChanging, store.saving, store.loading);
   void _invalidate() {
     invalidation.value++;
-    for (final request in requests.toList()) { unawaited(store.cancelScript(request).catchError((Object _) {})); }
+    for (final request in requests.toList()) {
+      canceled.add(request);
+      unawaited(store.cancelScript(request).catchError((Object _) {}));
+    }
   }
   void _changed() {
     final next = _identity(); if (identity != next) { identity = next; _invalidate(); }
@@ -512,11 +518,26 @@ class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver 
     if (line['disabled'] == true || !valid() || !store.canRunScript(kind, index, moduleRevision: widget.revision)) return;
     final request = 'module-${DateTime.now().microsecondsSinceEpoch}-${++sequence}'; requests.add(request);
     Json? output;
+    var wasCanceled = false;
     try { output = await store.runScript(kind, index, requestId: request, moduleRevision: widget.revision); }
     catch (failure) { output = {'error': BoxController.describe(failure)}; }
-    finally { requests.remove(request); }
-    if (!mounted || !valid() || output == null) return;
+    finally {
+      requests.remove(request);
+      wasCanceled = canceled.remove(request);
+    }
+    if (wasCanceled || !mounted || !valid() || output == null) return;
     await showBoxDialog<void>(context: context, builder: (_) => ScriptOutputDialog(name: line['text'] as String, output: output!, invalidation: invalidation, isValid: valid));
+  }
+
+  Future<void> _cancel(String kind, int index) async {
+    final requestId = store.scriptRequestId(kind, index);
+    if (requestId == null || store.isScriptCanceling(kind, index)) return;
+    canceled.add(requestId);
+    try { await store.cancelScript(requestId); }
+    catch (failure) {
+      canceled.remove(requestId);
+      if (mounted && widget.actions.local) store.box.report(failure);
+    }
   }
 
   @override Widget build(BuildContext context) => Scaffold(title: context.moduleTr(widget.title), body: !current ? EmptyState('Configuration changed; reload it before saving') : PrismListView(
@@ -524,10 +545,18 @@ class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver 
       final line = widget.lines[position], kind = line['kind'] as String? ?? '', index = line['index'] as int? ?? -1, epoch = invalidation.value;
       final running = store.isScriptRunning(kind, index), canRun = line['disabled'] != true && visible &&
         widget.actions.find(widget.id)?['enabled'] == true && store.canRunScript(kind, index, moduleRevision: widget.revision);
-      return ItemPositionProvider(position: ItemPosition.get(position, widget.lines.length), child: ContextMenuRegion(menuItems: canRun ? [
-        PopupMenuItem(glyph: AppGlyphs.playPause(0), label: context.tr('Run now'), onPressed: () => _run(line, kind, index, epoch)),
-      ] : null, child: DecorationListItem(title: Text(line['text'] as String),
+      final canCancel = running && visible && !store.isScriptCanceling(kind, index);
+      final menuItems = [
+        if (canRun) PopupMenuItem(glyph: AppGlyphs.playPause(0), label: context.tr('Run now'), onPressed: () => _run(line, kind, index, epoch)),
+        if (canCancel) PopupMenuItem(glyph: AppGlyphs.close, label: context.tr('Cancel script'), onPressed: () => _cancel(kind, index)),
+      ];
+      return ItemPositionProvider(position: ItemPosition.get(position, widget.lines.length), child: ContextMenuRegion(
+        menuItems: menuItems.isEmpty ? null : menuItems, child: DecorationListItem(title: Text(line['text'] as String),
         subtitle: line['disabled'] == true ? Text(context.tr('This task is disabled.'), style: context.listCaptionStyle) : null,
-        trailing: running ? const ActivityIndicator(size: 24) : null)));
+        trailing: running ? Row(mainAxisSize: MainAxisSize.min, children: [
+          const ActivityIndicator(size: 18),
+          IconButton(tooltip: context.tr('Cancel script'), icon: const GlyphIcon(AppGlyphs.close),
+            onPressed: canCancel ? () => _cancel(kind, index) : null),
+        ]) : null)));
     }));
 }

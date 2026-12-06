@@ -394,4 +394,195 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await events.close();
   });
+
+  testWidgets('MITM and HTTP rewrite expose ports, packages, limits, h3 hint, and resource deletion with ref warnings', (tester) async {
+    reportFlutterErrors();
+    const channel = MethodChannel('test.processing-extended');
+    final events = StreamController<dynamic>.broadcast();
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var content = jsonEncode({
+      'experimental': {
+        'mitm': {'enabled': true, 'h3': true, 'block_quic': true},
+        'http_rewrite': {
+          'enabled': true,
+          'map_local': [{'name': 'Mock API', 'pattern': '^https://example.com/', 'resource': 'mock.json'}],
+          'resources': {
+            'mock.json': {'data_type': 'text', 'data': '{}'},
+            'unused.txt': {'data_type': 'text', 'data': 'hi'},
+          },
+        },
+      },
+    });
+    var revision = 'r1';
+    var writeCount = 0;
+    Json wire() => {'formatted': content, 'content': content, 'revision': revision};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'ready') return {'version': 'test', 'coreVersion': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'}};
+      if (call.method == 'profiles.config') return wire();
+      if (call.method == 'profiles.write') {
+        final args = json(call.arguments);
+        content = args['content'] as String;
+        revision = 'r${++writeCount + 1}';
+        return wire();
+      }
+      return null;
+    });
+    final box = BoxController(channel: channel, events: events.stream);
+    final store = ProfileConfigStore(box, {'id': 7, 'name': 'Profile'});
+    await store.load();
+    await tester.pumpWidget(BoxApp(controller: box));
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      store.dispose();
+      await events.close();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpAndSettle();
+
+    // MITM page: h3 hint, ports editor, packages editor
+    openPage(tester.element(find.byType(HomePage)), MitmConfigPage(store: store));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('mitm-block-quic')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ignored while HTTP/3 MITM is enabled'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('mitm-ports')));
+    await tester.tap(find.byKey(const ValueKey('mitm-ports')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ports-input')), '443\n8443');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(store.value([...MitmConfigPage.path, 'ports']), [443, 8443]);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('mitm-packages')));
+    await tester.tap(find.byKey(const ValueKey('mitm-packages')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('packages-input')), 'com.example.one\ncom.example.two');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(store.value([...MitmConfigPage.path, 'packages']), ['com.example.one', 'com.example.two']);
+
+    // HTTP rewrite page: limits editor
+    openPage(tester.element(find.byType(MitmConfigPage)), HttpRewriteConfigPage(store: store));
+    await tester.pumpAndSettle();
+    final limitsRow = find.byKey(const ValueKey('http-rewrite-limits'));
+    await tester.scrollUntilVisible(limitsRow, 200, scrollable: find.descendant(of: find.byType(HttpRewriteConfigPage), matching: find.byType(Scrollable)).first);
+    await tester.tap(limitsRow);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('rewrite-max-body')), '262144');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(store.value([...HttpRewriteConfigPage.path, 'max_body_bytes']), 262144);
+
+    // ProcessingResourcesPage: reference warning on delete + clean delete of unused resource
+    openPage(tester.element(find.byType(HttpRewriteConfigPage)), ProcessingResourcesPage(store: store, section: 'http_rewrite'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('delete-processing-resource-mock.json')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Referenced by rules in this profile.'), findsOneWidget);
+    await tester.tap(find.text('Cancel').last);
+    await tester.pumpAndSettle();
+    expect(json(store.value([...HttpRewriteConfigPage.path, 'resources'])).containsKey('mock.json'), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('delete-processing-resource-unused.txt')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Referenced by rules in this profile.'), findsNothing);
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    expect(json(store.value([...HttpRewriteConfigPage.path, 'resources'])).containsKey('unused.txt'), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ConfigListPage toggles disabled state and ConfigValueEditor supports rule lines and structured match forms', (tester) async {
+    reportFlutterErrors();
+    const channel = MethodChannel('test.config-modes');
+    final events = StreamController<dynamic>.broadcast();
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var content = jsonEncode({
+      'experimental': {
+        'http_rewrite': {
+          'enabled': true,
+          'url_rewrite': [
+            {'name': 'Redirect', 'pattern': '^https://old.test/', 'action': '302', 'replacement': 'https://new.test/'},
+          ],
+        },
+      },
+    });
+    var revision = 'r1';
+    var writeCount = 0;
+    Json wire() => {'formatted': content, 'content': content, 'revision': revision};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'ready') return {'version': 'test', 'coreVersion': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'}};
+      if (call.method == 'profiles.config') return wire();
+      if (call.method == 'profiles.write') {
+        final args = json(call.arguments);
+        content = args['content'] as String;
+        revision = 'r${++writeCount + 1}';
+        return wire();
+      }
+      return null;
+    });
+    final box = BoxController(channel: channel, events: events.stream);
+    final store = ProfileConfigStore(box, {'id': 7, 'name': 'Profile'});
+    await store.load();
+    await tester.pumpWidget(BoxApp(controller: box));
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      store.dispose();
+      await events.close();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpAndSettle();
+
+    openPage(tester.element(find.byType(HomePage)), ConfigListPage(
+      store: store,
+      title: 'URL Rewrite',
+      path: const ['experimental', 'http_rewrite', 'url_rewrite'],
+      allowLines: true,
+      initial: const {'name': 'URL rule', 'disabled': true, 'pattern': '^https://a/', 'action': '302', 'replacement': 'https://b/'},
+    ));
+    await tester.pumpAndSettle();
+
+    // Disable entry via popup menu
+    final entry = find.byKey(const ValueKey('config-entry-0'));
+    await tester.tap(find.descendant(of: entry, matching: find.byTooltip('More')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disable').hitTestable());
+    await tester.pumpAndSettle();
+    expect(store.entries(const ['experimental', 'http_rewrite', 'url_rewrite']).single['disabled'], isTrue);
+    expect(find.text('Disabled'), findsOneWidget);
+
+    // Add a plain-text Surge rule line via Editor mode -> Rule line
+    await tester.tap(find.byTooltip('Add').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('config-editor-mode')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rule line').hitTestable());
+    await tester.pumpAndSettle();
+    const surgeLine = '^https://surge.test/ https://dst.test/ 302';
+    await tester.enterText(find.descendant(of: find.byType(ConfigValueEditor), matching: find.byType(TextField)).last, surgeLine);
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    final items = store.items(const ['experimental', 'http_rewrite', 'url_rewrite']);
+    expect(items, hasLength(2));
+    expect(items.last, surgeLine);
+
+    // Edit rule in Structured form mode and add a match condition
+    await tester.tap(find.text('Redirect').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('config-editor-mode')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Structured form').hitTestable());
+    await tester.pumpAndSettle();
+    final addMatch = find.byKey(const ValueKey('add-match-conditions'));
+    await tester.scrollUntilVisible(addMatch, 200, scrollable: find.descendant(of: find.byType(ConfigValueEditor), matching: find.byType(Scrollable)).first);
+    await tester.tap(addMatch);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    final updated = store.entries(const ['experimental', 'http_rewrite', 'url_rewrite']).first;
+    expect(updated['match'], isA<Map>());
+    expect(json(updated['match'])['all'], isA<List>());
+    expect(tester.takeException(), isNull);
+  });
 }

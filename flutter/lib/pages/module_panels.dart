@@ -35,6 +35,7 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
   Object? loadError;
   final errors = <(String, String), String>{};
   final requests = <(String, String), String>{};
+  final _canceled = <String>{};
   int epoch = 0;
   static int sequence = 0;
   bool visible = false;
@@ -62,7 +63,10 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
     if (active == visible) return;
     visible = active; epoch++;
     if (visible) { _autoOnEntry(); } else {
-      for (final id in requests.values.toList()) { unawaited(store.cancelScript(id).catchError((Object _) {})); }
+      for (final id in requests.values.toList()) {
+        _canceled.add(id);
+        unawaited(store.cancelScript(id).catchError((Object _) {}));
+      }
     }
   }
 
@@ -94,13 +98,23 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
     try {
       final output = await store.runScript('generic', index, requestId: request, moduleRevision: store.revision,
         moduleId: id, panelName: name, automatic: automatic);
-      if (!mounted || !visible || generation != epoch || output == null) return;
+      if (!mounted || !visible || generation != epoch || _canceled.contains(request) || output == null) return;
       if (output['error'] case final String error when error.isNotEmpty) { errors[key] = error; return; }
       final value = json(jsonDecode(output['panel'] as String));
       if (value['title'] is! String || (value['title'] as String).trim().isEmpty) { errors[key] = 'Panel script returned no title'; return; }
       panel['cached'] = value;
-    } catch (failure) { if (mounted && visible && generation == epoch) errors[key] = BoxController.describe(failure); }
-    finally { requests.remove(key); if (mounted) setState(() {}); }
+    } catch (failure) { if (mounted && visible && generation == epoch && !_canceled.contains(request)) errors[key] = BoxController.describe(failure); }
+    finally { requests.remove(key); _canceled.remove(request); if (mounted) setState(() {}); }
+  }
+
+  Future<void> _cancel((String, String) key) async {
+    final requestId = requests[key];
+    if (requestId == null || !_canceled.add(requestId)) return;
+    if (mounted) setState(() {});
+    try { await store.cancelScript(requestId); } catch (_) {
+      _canceled.remove(requestId);
+      if (mounted) setState(() {});
+    }
   }
 
   Widget? _icon(Json fields) {
@@ -122,13 +136,22 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
     final fields = panel['cached'] == null ? panel : json(panel['cached']);
     final key = (panel['moduleId'] as String, panel['name'] as String), index = panel['index'] as int;
     final disabled = panel['disabled'] == true;
-    final running = requests.containsKey(key), canRun = !disabled && visible && store.canRunScript('generic', index, moduleRevision: store.revision);
+    final running = requests.containsKey(key);
+    final serviceReady = store.canRunScript('generic', index, moduleRevision: store.revision);
+    final canRun = !disabled && visible && serviceReady;
     final title = fields['title'] as String? ?? key.$2;
     return generateSection(title: title == key.$2 ? null : key.$2, items: [ListItem(leading: _icon(fields), title: Text(title),
       subtitle: fields['content'] == null ? null : Text(fields['content'] as String),
-      trailing: index < 0 || disabled ? null : running ? const ActivityIndicator(size: 24) : IconButton(tooltip: context.tr('Refresh'),
-        icon: const GlyphIcon(AppGlyphs.refresh), onPressed: canRun ? () => _refresh(panel) : null))],
-      footer: disabled ? context.tr('This task is disabled.') : errors[key] != null ? context.tr(errors[key]!) : index >= 0 && !canRun && !store.isScriptRunning('generic', index)
-        ? context.tr('Start the local service and enable scripts to refresh this panel.') : null);
+      trailing: index < 0 || disabled ? null : running
+        ? Row(mainAxisSize: MainAxisSize.min, children: [
+            const ActivityIndicator(size: 18),
+            IconButton(tooltip: context.tr('Cancel script'), icon: const GlyphIcon(AppGlyphs.close),
+              onPressed: store.isScriptCanceling('generic', index) ? null : () => _cancel(key)),
+          ])
+        : IconButton(tooltip: context.tr('Refresh'),
+            icon: const GlyphIcon(AppGlyphs.refresh), onPressed: canRun ? () => _refresh(panel) : null))],
+      footer: disabled ? context.tr('This task is disabled.') : errors[key] != null ? context.tr(errors[key]!)
+        : index >= 0 && visible && !serviceReady && !running && !store.isScriptRunning('generic', index)
+          ? context.tr('Start the local service and enable scripts to refresh this panel.') : null);
   }
 }

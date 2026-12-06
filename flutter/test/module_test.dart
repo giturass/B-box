@@ -126,9 +126,10 @@ void main() {
     final bytes = await File('$root/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf').readAsBytes();
     await (FontLoader('Roboto')..addFont(Future.value(ByteData.sublistView(bytes)))).load();
   });
-  test('module URLs accept HTTP(S), deduplicate sources and reject Surge installation links', () {
+  test('module URLs accept HTTP(S), deduplicate sources and reject Surge installation links and embedded credentials', () {
     const link = 'https://example.test/module.bbmd?version=2';
     expect(moduleUrls('$link $link http://example.test/other.bbmd'), [link, 'http://example.test/other.bbmd']);
+    expect(() => moduleUrls('https://user:pass@example.test/module.bbmd'), throwsFormatException);
     expect(() => moduleUrls('surge:///install-module?url=${Uri.encodeComponent(link)}'), throwsFormatException);
     expect(() => moduleUrls('surge://install-module?url=${Uri.encodeComponent(link)}'), throwsFormatException);
     expect(() => moduleUrls('file:///module.bbmd'), throwsFormatException);
@@ -634,5 +635,88 @@ void main() {
     await tester.ensureVisible(hostname); expect(find.text('3 items'), findsOneWidget);
     await tester.tap(hostname); await tester.pumpAndSettle();
     for (final host in hosts) { expect(find.text(host), findsOneWidget); }
+  });
+
+  testWidgets('invalid enabled modules can be toggled off and repaired with attachments, and running panels can be canceled', (tester) async {
+    reportFlutterErrors();
+    const channel = MethodChannel('test.module-recovery-cancel');
+    var revision = 'r1';
+    var content = jsonEncode({
+      'experimental': {
+        'scripts': {'enabled': true},
+        'modules': [
+          {'id': 'broken', 'name': 'Broken', 'content': _attachmentSource, 'enabled': true},
+        ],
+      },
+    });
+    final pendingPanel = Completer<Json>();
+    final canceledIds = <String>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    Json wire() => {'formatted': content, 'content': content, 'revision': revision};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final args = json(call.arguments);
+      switch (call.method) {
+        case 'ready':
+          return {
+            'version': 'test',
+            'coreVersion': 'test',
+            'preferences': {'locale': 'en'},
+            'profiles': [{'id': 7, 'name': 'Local'}],
+            'dashboard': {'status': 'Started', 'selectedProfileId': 7, 'processingGeneration': 1},
+          };
+        case 'profiles.config': return wire();
+        case 'profiles.moduleDetails':
+          return jsonEncode({'supported': true, 'error': 'Missing module attachment: local.js', 'lines': {}});
+        case 'profiles.modulePanels':
+          return jsonEncode([{'moduleId': 'broken', 'name': 'Slow', 'index': 0, 'title': 'Slow panel'}]);
+        case 'profiles.write':
+          content = args['content'] as String;
+          revision = 'r2';
+          return wire();
+        case 'scripts.run':
+          return pendingPanel.future;
+        case 'scripts.cancel':
+          canceledIds.add(args['requestId'] as String);
+          return true;
+      }
+      return null;
+    });
+    final box = BoxController(channel: channel, events: const Stream.empty());
+    final store = ProfileConfigStore(box, {'id': 7, 'name': 'Local'});
+    await store.load();
+    await tester.pumpWidget(BoxApp(controller: box));
+    await tester.pumpAndSettle();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      store.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    // Open invalid enabled module: attachments section stays editable and Enabled switch can still turn OFF
+    openPage(tester.element(find.byType(HomePage)), BBoxModulesPage(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Broken').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('Add local file'), findsOneWidget);
+    final enabledSwitch = find.byType(Switch).first;
+    expect(tester.widget<Switch>(enabledSwitch).onChanged, isNotNull);
+    await tester.tap(enabledSwitch);
+    await tester.pumpAndSettle();
+    expect(store.entries(['experimental', 'modules']).single['enabled'], isFalse);
+
+    // ModulePanelsPage: cancel running panel script and ignore late output
+    openPage(tester.element(find.byType(HomePage)), const ModulePanelsPage());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Refresh').hitTestable());
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byTooltip('Cancel script'), findsOneWidget);
+    await tester.tap(find.byTooltip('Cancel script').hitTestable());
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(canceledIds, hasLength(1));
+    pendingPanel.complete({'panel': jsonEncode({'title': 'Late title', 'content': 'Ignored'})});
+    await tester.pumpAndSettle();
+    expect(find.text('Late title'), findsNothing);
+    expect(find.text('Slow panel'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
