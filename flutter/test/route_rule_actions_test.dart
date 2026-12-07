@@ -463,11 +463,12 @@ void main() {
       });
       expect(rules[3], {'ip_is_private': true, 'outbound': 'direct'});
 
-      // Long-press IP-only connection card -> offers Add routing rule even without Add to MITM
+      // Long-press IP-only connection card -> offers Add routing rule and Add to MITM without HTTP-only actions
       await tester.longPress(find.byKey(const ValueKey('connection:conn-ip')));
       await tester.pumpAndSettle();
       expect(find.text('Add routing rule'), findsOneWidget);
-      expect(find.text('Add to MITM'), findsNothing);
+      expect(find.text('Add to MITM'), findsOneWidget);
+      expect(find.text('Add breakpoint'), findsNothing);
       await tester.tap(find.text('Add routing rule').last);
       await tester.pumpAndSettle();
 
