@@ -972,7 +972,7 @@ class _QuickRouteRulePageState extends State<QuickRouteRulePage> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _saveError = BoxController.describe(failure);
+          _saveError = failure is StateError ? failure.message : BoxController.describe(failure);
         });
       }
     }

@@ -441,6 +441,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(QuickRouteRulePage), findsOneWidget);
+      await reveal(tester, find.byKey(const ValueKey('quick-route-rule-preview')));
       expect(find.byKey(const ValueKey('quick-route-rule-preview')), findsOneWidget);
       await tester.tap(find.byTooltip('Save').last);
       await tester.pumpAndSettle();
@@ -514,6 +515,8 @@ void main() {
       await tester.tap(find.byTooltip('Save').last);
       await tester.pumpAndSettle();
       expect(find.byType(QuickRouteRulePage), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
 
       // Re-open with same rule -> duplicate error keeps form open without writing
       final writesBefore = calls.where((c) => c.method == 'profiles.write').length;
@@ -555,7 +558,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('shows message when no profile is selected and hides long-press menu in remote session', (tester) async {
+    testWidgets('shows message when no profile is selected', (tester) async {
       await mount(tester, selectedProfileId: 0);
       await createRouteRuleFromSeed(
         tester.element(find.byType(HomePage)),
@@ -566,8 +569,10 @@ void main() {
       expect(find.byType(QuickRouteRulePage), findsNothing);
       expect(find.text('Select a profile first'), findsOneWidget);
       expect(calls.where((c) => c.method == 'profiles.config'), isEmpty);
+      expect(tester.takeException(), isNull);
+    });
 
-      // Remote session hides card long-press menu
+    testWidgets('hides long-press menu in remote session', (tester) async {
       await mount(tester, remote: true);
       events.add({
         'type': 'connections',

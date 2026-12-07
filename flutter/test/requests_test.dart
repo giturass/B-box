@@ -683,7 +683,13 @@ void main() {
         await open(tester, const RequestsPage());
         expect(find.text('Complete'), findsOneWidget);
         expect(find.text('Error'), findsNothing);
-        await tester.tap(find.text(message['url'] as String));
+        if (websocket) {
+          expect(find.text('wss://message.test'), findsOneWidget);
+          expect(find.text('/socket'), findsOneWidget);
+          await tester.tap(find.text('wss://message.test'));
+        } else {
+          await tester.tap(find.text('tcp://message.test:9000'));
+        }
         await tester.pumpAndSettle();
         await showDetailItem(tester, find.byType(CapturedBody));
         final body = tester.widget<CapturedBody>(find.byType(CapturedBody));
@@ -1721,9 +1727,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(copied.last, 'https://api.test/v1/orders?page=2');
 
-    await showDetailItem(tester, find.text('Outbound'));
-    expect(find.text('Outbound'), findsOneWidget);
-    expect(find.text('Rule matched'), findsOneWidget);
+    await showDetailItem(tester, find.text('Original outbound'));
+    expect(find.text('Original outbound'), findsOneWidget);
+    expect(find.text('Original rule matched'), findsOneWidget);
     expect(find.text('App'), findsNothing);
     expect(find.text('Source'), findsNothing);
     await showDetailItem(tester, find.byKey(const ValueKey('detail-message-overview-response')));
@@ -1746,7 +1752,7 @@ void main() {
     expect(find.text('X-Client'), findsOneWidget);
 
     await tapTab('Cookies');
-    expect(find.text('Rule matched'), findsNothing);
+    expect(find.text('Original rule matched'), findsNothing);
     expect(find.byKey(const ValueKey('detail-cookies-overview')), findsOneWidget);
     await showDetailItem(tester, find.text('sid'));
     expect(find.text('Response cookies'), findsOneWidget);

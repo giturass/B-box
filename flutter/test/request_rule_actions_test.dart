@@ -373,6 +373,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Added to MITM domains: api.example.com'), findsOneWidget);
     expect(find.textContaining('HTTPS decryption is off in this profile.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
     final saved = jsonDecode(profileConfig) as Map<String, dynamic>;
     expect(saved['experimental']['mitm']['hosts'], ['api.example.com']);
 
@@ -383,6 +385,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Domain is already in MITM list'), findsOneWidget);
     expect(calls.where((call) => call.method == 'profiles.write').length, writeCount);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
 
     // Domain-only TLS record allows Add to MITM directly
     extra = (call) async => call.method == 'capture.detail' ? {
