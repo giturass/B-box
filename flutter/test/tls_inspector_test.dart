@@ -170,8 +170,11 @@ void main() {
         'response': {'status': 200, 'bodyComplete': true},
       });
 
+      expect(find.byKey(const ValueKey('detail-part-TLS')), findsNothing);
+      final scrollable = find.descendant(of: find.byType(RequestDetailPage), matching: find.byType(Scrollable)).first;
       final viewTls = find.byKey(const ValueKey('view-tls-details'));
-      await tester.ensureVisible(viewTls);
+      await tester.scrollUntilVisible(viewTls, 200, scrollable: scrollable);
+      await tester.pumpAndSettle();
       expect(find.text('TLS 1.3 · h2 · api.example.test'), findsOneWidget);
       await tester.tap(viewTls);
       await tester.pumpAndSettle();
@@ -179,7 +182,6 @@ void main() {
       expect(find.byKey(const ValueKey('tls-handshake-section')), findsOneWidget);
       expect(find.text('TLS_AES_256_GCM_SHA384'), findsOneWidget);
 
-      final scrollable = find.descendant(of: find.byType(RequestDetailPage), matching: find.byType(Scrollable)).first;
       final copyReport = find.byKey(const ValueKey('tls-copy-report'));
       await tester.scrollUntilVisible(copyReport, 200, scrollable: scrollable);
       await tester.pumpAndSettle();
@@ -210,6 +212,12 @@ void main() {
       await tester.tap(san);
       await tester.pumpAndSettle();
       expect(copied, '*.example.test');
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('detail-part-Response')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tls-handshake-section')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

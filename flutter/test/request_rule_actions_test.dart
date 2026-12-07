@@ -358,37 +358,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('RequestDetailPage removes Create rule menu while keeping direct Add to MITM for HTTP and domain-only records', (tester) async {
+  testWidgets('RequestDetailPage omits Create rule, Add to MITM, Add routing rule, and part switches from overflow menu', (tester) async {
     await mount(tester);
     await open(tester, const RequestDetailPage(id: 'req-1'));
 
-    // HTTP detail menu no longer shows Create rule / breakpoint / map actions; Add to MITM is directly available
+    // HTTP detail menu no longer shows rule/MITM/part-switching actions
+    final httpScaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestDetailPage).last, matching: find.byType(Scaffold)).first);
+    for (final removed in const [
+      'Create rule', 'Add breakpoint', 'Map Local', 'Map Remote',
+      'Add to MITM', 'Add routing rule', 'Connection', 'TLS', 'Request', 'Response', 'Cookies',
+    ]) {
+      expect(httpScaffold.menuItems.any((item) => item.label == removed), isFalse);
+    }
     await openDetailMenu(tester);
-    expect(find.text('Create rule'), findsNothing);
-    expect(find.text('Add breakpoint'), findsNothing);
-    expect(find.text('Map Local'), findsNothing);
-    expect(find.text('Map Remote'), findsNothing);
-    expect(find.text('Add to MITM'), findsOneWidget);
-    await tester.tap(find.text('Add to MITM').last);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Added to MITM domains: api.example.com'), findsOneWidget);
-    expect(find.textContaining('HTTPS decryption is off in this profile.'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 4));
-    await tester.pumpAndSettle();
-    final saved = jsonDecode(profileConfig) as Map<String, dynamic>;
-    expect(saved['experimental']['mitm']['hosts'], ['api.example.com']);
-
-    // Second Add to MITM detects duplicate without writing again
-    final writeCount = calls.where((call) => call.method == 'profiles.write').length;
-    await openDetailMenu(tester);
-    await tester.tap(find.text('Add to MITM').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Domain is already in MITM list'), findsOneWidget);
-    expect(calls.where((call) => call.method == 'profiles.write').length, writeCount);
-    await tester.pump(const Duration(seconds: 4));
+    for (final removed in const [
+      'Create rule', 'Add breakpoint', 'Map Local', 'Map Remote',
+      'Add to MITM', 'Add routing rule', 'Connection', 'TLS',
+    ]) {
+      expect(find.text(removed), findsNothing);
+    }
+    expect(find.text('Save to collection'), findsOneWidget);
+    await tester.tapAt(Offset.zero);
     await tester.pumpAndSettle();
 
-    // Domain-only TLS record allows Add to MITM directly
+    // Domain-only TLS record also omits rule/MITM/part-switching actions in detail menu
     extra = (call) async => call.method == 'capture.detail' ? {
       'id': 'tls-1',
       'complete': true,
@@ -397,17 +390,14 @@ void main() {
       'request': {'protocol': 'TLS', 'url': 'https://secure.example.net'},
     } : null;
     await open(tester, const RequestDetailPage(id: 'tls-1'));
-    await openDetailMenu(tester);
-    expect(find.text('Create rule'), findsNothing);
-    expect(find.text('Add breakpoint'), findsNothing);
-    expect(find.text('Map Local'), findsNothing);
-    expect(find.text('Map Remote'), findsNothing);
-    expect(find.text('Add to MITM'), findsOneWidget);
-    await tester.tap(find.text('Add to MITM').last);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Added to MITM domains: secure.example.net'), findsOneWidget);
-    final savedAfterTls = jsonDecode(profileConfig) as Map<String, dynamic>;
-    expect(savedAfterTls['experimental']['mitm']['hosts'], ['secure.example.net', 'api.example.com']);
+    final tlsScaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestDetailPage).last, matching: find.byType(Scaffold)).first);
+    for (final removed in const [
+      'Create rule', 'Add breakpoint', 'Map Local', 'Map Remote',
+      'Add to MITM', 'Add routing rule', 'Connection', 'TLS', 'Request', 'Response', 'Cookies',
+    ]) {
+      expect(tlsScaffold.menuItems.any((item) => item.label == removed), isFalse);
+    }
+    expect(find.byKey(const ValueKey('request-detail-tabs')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -473,6 +463,18 @@ void main() {
     await tester.tap(find.text('Add to MITM').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('Added to MITM domains: api.example.com'), findsOneWidget);
+    expect(find.textContaining('HTTPS decryption is off in this profile.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
+    // Second Add to MITM on the same host detects duplicate without writing again
+    final writeCount = calls.where((call) => call.method == 'profiles.write').length;
+    await tester.longPress(find.byKey(const ValueKey('request:req-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to MITM').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Domain is already in MITM list'), findsOneWidget);
+    expect(calls.where((call) => call.method == 'profiles.write').length, writeCount);
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
 

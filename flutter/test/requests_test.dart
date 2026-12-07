@@ -148,10 +148,18 @@ void main() {
 
   Future<void> chooseMessage(WidgetTester tester, String part) async {
     await dismissCopyFeedback(tester);
-    await tester.tap(detailToolbarMenu());
-    await tester.pumpAndSettle();
-    expect(find.text('Message type'), findsOneWidget);
-    await tester.tap(find.text(part).last);
+    final page = find.byType(RequestDetailPage).last;
+    if (part == 'Connection') {
+      final link = find.byKey(const ValueKey('view-connection-details'));
+      await showDetailItem(tester, link);
+      await tester.tap(find.descendant(of: page, matching: link));
+    } else if (part == 'TLS') {
+      final link = find.byKey(const ValueKey('view-tls-details'));
+      await showDetailItem(tester, link);
+      await tester.tap(find.descendant(of: page, matching: link));
+    } else {
+      await tester.tap(find.descendant(of: page, matching: find.byKey(ValueKey('detail-part-$part'))));
+    }
     await tester.pumpAndSettle();
   }
 
@@ -653,11 +661,13 @@ void main() {
     await tester.pumpAndSettle();
     final scaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestDetailPage), matching: find.byType(Scaffold)).first);
     expect(scaffold.iconActions.any((action) => action.tooltip == 'Export cURL'), isFalse);
-    await tester.tap(detailToolbarMenu());
-    await tester.pumpAndSettle();
-    expect(find.text('Cookies'), findsNothing);
-    expect(find.text('Client to server'), findsOneWidget);
-    expect(find.text('Server to client'), findsOneWidget);
+    final tabs = find.byKey(const ValueKey('request-detail-tabs'));
+    expect(find.descendant(of: tabs, matching: find.text('Client → Server')), findsOneWidget);
+    expect(find.descendant(of: tabs, matching: find.text('Server → Client')), findsOneWidget);
+    expect(find.descendant(of: tabs, matching: find.text('Cookies')), findsNothing);
+    expect(find.byKey(const ValueKey('detail-part-TLS')), findsNothing);
+    expect(find.byKey(const ValueKey('detail-part-Connection')), findsNothing);
+    expect(scaffold.menuItems.any((item) => const {'Cookies', 'Client to server', 'Server to client', 'Connection', 'TLS', 'Add to MITM', 'Add routing rule'}.contains(item.label)), isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -1448,10 +1458,7 @@ void main() {
       expect(find.text('Captured body was truncated.'), findsOneWidget);
       expect(find.text('Body stream is incomplete'), findsOneWidget);
       await capture(tester, '$label-body');
-      await tester.tap(detailToolbarMenu());
-      await tester.pumpAndSettle();
-      await capture(tester, '$label-message-menu');
-      await tester.tap(find.text('Cookies').last);
+      await tester.tap(find.byKey(const ValueKey('detail-part-Cookies')));
       await tester.pumpAndSettle();
       await showDetailItem(tester, find.text('Request cookies'));
       await capture(tester, '$label-cookies');
@@ -1702,6 +1709,15 @@ void main() {
     final detailList = find.descendant(of: find.byType(RequestDetailPage), matching: find.byType(ListView)).first;
     expect(hero, findsOneWidget);
     expect(tabs, findsOneWidget);
+    expect(tester.getSize(tabs).height, greaterThanOrEqualTo(44),
+      reason: 'Top Request/Response/Cookies bar should have comfortable tap height.');
+    expect(find.byKey(const ValueKey('detail-part-TLS')), findsNothing);
+    expect(find.byKey(const ValueKey('detail-part-Connection')), findsNothing);
+    final detailScaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestDetailPage), matching: find.byType(Scaffold)).first);
+    for (final removed in const ['Connection', 'TLS', 'Request', 'Response', 'Cookies', 'Add to MITM', 'Add routing rule']) {
+      expect(detailScaffold.menuItems.any((item) => item.label == removed), isFalse,
+        reason: '$removed must not appear in the RequestDetailPage overflow menu.');
+    }
     expect(tester.getBottomLeft(tabs).dy, lessThanOrEqualTo(tester.getTopLeft(detailList).dy),
       reason: 'Request/Response/Cookies tabs must be pinned at the top above the scrolling detail list.');
     final tabsTopBeforeScroll = tester.getTopLeft(tabs).dy;
@@ -1761,13 +1777,21 @@ void main() {
     expect(find.text('Secure'), findsOneWidget);
     expect(find.text('SameSite=Strict'), findsOneWidget);
 
-    await tapTab('Connection');
+    await showDetailItem(tester, find.byKey(const ValueKey('view-connection-details')));
+    await tester.tap(find.byKey(const ValueKey('view-connection-details')));
+    await tester.pumpAndSettle();
     await showDetailItem(tester, find.text('Related captured requests'));
     expect(find.text('Related captured requests'), findsOneWidget);
 
     await tapTab('Response');
     await showDetailItem(tester, find.text('Response headers'));
     expect(find.text('Response headers'), findsOneWidget);
+    final headersTop = tester.getTopLeft(find.text('Response headers')).dy;
+    final viewConn = find.byKey(const ValueKey('view-connection-details'));
+    expect(viewConn.evaluate().isEmpty || tester.getTopLeft(viewConn).dy > headersTop, isTrue,
+      reason: 'View connection must be placed at the tail rather than the head of the detail list.');
+    await showDetailItem(tester, viewConn);
+    expect(viewConn, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

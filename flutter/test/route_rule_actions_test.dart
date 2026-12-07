@@ -597,7 +597,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('RequestDetailPage connection menu offers Add routing rule', (tester) async {
+    testWidgets('RequestDetailPage connection menu omits Add routing rule', (tester) async {
       await mount(tester);
       const conn = <String, dynamic>{
         'id': 'conn-detail',
@@ -614,22 +614,8 @@ void main() {
       await open(tester, const RequestDetailPage(connection: conn));
 
       await openDetailMenu(tester);
-      expect(find.text('Add routing rule'), findsOneWidget);
-      await tester.tap(find.text('Add routing rule').last);
-      await tester.pumpAndSettle();
-
-      expect(find.byType(QuickRouteRulePage), findsOneWidget);
-      await tester.tap(find.byTooltip('Save').last);
-      await tester.pumpAndSettle();
-      expect(find.byType(QuickRouteRulePage), findsNothing);
-
-      final saved = jsonDecode(profileConfig) as Map<String, dynamic>;
-      final rules = saved['route']['rules'] as List;
-      expect(rules[2], {
-        'domain': 'detail.example.net',
-        'action': 'route',
-        'outbound': 'proxy',
-      });
+      expect(find.text('Add routing rule'), findsNothing);
+      expect(find.text('Test route match'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

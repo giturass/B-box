@@ -216,8 +216,7 @@ void main() {
       expect(find.text('Valid'), findsOneWidget);
 
       // Switch to Request view -> JWT inspector + GraphQL structured body
-      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
-      scaffold.menuItems.singleWhere((item) => item.label == 'Request').onPressed!();
+      await tester.tap(find.byKey(const ValueKey('detail-part-Request')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('request-jwt-section')), findsOneWidget);

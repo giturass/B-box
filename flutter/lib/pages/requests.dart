@@ -1061,7 +1061,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
             ? list
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Padding(
-                  padding: EdgeInsets.fromLTRB(16, gap > 0 ? gap : 4, 16, 4),
+                  padding: EdgeInsets.fromLTRB(16, gap > 0 ? gap : 6, 16, 6),
                   child: header,
                 ),
                 Expanded(child: list),
@@ -1069,9 +1069,6 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       );
     }),
   );
-
-  PopupMenuItem _partItem(String part, {String? label, PopupMenuSection? section}) => PopupMenuItem(
-    label: context.tr(label ?? part), section: section, checked: part == _part, onPressed: () => _selectPart(part));
 
   String _summaryValue(String key, dynamic value) => switch (key) {
     'Direction' || 'Message type' => context.tr(value?.toString() ?? '—'),
@@ -1499,21 +1496,12 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     final id = widget.connection!['id'].toString();
     final present = _resolveConnection(id), connection = _cachedConnection!;
     final target = DiagnosticTarget.fromConnection(connection);
-    final routeSeed = box.remote ? const RouteRuleSeed() : RouteRuleSeed.fromConnection(connection);
     return _page(loading: _busy, actions: [
       IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy'), onPressed: () => _copy(
         connectionValues(connection).entries.map((e) => '${context.tr(e.key)}: ${e.value ?? '—'}').join('\n'))),
       IconButtonData(glyph: AppGlyphs.close, tooltip: context.tr('Close this connection'),
         onPressed: _canClose(box, connection, present) ? () => _closeConnection(id) : null),
     ], menuItems: [
-      if (!box.remote && routeSeed.hasAnyHint)
-        PopupMenuItem(
-          glyph: AppGlyphs.rules,
-          label: context.tr('Add routing rule'),
-          onPressed: !_busy
-              ? () => _runRuleAction((runBusy) => createRouteRuleFromSeed(context, box, routeSeed, runBusy: runBusy))
-              : null,
-        ),
       if (!box.remote && target.isValid) ...[
         PopupMenuItem(
           glyph: AppGlyphs.target,
@@ -1580,8 +1568,6 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     }
   }
 
-  bool _ruleActionOpen = false;
-
   Future<void> _runBusy(Future<void> Function() action) async {
     final box = context.box;
     if (_busy || box.remote || _session != box.sessionRevision) return;
@@ -1590,20 +1576,11 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     finally { if (mounted) setState(() => _busy = false); }
   }
 
-  Future<void> _runRuleAction(Future<void> Function(BusyRunner runBusy) action) async {
-    final box = context.box;
-    if (_busy || _ruleActionOpen || box.remote || _session != box.sessionRevision) return;
-    _ruleActionOpen = true;
-    try { await action(_runBusy); }
-    finally { _ruleActionOpen = false; }
-  }
-
   Widget _captureDetail(BoxController box, _Capture capture, Object? error, VoidCallback refresh) {
     final loaded = capture.detail != null;
     final connectionId = capture.connectionId, linked = connectionId.isNotEmpty;
     final present = linked && _resolveConnection(connectionId);
     final connection = linked ? _cachedConnection : null;
-    final host = loaded ? extractCaptureHost(capture.metadata, capture.request) : '';
     final diagTarget = loaded
         ? DiagnosticTarget.fromCapture(capture.metadata, capture.request, connection: connection)
         : const DiagnosticTarget();
@@ -1675,9 +1652,6 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ];
     final httpRuleTarget = loaded && !capture.domainOnly && !capture.stream &&
       (capture.request['protocol'] as String? ?? '').startsWith('HTTP/');
-    final routeSeed = loaded && !box.remote
-      ? RouteRuleSeed.fromCapture(capture.metadata, capture.request, connection: connection)
-      : const RouteRuleSeed();
     return _page(
       loading: _busy,
       title: capture.streamMessage ? 'Message details' : 'Request details',
@@ -1688,14 +1662,6 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       if (!capture.stream) IconButtonData(glyph: AppGlyphs.arrowDown, tooltip: context.tr('Export cURL'),
         onPressed: capture.exportable && !_busy ? _exportCurl : null),
     ], menuItems: [
-      if (linked) _partItem('Connection'),
-      if (capture.tlsInspection != null) _partItem('TLS'),
-      if (!capture.domainOnly) ...[
-        if (capture.streamMessage) _partItem('Message')
-        else for (final part in ['Request', 'Response', if (!capture.stream) 'Cookies', if (capture.streamParent) 'Messages'])
-          _partItem(part, label: capture.rawTCP && (part == 'Request' || part == 'Response') ? _directionLabel(part == 'Response' ? 'server' : 'client') : null,
-            section: part == 'Request' ? PopupMenuSection(title: context.tr('Message type')) : null),
-      ],
       if (capture.replayable) PopupMenuItem(glyph: AppGlyphs.send, label: context.tr('Replay request'),
         onPressed: !_busy && box.running && !box.transitioning ? () => _replay(capture) : null),
       if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.star, label: context.tr('Save to collection'),
@@ -1704,11 +1670,6 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         onPressed: !_busy && box.running && !box.transitioning && capture.streamActive ? () => openPage(context,
           StreamInjectionPage(streamId: capture.streamId, websocket: capture.websocketFlow,
             direction: capture.direction == 'server' ? 'server' : 'client', opcode: (capture.metadata['opcode'] as num?)?.toInt() ?? 1)) : null),
-      if (!box.remote && routeSeed.hasAnyHint) PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Add routing rule'),
-        onPressed: !_busy ? () => _runRuleAction((runBusy) =>
-          createRouteRuleFromSeed(context, box, routeSeed, runBusy: runBusy)) : null),
-      if (!box.remote && host.isNotEmpty) PopupMenuItem(glyph: AppGlyphs.lock, label: context.tr('Add to MITM'),
-        onPressed: !_busy ? () => _runBusy(() => addHostToMitm(context, box, host)) : null),
       if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.copy, label: context.tr('Copy as'), subItems: [
         PopupMenuItem(label: context.tr('Copy as cURL'), onPressed: !_busy ? () => _copyAs(RequestCodeFormat.curl, capture) : null),
         PopupMenuItem(label: context.tr('Copy as fetch'), onPressed: !_busy ? () => _copyAs(RequestCodeFormat.fetch, capture) : null),
@@ -1877,32 +1838,32 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
 
   Widget? _partTabs(_Capture capture, bool linked) {
     final cookieCount = capture.totalCookies;
+    final viewingSubpart = (_part == 'Connection' && linked) || (_part == 'TLS' && capture.tlsInspection != null);
     final primaryTabs = <(String, String, String?)>[
       if (capture.domainOnly) ...[
-        ('Response', context.tr('Details'), null),
-        if (capture.tlsInspection != null) ('TLS', 'TLS', null),
-        if (linked) ('Connection', context.tr('Connection'), null),
+        if (viewingSubpart) ...[
+          ('Response', context.tr('Details'), null),
+          if (capture.tlsInspection != null) ('TLS', 'TLS', null),
+          if (linked) ('Connection', context.tr('Connection'), null),
+        ],
       ] else if (capture.streamMessage) ...[
-        ('Message', context.tr('Message'), null),
-        if (capture.tlsInspection != null) ('TLS', 'TLS', null),
-        if (linked) ('Connection', context.tr('Connection'), null),
+        if (viewingSubpart) ...[
+          ('Message', context.tr('Message'), null),
+          if (capture.tlsInspection != null) ('TLS', 'TLS', null),
+          if (linked) ('Connection', context.tr('Connection'), null),
+        ],
       ] else if (capture.rawTCP) ...[
         ('Request', context.tr('Client → Server'), null),
         ('Response', context.tr('Server → Client'), null),
+        if (capture.streamParent) ('Messages', context.tr('Messages'), null),
       ] else ...[
         ('Request', context.tr('Request'), null),
         ('Response', context.tr('Response'), null),
         if (!capture.stream) ('Cookies', context.tr('Cookies'), cookieCount > 0 ? '$cookieCount' : null),
+        if (capture.streamParent) ('Messages', context.tr('Messages'), null),
       ],
     ];
-    final secondaryTabs = (capture.domainOnly || capture.streamMessage)
-        ? const <(String, String, String?)>[]
-        : <(String, String, String?)>[
-            if (capture.streamParent) ('Messages', context.tr('Messages'), null),
-            if (capture.tlsInspection != null) ('TLS', 'TLS', null),
-            if (linked) ('Connection', context.tr('Connection'), null),
-          ];
-    if (primaryTabs.length + secondaryTabs.length < 2) return null;
+    if (primaryTabs.length < 2) return null;
     final colors = context.colorScheme;
     final activePart = _part == 'Connection' && linked
         ? 'Connection'
@@ -1923,84 +1884,53 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         shape: AppShape.full,
         fill: selected ? colors.primary : Colors.transparent,
         onPressed: () => _selectPart(part),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, spacing: 5, children: [
-            Flexible(child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyle.caption1.of(context, emphasized: selected).copyWith(
-                color: selected ? colors.onPrimary : colors.onSurfaceVariant,
-              ),
-            )),
-            if (badge != null) DecoratedBox(
-              decoration: ShapeDecoration(
-                color: selected ? colors.onPrimary.withValues(alpha: 0.2) : colors.primary.opacity15,
-                shape: AppShape.full,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                child: Text(
-                  badge,
-                  style: AppTextStyle.caption1.of(context, emphasized: true).toTabular.copyWith(
-                    fontSize: 11,
-                    color: selected ? colors.onPrimary : colors.primary,
-                  ),
-                ),
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
-    return Column(
-      key: const ValueKey('request-detail-tabs'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
-        DecoratedBox(
-          decoration: ShapeDecoration(color: SurfaceLevel.block.colorOf(colors), shape: AppShape.full),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 38),
           child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: Row(
-              spacing: 3,
-              children: [
-                for (final (part, label, badge) in primaryTabs)
-                  Expanded(child: segmentTab(part, label, badge, activePart == part)),
-              ],
-            ),
-          ),
-        ),
-        if (secondaryTabs.isNotEmpty) Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final (part, label, _) in secondaryTabs)
-              Semantics(
-                selected: activePart == part,
-                button: true,
-                child: PressSurface(
-                  key: ValueKey('detail-part-$part'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, spacing: 5, children: [
+              Flexible(child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.footnote.of(context, emphasized: selected).copyWith(
+                  color: selected ? colors.onPrimary : colors.onSurfaceVariant,
+                ),
+              )),
+              if (badge != null) DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: selected ? colors.onPrimary.withValues(alpha: 0.2) : colors.primary.opacity15,
                   shape: AppShape.full,
-                  fill: activePart == part ? colors.primary : SurfaceLevel.block.colorOf(colors),
-                  onPressed: () => _selectPart(part),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.caption1.of(context, emphasized: activePart == part).copyWith(
-                        color: activePart == part ? colors.onPrimary : colors.onSurfaceVariant,
-                      ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Text(
+                    badge,
+                    style: AppTextStyle.caption1.of(context, emphasized: true).toTabular.copyWith(
+                      fontSize: 11,
+                      color: selected ? colors.onPrimary : colors.primary,
                     ),
                   ),
                 ),
               ),
+            ]),
+          ),
+        ),
+      ),
+    );
+    return DecoratedBox(
+      key: const ValueKey('request-detail-tabs'),
+      decoration: ShapeDecoration(color: SurfaceLevel.block.colorOf(colors), shape: AppShape.full),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          spacing: 4,
+          children: [
+            for (final (part, label, badge) in primaryTabs)
+              Expanded(child: segmentTab(part, label, badge, activePart == part)),
           ],
         ),
-      ],
+      ),
     );
   }
 
@@ -2202,7 +2132,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     final response = capture.streamMessage ? capture.direction == 'server' : _part == 'Response';
     final message = capture.message(response: response);
     final colors = context.colorScheme;
-    final quickLinks = <Widget>[
+    final topQuickLinks = <Widget>[
       if (capture.streamParent) ListItem(
         key: const ValueKey('view-stream-messages'),
         leading: GlyphIcon(AppGlyphs.logs, size: 18, color: colors.primary),
@@ -2210,6 +2140,14 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
         onTap: () => _selectPart('Messages'),
       ),
+      if (capture.parentId.isNotEmpty) ListItem(
+        leading: GlyphIcon(AppGlyphs.link, size: 18, color: colors.primary),
+        title: Text(context.tr(capture.websocket ? 'View WebSocket handshake' : 'View TCP stream')),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => openPage(context, RequestDetailPage(id: capture.parentId)),
+      ),
+    ];
+    final tailLinks = <Widget>[
       if (capture.tlsInspection != null) ListItem(
         key: const ValueKey('view-tls-details'),
         leading: GlyphIcon(AppGlyphs.lock, size: 18, color: colors.primary),
@@ -2219,21 +2157,16 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         onTap: () => _selectPart('TLS'),
       ),
       if (capture.connectionId.isNotEmpty) ListItem(
+        key: const ValueKey('view-connection-details'),
         leading: GlyphIcon(AppGlyphs.connections, size: 18, color: colors.primary),
         title: Text(context.tr('View connection')),
         trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
         onTap: () => _selectPart('Connection'),
       ),
-      if (capture.parentId.isNotEmpty) ListItem(
-        leading: GlyphIcon(AppGlyphs.link, size: 18, color: colors.primary),
-        title: Text(context.tr(capture.websocket ? 'View WebSocket handshake' : 'View TCP stream')),
-        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
-        onTap: () => openPage(context, RequestDetailPage(id: capture.parentId)),
-      ),
     ];
     final metadataRows = capture.detailMetadata;
     final summaryItems = <Widget>[
-      ...quickLinks,
+      ...topQuickLinks,
       for (final row in metadataRows.entries) DetailRow.text(
         title: context.tr(row.key),
         value: _summaryValue(row.key, row.value),
@@ -2267,6 +2200,10 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
           captureId: widget.id, direction: response ? 'response' : 'request'),
         if (!capture.stream && rows(message['trailers']).isNotEmpty) _trailers(message),
       ],
+      if (tailLinks.isNotEmpty) Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: generateGroup(tailLinks),
+      ),
     ];
   }
 }
