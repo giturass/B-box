@@ -30,6 +30,7 @@ import 'request_replay.dart';
 import 'request_rule_actions.dart';
 import 'request_settings.dart';
 import 'route_match.dart';
+import 'route_rule_actions.dart';
 import 'stream_injection.dart';
 
 const _pageSize = 50;
@@ -479,15 +480,77 @@ class _RequestsPageState extends State<RequestsPage> {
     );
   }
 
+  bool _ruleActionOpen = false;
+
+  bool _isHttpRuleCard(Json? capture) =>
+      capture != null &&
+      capture['domainOnly'] != true &&
+      !_isStreamProtocol(capture['protocol']) &&
+      (capture['protocol'] as String? ?? '').startsWith('HTTP/');
+
   Future<void> _addHostToMitm(_Activity view, String host) async {
     final box = view.box;
-    if (_busy || box.remote || host.isEmpty || view.session != box.sessionRevision) return;
+    if (_busy || _ruleActionOpen || box.remote || host.isEmpty || view.session != box.sessionRevision) return;
     setState(() => _busy = true);
     try {
       await addHostToMitm(context, box, host);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _runRuleAction(_Activity view, Future<void> Function(BusyRunner runBusy) action) async {
+    final box = view.box;
+    if (_busy || _ruleActionOpen || box.remote || view.session != box.sessionRevision) return;
+    _ruleActionOpen = true;
+    try {
+      await action((work) async {
+        if (_busy || box.remote || view.session != box.sessionRevision) return;
+        setState(() => _busy = true);
+        try {
+          await work();
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      });
+    } finally {
+      _ruleActionOpen = false;
+    }
+  }
+
+  Future<void> _createMapLocalFromCard(_Activity view, Json capture, BusyRunner runBusy) async {
+    final box = view.box;
+    if (box.remote || view.session != box.sessionRevision) return;
+    if (box.selectedProfile == null) {
+      box.messages.add(context.tr('Select a profile first'));
+      return;
+    }
+    Json request = capture;
+    Json response = {
+      if (capture['status'] != null) 'status': capture['status'],
+      if ((capture['contentType'] as String? ?? '').isNotEmpty)
+        'headers': [{'name': 'Content-Type', 'value': capture['contentType']}],
+    };
+    Json preview = const {};
+    final id = capture['id']?.toString() ?? '';
+    if (id.isNotEmpty) {
+      await runBusy(() async {
+        try {
+          final detail = json(await box.call('capture.detail', {'id': id}));
+          if (detail.isNotEmpty) {
+            final detailReq = json(detail['request']);
+            if (detailReq.isNotEmpty) request = detailReq;
+            final detailRes = json(detail['response']);
+            if (detailRes.isNotEmpty) response = detailRes;
+            preview = json(detail['responsePreview']);
+          }
+        } catch (_) {
+          // Fall back to summary fields if detail is no longer available.
+        }
+      });
+    }
+    if (!mounted || box.remote || view.session != box.sessionRevision) return;
+    await createMapLocalFromRequest(context, box, request, response, preview, runBusy: runBusy);
   }
 
   String _mitmHost(ActivityEntry entry) {
@@ -518,13 +581,39 @@ class _RequestsPageState extends State<RequestsPage> {
       if (view.session == box.sessionRevision) box.act('connections.close', {'id': entry.connectionId});
     }
     final host = box.remote ? '' : _mitmHost(entry);
+    final routeSeed = box.remote ? const RouteRuleSeed() : RouteRuleSeed.fromActivity(entry);
+    final httpRule = !box.remote && _isHttpRuleCard(capture);
     final card = capture != null
       ? _RequestRecord(item: capture, onOpen: open, onKeyword: _keywords.add)
       : ConnectionRecord(connection: entry.connection!, onOpen: open,
           onKeyword: _keywords.add, onClose: entry.active && box.running ? close : null);
-    final child = host.isEmpty ? card : ContextMenuRegion(
+    final hasMenu = !box.remote && (routeSeed.hasAnyHint || host.isNotEmpty || httpRule);
+    final child = !hasMenu ? card : ContextMenuRegion(
       menuBuilder: _busy ? null : (context) => [
-        PopupMenuItem(
+        if (routeSeed.hasAnyHint) PopupMenuItem(
+          glyph: AppGlyphs.rules,
+          label: context.tr('Add routing rule'),
+          subtitle: routeSeed.summary.isEmpty ? null : routeSeed.summary,
+          onPressed: () => _runRuleAction(view, (runBusy) => createRouteRuleFromSeed(context, box, routeSeed, runBusy: runBusy)),
+        ),
+        if (httpRule) ...[
+          PopupMenuItem(
+            glyph: AppGlyphs.playPause(1),
+            label: context.tr('Add breakpoint'),
+            onPressed: () => _runRuleAction(view, (runBusy) => createBreakpointFromRequest(context, box, capture!, runBusy: runBusy)),
+          ),
+          PopupMenuItem(
+            glyph: AppGlyphs.code,
+            label: context.tr('Map Local'),
+            onPressed: () => _runRuleAction(view, (runBusy) => _createMapLocalFromCard(view, capture!, runBusy)),
+          ),
+          PopupMenuItem(
+            glyph: AppGlyphs.rules,
+            label: context.tr('Map Remote'),
+            onPressed: () => _runRuleAction(view, (runBusy) => createMapRemoteFromRequest(context, box, capture!, runBusy: runBusy)),
+          ),
+        ],
+        if (host.isNotEmpty) PopupMenuItem(
           glyph: AppGlyphs.lock,
           label: context.tr('Add to MITM'),
           subtitle: host,
@@ -1106,12 +1195,21 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     final id = widget.connection!['id'].toString();
     final present = _resolveConnection(id), connection = _cachedConnection!;
     final target = DiagnosticTarget.fromConnection(connection);
-    return _page(actions: [
+    final routeSeed = box.remote ? const RouteRuleSeed() : RouteRuleSeed.fromConnection(connection);
+    return _page(loading: _busy, actions: [
       IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy'), onPressed: () => _copy(
         connectionValues(connection).entries.map((e) => '${context.tr(e.key)}: ${e.value ?? '—'}').join('\n'))),
       IconButtonData(glyph: AppGlyphs.close, tooltip: context.tr('Close this connection'),
         onPressed: _canClose(box, connection, present) ? () => _closeConnection(id) : null),
     ], menuItems: [
+      if (!box.remote && routeSeed.hasAnyHint)
+        PopupMenuItem(
+          glyph: AppGlyphs.rules,
+          label: context.tr('Add routing rule'),
+          onPressed: !_busy
+              ? () => _runRuleAction((runBusy) => createRouteRuleFromSeed(context, box, routeSeed, runBusy: runBusy))
+              : null,
+        ),
       if (!box.remote && target.isValid) ...[
         PopupMenuItem(
           glyph: AppGlyphs.target,
@@ -1273,23 +1371,9 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ];
     final httpRuleTarget = loaded && !capture.domainOnly && !capture.stream &&
       (capture.request['protocol'] as String? ?? '').startsWith('HTTP/');
-    final ruleActions = <PopupMenuItem>[
-      if (httpRuleTarget) ...[
-        PopupMenuItem(glyph: AppGlyphs.playPause(1), label: context.tr('Add breakpoint'),
-          onPressed: !_busy ? () => _runRuleAction((runBusy) =>
-            createBreakpointFromRequest(context, box, capture.request, runBusy: runBusy)) : null),
-        PopupMenuItem(glyph: AppGlyphs.code, label: context.tr('Map Local'),
-          onPressed: !_busy ? () => _runRuleAction((runBusy) => createMapLocalFromRequest(
-            context, box, capture.request, capture.message(response: true), capture.preview(response: true),
-            runBusy: runBusy,
-          )) : null),
-        PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Map Remote'),
-          onPressed: !_busy ? () => _runRuleAction((runBusy) =>
-            createMapRemoteFromRequest(context, box, capture.request, runBusy: runBusy)) : null),
-      ],
-      if (host.isNotEmpty) PopupMenuItem(glyph: AppGlyphs.lock, label: context.tr('Add to MITM'),
-        onPressed: !_busy ? () => _runBusy(() => addHostToMitm(context, box, host)) : null),
-    ];
+    final routeSeed = loaded && !box.remote
+      ? RouteRuleSeed.fromCapture(capture.metadata, capture.request, connection: connection)
+      : const RouteRuleSeed();
     return _page(loading: _busy, title: capture.streamMessage ? 'Message details' : 'Request details', actions: [
       IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy URL'),
         onPressed: loaded ? () => _copy(capture.request['url']?.toString() ?? '') : null),
@@ -1312,8 +1396,11 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         onPressed: !_busy && box.running && !box.transitioning && capture.streamActive ? () => openPage(context,
           StreamInjectionPage(streamId: capture.streamId, websocket: capture.websocketFlow,
             direction: capture.direction == 'server' ? 'server' : 'client', opcode: (capture.metadata['opcode'] as num?)?.toInt() ?? 1)) : null),
-      if (ruleActions.length == 1) ruleActions.single
-      else if (ruleActions.length > 1) PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Create rule'), subItems: ruleActions),
+      if (!box.remote && routeSeed.hasAnyHint) PopupMenuItem(glyph: AppGlyphs.rules, label: context.tr('Add routing rule'),
+        onPressed: !_busy ? () => _runRuleAction((runBusy) =>
+          createRouteRuleFromSeed(context, box, routeSeed, runBusy: runBusy)) : null),
+      if (!box.remote && host.isNotEmpty) PopupMenuItem(glyph: AppGlyphs.lock, label: context.tr('Add to MITM'),
+        onPressed: !_busy ? () => _runBusy(() => addHostToMitm(context, box, host)) : null),
       if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.copy, label: context.tr('Copy as'), subItems: [
         PopupMenuItem(label: context.tr('Copy as cURL'), onPressed: !_busy ? () => _copyAs(RequestCodeFormat.curl, capture) : null),
         PopupMenuItem(label: context.tr('Copy as fetch'), onPressed: !_busy ? () => _copyAs(RequestCodeFormat.fetch, capture) : null),

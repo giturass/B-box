@@ -317,8 +317,6 @@ class HttpRewriteConfigPage extends StatelessWidget {
     final revision = store.revision;
     final enabled = store.value([...path, 'enabled']) == true;
     final mitmEnabled = store.value([...MitmConfigPage.path, 'enabled']) == true;
-    final ports = (store.value([...path, 'ports']) as List? ?? const []).map((item) => item.toString()).toList();
-    final packages = (store.value([...path, 'packages']) as List? ?? const []).map((item) => item.toString()).toList();
     final maxBody = store.value([...path, 'max_body_bytes']);
     final maxReqBody = store.value([...path, 'max_request_body_bytes']);
     final maxResBody = store.value([...path, 'max_response_body_bytes']);
@@ -354,12 +352,6 @@ class HttpRewriteConfigPage extends StatelessWidget {
               allowLines: key != 'map_remote')),
       ]),
       generateSection(items: [
-        ListItem.open(key: const ValueKey('http-rewrite-ports'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Target ports')),
-          subtitle: Text(ports.isEmpty ? context.tr('Default') : ports.join(', ')),
-          widget: _PortsEditor(store: store, path: [...path, 'ports'], title: 'Target ports')),
-        ListItem.open(key: const ValueKey('http-rewrite-packages'), leading: const GlyphIcon(AppGlyphs.devices), title: Text(context.tr('Target packages')),
-          subtitle: Text(packages.isEmpty ? context.tr('All apps') : '${packages.length}'),
-          widget: _PackageFilterEditor(store: store, path: [...path, 'packages'], title: 'Target packages')),
         ListItem.open(key: const ValueKey('http-rewrite-limits'), leading: const GlyphIcon(AppGlyphs.settings), title: Text(context.tr('Body size limits')),
           subtitle: Text(hasLimits ? context.tr('Custom') : context.tr('Default')),
           widget: _RewriteLimitsEditor(store: store)),
@@ -406,8 +398,6 @@ class MitmConfigPage extends StatelessWidget {
     final revision = store?.revision;
     if (context.box.remote) return const BoxPage(title: 'MITM', children: [EmptyState('Disconnect remote session to edit local profiles')]);
     final h3Enabled = store != null && store.ready && store.value([...path, 'h3']) == true;
-    final ports = store != null && store.ready ? (store.value([...path, 'ports']) as List? ?? const []).map((item) => item.toString()).toList() : const <String>[];
-    final packages = store != null && store.ready ? (store.value([...path, 'packages']) as List? ?? const []).map((item) => item.toString()).toList() : const <String>[];
     return ProcessingConfigScaffold(title: 'MITM', store: store, showProfileName: false, children: [
       generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.key), title: Text(context.tr('MITM certificate')), widget: const MitmCertificatePage()),
@@ -428,12 +418,6 @@ class MitmConfigPage extends StatelessWidget {
         _toggle(context, store, 'mitm-tcp', 'Decrypt TCP', 'tcp'),
         _toggle(context, store, 'mitm-block-quic', 'Request TCP fallback for QUIC', 'block_quic', byDefault: true,
           subtitle: h3Enabled ? 'Ignored while HTTP/3 MITM is enabled' : null),
-        ListItem.open(key: const ValueKey('mitm-ports'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Decryption ports')),
-          subtitle: Text(ports.isEmpty ? context.tr('Default') : ports.join(', ')),
-          widget: _PortsEditor(store: store, path: [...path, 'ports'], title: 'Decryption ports')),
-        ListItem.open(key: const ValueKey('mitm-packages'), leading: const GlyphIcon(AppGlyphs.devices), title: Text(context.tr('Target packages')),
-          subtitle: Text(packages.isEmpty ? context.tr('All apps') : '${packages.length}'),
-          widget: _PackageFilterEditor(store: store, path: [...path, 'packages'], title: 'Target packages')),
       ]),
       if (store != null && store.ready) generateSection(items: [
         ListItem.open(leading: const GlyphIcon(AppGlyphs.code), title: Text(context.tr('Edit MITM options')),
@@ -442,91 +426,6 @@ class MitmConfigPage extends StatelessWidget {
       ]),
     ]);
   }
-}
-
-class _PortsEditor extends StatefulWidget {
-  const _PortsEditor({required this.store, required this.path, required this.title});
-  final ProfileConfigStore store;
-  final List<String> path;
-  final String title;
-  @override State<_PortsEditor> createState() => _PortsEditorState();
-}
-
-class _PortsEditorState extends State<_PortsEditor> {
-  late final _ports = TextEditingController(text: (widget.store.value(widget.path) as List? ?? const []).join('\n'));
-  late final String _revision = widget.store.revision;
-  bool _busy = false, _dirty = false;
-  String? _error;
-
-  @override void dispose() { _ports.dispose(); super.dispose(); }
-
-  Future<void> _save() async {
-    if (_busy || context.box.remote) return;
-    final tokens = _ports.text.split(RegExp(r'[\s,;]+')).where((token) => token.isNotEmpty).toList();
-    final parsed = <int>[];
-    for (final token in tokens) {
-      final port = int.tryParse(token);
-      if (port == null || port < 1 || port > 65535) {
-        setState(() => _error = '${context.tr('Invalid port')}: $token');
-        return;
-      }
-      if (!parsed.contains(port)) parsed.add(port);
-    }
-    setState(() { _busy = true; _error = null; });
-    try {
-      final saved = await widget.store.set(widget.path, parsed, remove: parsed.isEmpty, expectedRevision: _revision, rethrowFailure: true);
-      if (saved && mounted) { setState(() { _dirty = false; _busy = false; }); Navigator.pop(context); }
-    } catch (error) { if (mounted) setState(() => _error = BoxController.describe(error)); }
-    finally { if (mounted) setState(() => _busy = false); }
-  }
-
-  @override Widget build(BuildContext context) => BoxEditGuard(dirty: _dirty, busy: _busy, child: FormPage(
-    title: widget.title, saving: _busy, error: _error, onSave: _save, children: [
-      ListFooter(text: context.tr('Enter one port per line (1–65535). Leave empty to use defaults.')),
-      BoxField(label: context.tr(widget.title), borderRadius: AppRadius.md,
-        child: TextField(key: const ValueKey('ports-input'), controller: _ports, minLines: 3, maxLines: 8, readOnly: _busy,
-          autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.multiline,
-          onChanged: (_) => setState(() { _dirty = true; _error = null; }))),
-    ],
-  ));
-}
-
-class _PackageFilterEditor extends StatefulWidget {
-  const _PackageFilterEditor({required this.store, required this.path, required this.title});
-  final ProfileConfigStore store;
-  final List<String> path;
-  final String title;
-  @override State<_PackageFilterEditor> createState() => _PackageFilterEditorState();
-}
-
-class _PackageFilterEditorState extends State<_PackageFilterEditor> {
-  late final _packages = TextEditingController(text: (widget.store.value(widget.path) as List? ?? const []).join('\n'));
-  late final String _revision = widget.store.revision;
-  bool _busy = false, _dirty = false;
-  String? _error;
-
-  @override void dispose() { _packages.dispose(); super.dispose(); }
-
-  Future<void> _save() async {
-    if (_busy || context.box.remote) return;
-    final parsed = _packages.text.split(RegExp(r'[\s,;]+')).where((token) => token.isNotEmpty).toSet().toList();
-    setState(() { _busy = true; _error = null; });
-    try {
-      final saved = await widget.store.set(widget.path, parsed, remove: parsed.isEmpty, expectedRevision: _revision, rethrowFailure: true);
-      if (saved && mounted) { setState(() { _dirty = false; _busy = false; }); Navigator.pop(context); }
-    } catch (error) { if (mounted) setState(() => _error = BoxController.describe(error)); }
-    finally { if (mounted) setState(() => _busy = false); }
-  }
-
-  @override Widget build(BuildContext context) => BoxEditGuard(dirty: _dirty, busy: _busy, child: FormPage(
-    title: widget.title, saving: _busy, error: _error, onSave: _save, children: [
-      ListFooter(text: context.tr('Enter one Android package name per line. Leave empty to match all apps.')),
-      BoxField(label: context.tr(widget.title), borderRadius: AppRadius.md,
-        child: TextField(key: const ValueKey('packages-input'), controller: _packages, minLines: 3, maxLines: 8, readOnly: _busy,
-          autocorrect: false, enableSuggestions: false, keyboardType: TextInputType.multiline,
-          onChanged: (_) => setState(() { _dirty = true; _error = null; }))),
-    ],
-  ));
 }
 
 class _RewriteLimitsEditor extends StatefulWidget {

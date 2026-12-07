@@ -18,6 +18,16 @@ void main() {
   late String profileRevision;
   Future<dynamic> Function(MethodCall)? extra;
 
+  const defaultHttpCard = <String, dynamic>{
+    'id': 'req-1',
+    'method': 'POST',
+    'url': 'https://api.example.com:8443/v1/users/42?expand=roles',
+    'protocol': 'HTTP/2.0',
+    'status': 201,
+    'contentType': 'application/json; charset=utf-8',
+    'complete': true,
+  };
+
   const httpDetail = <String, dynamic>{
     'id': 'req-1',
     'complete': true,
@@ -151,12 +161,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> chooseRuleAction(WidgetTester tester, String label) async {
-    await openDetailMenu(tester);
-    if (find.text('Create rule').evaluate().isNotEmpty) {
-      await tester.tap(find.text('Create rule').last);
-      await tester.pumpAndSettle();
-    }
+  Json httpQueryPage([List<Json>? items]) => {
+    'state': {'active': false},
+    'page': {
+      'ids': [for (final item in items ?? const [defaultHttpCard]) item['id']],
+      'versions': {for (final item in items ?? const [defaultHttpCard]) item['id'].toString(): '1'},
+      'items': items ?? const [defaultHttpCard],
+      'represented': const [],
+      'hasMore': false,
+      'harCount': (items ?? const [defaultHttpCard]).length,
+      'capturedTotal': (items ?? const [defaultHttpCard]).length,
+      'storedBytes': 128,
+    },
+  };
+
+  Future<void> chooseCardAction(WidgetTester tester, String cardKey, String label) async {
+    await tester.longPress(find.byKey(ValueKey(cardKey)));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(label).last);
     await tester.pumpAndSettle();
   }
@@ -250,10 +271,11 @@ void main() {
     });
   });
 
-  testWidgets('RequestDetailPage creates a prefilled breakpoint rule without a delete row', (tester) async {
+  testWidgets('long-pressing an HTTP request card creates a prefilled breakpoint rule without a delete row', (tester) async {
     await mount(tester);
-    await open(tester, const RequestDetailPage(id: 'req-1'));
-    await chooseRuleAction(tester, 'Add breakpoint');
+    extra = (call) async => call.method == 'capture.query' ? httpQueryPage() : null;
+    await open(tester, const RequestsPage());
+    await chooseCardAction(tester, 'request:req-1', 'Add breakpoint');
 
     expect(find.byType(BreakpointRulePage), findsOneWidget);
     expect(fieldText(tester, 'breakpoint-url'), 'https://api.example.com:8443/v1/users/42');
@@ -275,12 +297,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('RequestDetailPage validates and writes Map Local and Map Remote rules into the selected profile', (tester) async {
+  testWidgets('long-pressing an HTTP request card validates and writes Map Local and Map Remote rules into the selected profile', (tester) async {
     await mount(tester);
-    await open(tester, const RequestDetailPage(id: 'req-1'));
+    extra = (call) async => call.method == 'capture.query' ? httpQueryPage() : null;
+    await open(tester, const RequestsPage());
 
     // Map Local
-    await chooseRuleAction(tester, 'Map Local');
+    await chooseCardAction(tester, 'request:req-1', 'Map Local');
     expect(find.byType(QuickMapLocalPage), findsOneWidget);
     expect(fieldText(tester, 'quick-map-local-status'), '201');
     expect(fieldText(tester, 'quick-map-local-content-type'), 'application/json; charset=utf-8');
@@ -297,6 +320,8 @@ void main() {
     await tapSave(tester);
     expect(find.byType(QuickMapLocalPage), findsNothing);
     expect(find.text('Map Local rule added'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
 
     final afterLocal = jsonDecode(profileConfig) as Map<String, dynamic>;
     final rewriteAfterLocal = afterLocal['experimental']['http_rewrite'] as Map<String, dynamic>;
@@ -309,7 +334,7 @@ void main() {
     expect(mapLocal.single['headers'], [{'name': 'Content-Type', 'value': 'application/json; charset=utf-8'}]);
 
     // Map Remote
-    await chooseRuleAction(tester, 'Map Remote');
+    await chooseCardAction(tester, 'request:req-1', 'Map Remote');
     expect(find.byType(QuickMapRemotePage), findsOneWidget);
 
     // Invalid target URL blocks save
@@ -333,12 +358,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('RequestDetailPage adds MITM domains once, supports domain-only records, and guards missing profile', (tester) async {
+  testWidgets('RequestDetailPage removes Create rule menu while keeping direct Add to MITM for HTTP and domain-only records', (tester) async {
     await mount(tester);
     await open(tester, const RequestDetailPage(id: 'req-1'));
 
-    // First Add to MITM writes host and warns when HTTPS decryption is off
-    await chooseRuleAction(tester, 'Add to MITM');
+    // HTTP detail menu no longer shows Create rule / breakpoint / map actions; Add to MITM is directly available
+    await openDetailMenu(tester);
+    expect(find.text('Create rule'), findsNothing);
+    expect(find.text('Add breakpoint'), findsNothing);
+    expect(find.text('Map Local'), findsNothing);
+    expect(find.text('Map Remote'), findsNothing);
+    expect(find.text('Add to MITM'), findsOneWidget);
+    await tester.tap(find.text('Add to MITM').last);
+    await tester.pumpAndSettle();
     expect(find.textContaining('Added to MITM domains: api.example.com'), findsOneWidget);
     expect(find.textContaining('HTTPS decryption is off in this profile.'), findsOneWidget);
     final saved = jsonDecode(profileConfig) as Map<String, dynamic>;
@@ -346,11 +378,13 @@ void main() {
 
     // Second Add to MITM detects duplicate without writing again
     final writeCount = calls.where((call) => call.method == 'profiles.write').length;
-    await chooseRuleAction(tester, 'Add to MITM');
+    await openDetailMenu(tester);
+    await tester.tap(find.text('Add to MITM').last);
+    await tester.pumpAndSettle();
     expect(find.text('Domain is already in MITM list'), findsOneWidget);
     expect(calls.where((call) => call.method == 'profiles.write').length, writeCount);
 
-    // Domain-only TLS record hides HTTP rule actions but still allows Add to MITM directly
+    // Domain-only TLS record allows Add to MITM directly
     extra = (call) async => call.method == 'capture.detail' ? {
       'id': 'tls-1',
       'complete': true,
@@ -437,10 +471,13 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
 
-    // Long press connection card -> Add to MITM
+    // Long press connection card -> Add to MITM (without HTTP-only breakpoint/map actions)
     await tester.longPress(find.byKey(const ValueKey('connection:conn-1')));
     await tester.pumpAndSettle();
     expect(find.byType(RequestDetailPage), findsNothing);
+    expect(find.text('Add breakpoint'), findsNothing);
+    expect(find.text('Map Local'), findsNothing);
+    expect(find.text('Map Remote'), findsNothing);
     expect(find.text('Add to MITM'), findsOneWidget);
     await tester.tap(find.text('Add to MITM').last);
     await tester.pumpAndSettle();
@@ -480,6 +517,7 @@ void main() {
     await mount(tester);
     var failWrite = true;
     extra = (call) async {
+      if (call.method == 'capture.query') return httpQueryPage();
       if (call.method == 'capture.detail') {
         return {
           ...httpDetail,
@@ -492,8 +530,8 @@ void main() {
       }
       return null;
     };
-    await open(tester, const RequestDetailPage(id: 'req-1'));
-    await chooseRuleAction(tester, 'Map Local');
+    await open(tester, const RequestsPage());
+    await chooseCardAction(tester, 'request:req-1', 'Map Local');
     expect(find.byType(QuickMapLocalPage), findsOneWidget);
     expect(find.textContaining('Captured response body was truncated'), findsOneWidget);
     expect(find.textContaining('Captured response is binary; using Base64 data.'), findsOneWidget);
@@ -527,8 +565,9 @@ void main() {
 
   testWidgets('profile-based rule actions ask to select a profile first when none is selected', (tester) async {
     await mount(tester, selectedProfileId: -1);
-    await open(tester, const RequestDetailPage(id: 'req-1'));
-    await chooseRuleAction(tester, 'Map Local');
+    extra = (call) async => call.method == 'capture.query' ? httpQueryPage() : null;
+    await open(tester, const RequestsPage());
+    await chooseCardAction(tester, 'request:req-1', 'Map Local');
     expect(find.text('Select a profile first'), findsOneWidget);
     expect(find.byType(QuickMapLocalPage), findsNothing);
     expect(calls.where((call) => call.method == 'profiles.config' || call.method == 'profiles.write'), isEmpty);

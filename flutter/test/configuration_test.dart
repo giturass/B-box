@@ -439,32 +439,20 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    // MITM page: h3 hint, ports editor, packages editor
+    // MITM page: h3 hint shown; ports and packages editors removed
     openPage(tester.element(find.byType(HomePage)), MitmConfigPage(store: store));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('mitm-block-quic')));
     await tester.pumpAndSettle();
     expect(find.text('Ignored while HTTP/3 MITM is enabled'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mitm-ports')), findsNothing);
+    expect(find.byKey(const ValueKey('mitm-packages')), findsNothing);
 
-    await tester.ensureVisible(find.byKey(const ValueKey('mitm-ports')));
-    await tester.tap(find.byKey(const ValueKey('mitm-ports')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('ports-input')), '443\n8443');
-    await tester.tap(find.byTooltip('Save').last);
-    await tester.pumpAndSettle();
-    expect(store.value([...MitmConfigPage.path, 'ports']), [443, 8443]);
-
-    await tester.ensureVisible(find.byKey(const ValueKey('mitm-packages')));
-    await tester.tap(find.byKey(const ValueKey('mitm-packages')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('packages-input')), 'com.example.one\ncom.example.two');
-    await tester.tap(find.byTooltip('Save').last);
-    await tester.pumpAndSettle();
-    expect(store.value([...MitmConfigPage.path, 'packages']), ['com.example.one', 'com.example.two']);
-
-    // HTTP rewrite page: limits editor
+    // HTTP rewrite page: limits editor present; ports and packages editors removed
     openPage(tester.element(find.byType(MitmConfigPage)), HttpRewriteConfigPage(store: store));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('http-rewrite-ports')), findsNothing);
+    expect(find.byKey(const ValueKey('http-rewrite-packages')), findsNothing);
     final limitsRow = find.byKey(const ValueKey('http-rewrite-limits'));
     await tester.scrollUntilVisible(limitsRow, 200, scrollable: find.descendant(of: find.byType(HttpRewriteConfigPage), matching: find.byType(Scrollable)).first);
     await Scrollable.ensureVisible(tester.element(limitsRow), alignment: 0.5);
