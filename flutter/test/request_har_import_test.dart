@@ -95,7 +95,7 @@ void main() {
     await mount(tester);
     await open(tester, const RequestsPage());
 
-    expect(find.text('https://imported.test/api'), findsNothing);
+    expect(find.text('https://imported.test'), findsNothing);
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
     final toolsMenu = scaffold.menuItems.singleWhere((item) => item.label == 'Tools');
@@ -109,7 +109,8 @@ void main() {
 
     expect(calls.where((c) => c.method == 'capture.import.har'), hasLength(1));
     expect(messages, contains('Imported 2 requests (1 skipped)'));
-    expect(find.text('https://imported.test/api'), findsOneWidget);
+    expect(find.text('https://imported.test'), findsOneWidget);
+    expect(find.text('/api'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

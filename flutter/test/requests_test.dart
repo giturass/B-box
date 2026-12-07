@@ -13,6 +13,7 @@ import 'package:b_box_ui/pages/capture_domains.dart';
 import 'package:b_box_ui/pages/configuration.dart';
 import 'package:b_box_ui/components/captured_body.dart';
 import 'package:b_box_ui/components/form.dart';
+import 'package:b_box_ui/components/record.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -353,7 +354,8 @@ void main() {
     final scaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first);
     scaffold.searchState!.onSearch('record-300');
     await tester.pumpAndSettle();
-    expect(find.text('https://history.test/record-300'), findsOneWidget);
+    expect(find.text('https://history.test'), findsOneWidget);
+    expect(find.text('/record-300'), findsOneWidget);
     tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first)
       .menuItems.singleWhere((item) => item.label == 'Tools')
       .subItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
@@ -401,13 +403,14 @@ void main() {
     };
     await open(tester, const RequestsPage());
     expect(find.byKey(const ValueKey('connection:shared')), findsNothing);
-    expect(find.text('https://api.test/one'), findsOneWidget);
-    expect(find.text('https://api.test/two'), findsOneWidget);
+    expect(find.text('https://api.test'), findsNWidgets(2));
+    expect(find.text('/one'), findsOneWidget);
+    expect(find.text('/two'), findsOneWidget);
     await capture(tester, 'unified-http2-and-connections');
     await tester.tap(find.byKey(const ValueKey('activity-filter-Active')));
     await tester.pumpAndSettle();
-    expect(find.text('https://api.test/one'), findsNothing);
-    expect(find.text('https://api.test/two'), findsOneWidget);
+    expect(find.text('/one'), findsNothing);
+    expect(find.text('/two'), findsOneWidget);
     expect(find.text('udp.test:123'), findsOneWidget);
     tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first)
       .menuItems.singleWhere((item) => item.label == 'Tools')
@@ -488,7 +491,7 @@ void main() {
     events.add({'type': 'connections', 'value': [remote]});
     slow.complete({...snapshot, 'page': {'total': 1, 'items': [{'id': 'local', 'url': 'https://local-private.test/'}]}});
     await tester.pumpAndSettle();
-    expect(find.text('https://local-private.test/'), findsNothing);
+    expect(find.text('https://local-private.test'), findsNothing);
     expect(find.text('remote.test:443'), findsOneWidget);
     final reads = calls.where((call) => call.method.startsWith('capture.')).length;
     await tester.tap(find.text('remote.test:443')); await tester.pumpAndSettle();
@@ -516,7 +519,7 @@ void main() {
     scaffold().searchState!.onSearch('match');
     await tester.pumpAndSettle();
     expect(find.text('Capture stopped'), findsOneWidget);
-    expect(find.text('https://match-0.test/request'), findsOneWidget);
+    expect(find.text('https://match-0.test'), findsOneWidget);
     final scrollable = find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scrollable)).first;
     await tester.scrollUntilVisible(find.text('Show more'), 600, scrollable: scrollable);
     await tester.pumpAndSettle();
@@ -530,7 +533,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments), containsPair('limit', 100));
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments), containsPair('query', 'match'));
-    await tester.scrollUntilVisible(find.text('https://match-50.test/request'), 240, scrollable: scrollable);
+    await tester.scrollUntilVisible(find.text('https://match-50.test'), 240, scrollable: scrollable);
     expect(find.text('Show more'), findsNothing);
     scaffold().searchState!.onSearch('other');
     await tester.pumpAndSettle();
@@ -538,7 +541,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments), containsPair('limit', 50));
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments), containsPair('query', 'other'));
-    expect(find.text('https://other-0.test/request'), findsOneWidget);
+    expect(find.text('https://other-0.test'), findsOneWidget);
     expect(calls.where((call) => ['capture.start', 'capture.stop'].contains(call.method)), isEmpty);
     expect(calls.where((call) => call.method == 'connections.visible'), isNotEmpty);
     expect(tester.takeException(), isNull);
@@ -1000,7 +1003,9 @@ void main() {
       'responsePreview': {'text': '{"ok":true}', 'encoding': 'text'}, 'metadata': {'connectionId': connectionId},
     } : snapshot;
     await open(tester, const RequestDetailPage(id: 'copy'));
-    await tester.tap(find.text('https://example.test/path'));
+    expect(find.text('https://example.test'), findsOneWidget);
+    expect(find.text('/path'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('request-detail-url')));
     await tester.pumpAndSettle();
     expect(copied.last, 'https://example.test/path');
     expect(find.text('Copied'), findsOneWidget);
@@ -1363,8 +1368,8 @@ void main() {
       {'id': 'new', 'url': 'https://new.example/', 'method': 'GET', 'status': 200},
     ], 'total': 2}});
     await tester.pumpAndSettle();
-    expect(find.text('https://new.example/'), findsOneWidget);
-    expect(find.text('https://old.example/'), findsNothing);
+    expect(find.text('https://new.example'), findsOneWidget);
+    expect(find.text('https://old.example'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1409,7 +1414,8 @@ void main() {
       await tester.pumpAndSettle();
       await open(tester, const RequestsPage());
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('https://example.test/'), findsOneWidget);
+      expect(find.text('https://example.test'), findsOneWidget);
+      expect(find.textContaining('/long-path/'), findsOneWidget);
       await capture(tester, '$label-list');
       extra = (call) async => call.method == 'capture.detail' ? {
         'id': 'long', 'startedAt': 1700000000000, 'durationMs': 120,
@@ -1424,7 +1430,7 @@ void main() {
         'responsePreview': {'text': 'data: {"message":"${'long text ' * 30}"}\n\n' * 4, 'encoding': 'text', 'truncated': true},
         'metadata': {'outbound': 'selected-node', 'rule': 'selected-rule', 'packages': ['com.example'], 'originalDestination': '[2001:db8::1234]:443'},
       } : snapshot;
-      await tester.tap(find.textContaining('https://example.test/'));
+      await tester.tap(find.text('https://example.test'));
       await tester.pumpAndSettle();
       final scaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestDetailPage), matching: find.byType(Scaffold)).first);
       expect(scaffold.iconActions.last.onPressed, isNull, reason: 'A truncated request must not be offered as replayable cURL.');
@@ -1618,6 +1624,184 @@ void main() {
       tester.getCenter(find.byKey(const ValueKey('activity-structured-filters'))).dy,
       tester.getCenter(find.byKey(const ValueKey('activity-filter-All'))).dy,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  test('record semantic tone, URL parser, and status reason helpers work across edge cases', () {
+    expect(httpStatusTone(null), RecordTone.neutral);
+    expect(httpStatusTone(101), RecordTone.accent);
+    expect(httpStatusTone(204), RecordTone.success);
+    expect(httpStatusTone(302), RecordTone.warning);
+    expect(httpStatusTone(404), RecordTone.error);
+    expect(httpStatusTone(503), RecordTone.error);
+    expect(httpMethodTone('GET'), RecordTone.neutral);
+    expect(httpMethodTone('POST'), RecordTone.accent);
+    expect(httpMethodTone('DELETE'), RecordTone.error);
+    expect(httpMethodTone('WS'), RecordTone.accent);
+    expect(httpStatusReason(200), 'OK');
+    expect(httpStatusReason(201), 'Created');
+    expect(httpStatusReason(502), 'Bad Gateway');
+    expect(httpStatusReason(418), '');
+
+    final parsed = parseRecordUrl('https://api.example.test:8443/v1/orders?page=2#top');
+    expect(parsed.hasScheme, isTrue);
+    expect(parsed.isSecure, isTrue);
+    expect(parsed.authority, 'api.example.test:8443');
+    expect(parsed.host, 'api.example.test');
+    expect(parsed.port, '8443');
+    expect(parsed.displayPath, '/v1/orders');
+    expect(parsed.pathWithQuery, '/v1/orders?page=2#top');
+
+    final ipv6 = parseRecordUrl('http://[::1]:8080');
+    expect(ipv6.isSecure, isFalse);
+    expect(ipv6.host, '[::1]');
+    expect(ipv6.port, '8080');
+    expect(ipv6.displayPath, '/');
+  });
+
+  testWidgets('request detail hero summary, domain/path breakdown, message overviews, and cookies badges', (tester) async {
+    await mount(tester);
+    extra = (call) async {
+      if (call.method == 'capture.query') return snapshot;
+      if (call.method == 'capture.detail') return {
+        'id': 'hero-1', 'startedAt': 1700000000000, 'durationMs': 84, 'complete': true,
+        'originalUrl': 'https://orig.test/v1/orders', 'note': 'Rewritten header',
+        'metadata': {
+          'connectionId': 'conn-hero', 'outbound': 'proxy-a', 'rule': 'domain_suffix=api.test',
+          'packages': const [], 'source': '', 'destination': '',
+        },
+        'request': {
+          'url': 'https://api.test/v1/orders?page=2', 'method': 'POST', 'protocol': 'HTTP/2.0',
+          'bodyComplete': true, 'bodyBytes': 64,
+          'headers': [
+            {'name': 'X-Client', 'value': 'mobile'},
+            {'name': 'Cookie', 'value': 'theme=dark'},
+          ],
+        },
+        'response': {
+          'status': 201, 'bodyComplete': true, 'bodyBytes': 512,
+          'headers': [
+            {'name': 'Content-Type', 'value': 'application/json'},
+            {'name': 'Set-Cookie', 'value': 'sid=abc; Path=/; HttpOnly; Secure; SameSite=Strict'},
+          ],
+        },
+        'responsePreview': {'text': '{"created":true}', 'encoding': 'text'},
+      };
+      return null;
+    };
+    await open(tester, const RequestDetailPage(id: 'hero-1'));
+
+    final hero = find.byKey(const ValueKey('request-detail-hero'));
+    final tabs = find.byKey(const ValueKey('request-detail-tabs'));
+    final detailList = find.descendant(of: find.byType(RequestDetailPage), matching: find.byType(ListView)).first;
+    expect(hero, findsOneWidget);
+    expect(tabs, findsOneWidget);
+    expect(tester.getBottomLeft(tabs).dy, lessThanOrEqualTo(tester.getTopLeft(detailList).dy),
+      reason: 'Request/Response/Cookies tabs must be pinned at the top above the scrolling detail list.');
+    final tabsTopBeforeScroll = tester.getTopLeft(tabs).dy;
+
+    final domainText = find.descendant(of: hero, matching: find.text('https://api.test'));
+    final pathText = find.descendant(of: hero, matching: find.text('/v1/orders?page=2'));
+    expect(domainText, findsOneWidget);
+    expect(pathText, findsOneWidget);
+    expect(tester.getBottomLeft(domainText).dy, lessThanOrEqualTo(tester.getTopLeft(pathText).dy),
+      reason: 'Domain and path must be rendered on separate lines.');
+
+    expect(find.descendant(of: hero, matching: find.text('POST')), findsOneWidget);
+    expect(find.descendant(of: hero, matching: find.text('201')), findsOneWidget);
+    expect(find.descendant(of: hero, matching: find.text('HTTP/2.0')), findsOneWidget);
+    expect(find.descendant(of: hero, matching: find.text('JSON')), findsOneWidget);
+    expect(find.descendant(of: hero, matching: find.text('Rewritten header')), findsOneWidget);
+    expect(find.descendant(of: hero, matching: find.text('https://orig.test')), findsOneWidget);
+    expect(find.descendant(of: hero, matching: find.text('/v1/orders')), findsOneWidget);
+
+    expect(find.descendant(of: find.byKey(const ValueKey('detail-part-Cookies')), matching: find.text('2')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('request-detail-url')));
+    await tester.pumpAndSettle();
+    expect(copied.last, 'https://api.test/v1/orders?page=2');
+
+    await showDetailItem(tester, find.text('Outbound'));
+    expect(find.text('Outbound'), findsOneWidget);
+    expect(find.text('Rule matched'), findsOneWidget);
+    expect(find.text('App'), findsNothing);
+    expect(find.text('Source'), findsNothing);
+    await showDetailItem(tester, find.byKey(const ValueKey('detail-message-overview-response')));
+    expect(find.text('HTTP/2.0 201 Created'), findsOneWidget);
+    expect(tester.getTopLeft(tabs).dy, tabsTopBeforeScroll,
+      reason: 'Top tabs must remain pinned while the detail list scrolls.');
+
+    Future<void> tapTab(String part) async {
+      await dismissCopyFeedback(tester);
+      await tester.tap(find.byKey(ValueKey('detail-part-$part')));
+      await tester.pumpAndSettle();
+    }
+
+    await tapTab('Request');
+    await showDetailItem(tester, find.byKey(const ValueKey('detail-message-overview-request')));
+    expect(find.text('POST /v1/orders?page=2 HTTP/2.0'), findsOneWidget);
+    await showDetailItem(tester, find.text('Query parameters'));
+    expect(find.text('Query parameters'), findsOneWidget);
+    await showDetailItem(tester, find.text('Request headers'));
+    expect(find.text('X-Client'), findsOneWidget);
+
+    await tapTab('Cookies');
+    expect(find.text('Rule matched'), findsNothing);
+    expect(find.byKey(const ValueKey('detail-cookies-overview')), findsOneWidget);
+    await showDetailItem(tester, find.text('sid'));
+    expect(find.text('Response cookies'), findsOneWidget);
+    expect(find.text('sid'), findsOneWidget);
+    expect(find.text('HttpOnly'), findsOneWidget);
+    expect(find.text('Secure'), findsOneWidget);
+    expect(find.text('SameSite=Strict'), findsOneWidget);
+
+    await tapTab('Connection');
+    await showDetailItem(tester, find.text('Related captured requests'));
+    expect(find.text('Related captured requests'), findsOneWidget);
+
+    await tapTab('Response');
+    await showDetailItem(tester, find.text('Response headers'));
+    expect(find.text('Response headers'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('connection cards hide idle speeds, show protocol badges, and render connection hero details', (tester) async {
+    await mount(tester);
+    final active = <String, dynamic>{
+      'id': 'conn-active', 'network': 'tcp', 'protocol': 'tls',
+      'displayDestination': 'cdn.example.test:443', 'destination': '203.0.113.10:443',
+      'inbound': 'tun-in', 'outbound': 'proxy-a', 'source': '10.0.0.2:50000',
+      'createdAt': 1700000000000, 'upload': 512, 'download': 0, 'uploadTotal': 2048, 'downloadTotal': 4096,
+    };
+    final closed = <String, dynamic>{
+      'id': 'conn-closed', 'network': 'udp', 'protocol': 'udp',
+      'destination': '1.1.1.1:53', 'outbound': 'direct', 'createdAt': 1699999999000, 'closedAt': 1700000000000,
+      'upload': 99, 'download': 99, 'uploadTotal': 100, 'downloadTotal': 200,
+    };
+    events.add({'type': 'connections', 'value': [active, closed]});
+    await tester.pumpAndSettle();
+
+    await open(tester, const RequestsPage());
+    expect(find.text('TCP'), findsOneWidget);
+    expect(find.text('TLS'), findsOneWidget);
+    expect(find.text('UDP'), findsOneWidget);
+    expect(find.text('2.0 KB · 512 B/s'), findsOneWidget);
+    expect(find.text('4.0 KB'), findsOneWidget);
+    expect(find.textContaining('0 B/s'), findsNothing);
+    expect(find.textContaining('99 B/s'), findsNothing);
+
+    await tester.tap(find.text('cdn.example.test:443'));
+    await tester.pumpAndSettle();
+    final hero = find.byKey(const ValueKey('connection-info-hero'));
+    expect(hero, findsOneWidget);
+    expect(find.descendant(of: hero, matching: find.text('Active')), findsOneWidget);
+    expect(find.descendant(of: hero, matching: find.text('TLS')), findsOneWidget);
+    await tester.tap(find.descendant(of: hero, matching: find.text('cdn.example.test:443')));
+    await tester.pumpAndSettle();
+    expect(copied.last, 'cdn.example.test:443');
+
+    await showDetailItem(tester, find.text('Resolved destination'));
+    expect(find.text('203.0.113.10:443'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -453,7 +453,8 @@ void main() {
     await open(tester, const RequestsPage());
 
     // Normal tap on the request card still opens RequestDetailPage
-    await tester.tap(find.text('https://api.example.com/v1/items'));
+    expect(find.text('/v1/items'), findsOneWidget);
+    await tester.tap(find.text('https://api.example.com'));
     await tester.pumpAndSettle();
     expect(find.byType(RequestDetailPage), findsOneWidget);
     Navigator.of(tester.element(find.byType(RequestDetailPage))).pop();

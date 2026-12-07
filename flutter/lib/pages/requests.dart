@@ -632,48 +632,89 @@ class _RequestRecord extends StatelessWidget {
   final VoidCallback onOpen;
   final ValueChanged<String>? onKeyword;
 
-  bool get _hasStatus => (item['status'] as num? ?? 0) > 0;
+  int get _status => (item['status'] as num?)?.toInt() ?? 0;
+  bool get _hasStatus => _status > 0;
 
   String _state(BuildContext context) {
     if (item['domainOnly'] == true) return context.tr('Domain only');
-    if (_hasStatus) return item['status'].toString();
+    if (_hasStatus) return '$_status';
     if (item['complete'] != true) return context.tr('Active');
     final ended = _isStreamProtocol(item['protocol']) && (item['error'] as String? ?? '').isEmpty;
     return context.tr(ended ? 'Complete' : 'Error');
   }
 
+  RecordTone get _stateTone {
+    if (item['domainOnly'] == true) return RecordTone.neutral;
+    if (_hasStatus) return httpStatusTone(_status);
+    if (item['complete'] != true) return RecordTone.accent;
+    final ended = _isStreamProtocol(item['protocol']) && (item['error'] as String? ?? '').isEmpty;
+    return ended ? RecordTone.success : RecordTone.error;
+  }
+
   @override Widget build(BuildContext context) {
+    final colors = context.colorScheme;
     final styles = RecordTextStyles.of(context);
     final method = item['method']?.toString() ?? '';
+    final protocol = item['protocol']?.toString() ?? '';
+    final domainOnly = item['domainOnly'] == true;
     final typeBadge = contentTypeBadge(item['contentType']?.toString());
     final rule = item['rule'] as String? ?? '', error = item['error'] as String? ?? '';
+    final outbound = item['outbound'] as String? ?? '';
+    final direction = item['direction'] as String? ?? '';
     final packages = item['packages'] as List? ?? const [];
+    final metaLine = domainOnly
+        ? '$protocol · ${item['durationMs'] ?? 0} ms'
+        : '$protocol${typeBadge == null ? '' : ' · $typeBadge'} · ${item['durationMs'] ?? 0} ms · '
+            '${context.tr('Body')} ${bytes(item['bytes'] as num? ?? 0)}';
     return RecordListItem(onTap: onOpen, header: RecordHeader(children: [
       RecordTimestamp(recordTime(item['startedAt'])),
-      RecordLabel(label: method, onPressed: () => onKeyword?.call(method)),
-      RecordLabel(label: _state(context)),
-      if (item['complete'] != true && _hasStatus) RecordLabel(label: context.tr('Active')),
-      if (item['injected'] == true) RecordLabel(label: context.tr('Injected')),
-      if (item['dropped'] == true) RecordLabel(label: context.tr('Dropped')),
-    ]), body: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
-      Text(item['url']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: styles.title),
-      Text('${item['protocol'] ?? ''}${typeBadge == null ? '' : ' · $typeBadge'} · ${item['durationMs'] ?? 0} ms · '
-          '${context.tr('Body')} ${bytes(item['bytes'] as num? ?? 0)}', style: styles.secondary),
-      if (item['direction'] == 'client' || item['direction'] == 'server')
-        Text('${context.tr(_directionLabel(item['direction'] as String))}'
-          '${item['protocol'] == 'WebSocket' ? ' · ${context.tr(item['opcode'] == 2 ? 'Binary message' : 'Text message')}' : ''}',
-          style: styles.secondary),
-      if (rule.isNotEmpty || (item['outbound'] as String? ?? '').isNotEmpty)
-        Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (method.isNotEmpty) RecordLabel(
+        label: method,
+        tone: httpMethodTone(method),
+        onPressed: onKeyword == null ? null : () => onKeyword!(method),
+      ),
+      RecordLabel(label: _state(context), tone: _stateTone),
+      if (item['complete'] != true && _hasStatus) RecordLabel(label: context.tr('Active'), tone: RecordTone.success),
+      if (item['injected'] == true) RecordLabel(label: context.tr('Injected'), tone: RecordTone.warning),
+      if (item['dropped'] == true) RecordLabel(label: context.tr('Dropped'), tone: RecordTone.error),
+    ]), body: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
+      RecordUrlText(item['url']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: styles.title),
+      Text(metaLine, style: styles.secondary.toTabular),
+      if (direction == 'client' || direction == 'server')
+        Row(spacing: 4, children: [
+          GlyphIcon(
+            direction == 'client' ? AppGlyphs.arrowUp : AppGlyphs.arrowDown,
+            size: 12,
+            color: direction == 'client' ? colors.primary : colors.success,
+          ),
+          Expanded(child: Text(
+            '${context.tr(_directionLabel(direction))}'
+            '${protocol == 'WebSocket' ? ' · ${context.tr(item['opcode'] == 2 ? 'Binary message' : 'Text message')}' : ''}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: styles.secondary,
+          )),
+        ]),
+      if (rule.isNotEmpty || outbound.isNotEmpty)
+        Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (item['originalUrl'] != null) Text(context.tr('Original connection'), style: styles.secondary),
           if (rule.isNotEmpty) ...[Text(rule, style: styles.secondary), const RecordArrow()],
-          Text(item['outbound']?.toString() ?? '—', style: styles.secondary.copyWith(color: context.colorScheme.primary)),
+          Text(
+            outbound.isEmpty ? '—' : outbound,
+            style: AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.primary),
+          ),
         ]),
       if (packages.isNotEmpty)
-        Text(packages.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.secondary),
+        Row(spacing: 5, children: [
+          GlyphIcon(AppGlyphs.appsList, size: 12, color: colors.onSurfaceVariant),
+          Expanded(child: Text(packages.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.secondary)),
+        ]),
       if (error.isNotEmpty)
-        Text(error, maxLines: 2, overflow: TextOverflow.ellipsis,
-          style: styles.secondary.copyWith(color: context.colorScheme.error)),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
+          Padding(padding: const EdgeInsets.only(top: 2), child: GlyphIcon(AppGlyphs.error, size: 12, color: colors.error)),
+          Expanded(child: Text(error, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: styles.secondary.copyWith(color: colors.error))),
+        ]),
     ]));
   }
 }
@@ -706,11 +747,41 @@ class _Capture {
   String get streamId => metadata['streamId'] as String? ?? '';
   String get parentId => metadata['parentId'] as String? ?? '';
   bool get streamActive => detail?['streamActive'] == true;
+  bool get complete => detail?['complete'] != false;
   num? get startedAt => detail?['startedAt'] as num?;
   String get connectionId => metadata['connectionId']?.toString() ?? '';
   TlsInspection? get tlsInspection => parseTlsInspection(json(metadata['tls']));
   Json? get timings => detail?['timings'] is Map ? json(detail?['timings']) : null;
   int get durationMs => (detail?['durationMs'] as num?)?.toInt() ?? 0;
+  int get status => (message(response: true)['status'] as num?)?.toInt() ?? 0;
+  String get method => request['method']?.toString() ?? '';
+  String get protocol => request['protocol']?.toString() ?? '';
+  String get url => request['url']?.toString() ?? '';
+  String get originalUrl => detail?['originalUrl']?.toString() ?? '';
+  String get errorText => detail?['error'] as String? ?? '';
+  String get noteText => detail?['note'] as String? ?? '';
+  int get requestBytes => (request['bodyBytes'] as num?)?.toInt() ?? (request['capturedBytes'] as num?)?.toInt() ?? 0;
+  int get responseBytes {
+    final resp = message(response: true);
+    return (resp['bodyBytes'] as num?)?.toInt() ?? (resp['capturedBytes'] as num?)?.toInt() ?? 0;
+  }
+  List<Json> get requestHeaders => rows(request['headers']);
+  List<Json> get responseHeaders => rows(message(response: true)['headers']);
+  List<CapturedCookie> get requestCookies => capturedCookies(requestHeaders, response: false);
+  List<CapturedCookie> get responseCookies => capturedCookies(responseHeaders, response: true);
+  int get totalCookies => requestCookies.length + responseCookies.length;
+
+  String? get contentTypeBadgeText {
+    String? findContentType(Json msg) {
+      for (final header in rows(msg['headers'])) {
+        if (header['name']?.toString().toLowerCase() == 'content-type') {
+          return contentTypeBadge(header['value']?.toString());
+        }
+      }
+      return null;
+    }
+    return findContentType(message(response: true)) ?? findContentType(request);
+  }
 
   Json message({required bool response}) => json(detail?[response ? 'response' : 'request']);
   Json preview({required bool response}) => json(detail?[response ? 'responsePreview' : 'requestPreview']);
@@ -725,49 +796,62 @@ class _Capture {
       request['bodyTruncated'] != true && request['headersTruncated'] != true &&
       rows(request['trailers']).isEmpty && request['trailersTruncated'] != true;
 
-  /// The summary rows in display order, under their untranslated titles.
-  Map<String, dynamic> get summary {
+  /// Non-empty metadata rows complementing the hero summary card.
+  Map<String, dynamic> get detailMetadata {
     final original = detail?['originalUrl'], socket = json(metadata['socket']);
-    final error = detail?['error'] as String? ?? '', note = detail?['note'] as String? ?? '';
-    return {
-      'URL': request['url'],
-      if (!stream) 'Method': request['method'],
-      'Created': localDate(detail?['startedAt']),
-      if (original != null) 'Original URL': original,
-      'Duration': '${detail?['durationMs'] ?? 0} ms',
-      if (!domainOnly && !stream) 'Status': message(response: true)['status'],
-      'Protocol': request['protocol'],
-      if (streamId.isNotEmpty) 'Stream ID': streamId,
-      if (parentId.isNotEmpty) 'Parent record ID': parentId,
-      if (streamMessage) 'Direction': _directionLabel(direction),
-      if (websocket) 'Message type': metadata['opcode'] == 2 ? 'Binary message' : 'Text message',
-      if (metadata['injected'] == true) 'Injected': true,
-      if (metadata['dropped'] == true) 'Dropped': true,
-      if (connectionId.isNotEmpty) 'Connection ID': connectionId,
-      (original != null ? 'Original outbound' : 'Outbound'): metadata['outbound'],
-      (original != null ? 'Original rule matched' : 'Rule matched'): metadata['rule'],
-      'App': (metadata['packages'] as List? ?? const []).join(', '),
-      'UID': metadata['uid'],
-      if (metadata['pid'] != null) 'PID': metadata['pid'],
-      if (socket.isNotEmpty) ...{'Socket FD': socket['fd'], 'Socket inode': socket['inode']},
-      'Source': metadata['source'],
-      'Destination': metadata['destination'],
-      if (error.isNotEmpty) 'Error': error,
-      if (note.isNotEmpty) 'Note': note,
-    };
+    final packages = (metadata['packages'] as List? ?? const [])
+        .map((item) => item.toString())
+        .where((item) => item.isNotEmpty)
+        .join(', ');
+    final result = <String, dynamic>{};
+    void put(String key, dynamic value) {
+      if (value == null) return;
+      if (value is String && value.trim().isEmpty) return;
+      result[key] = value;
+    }
+    if (streamMessage) put('Direction', _directionLabel(direction));
+    if (websocket) put('Message type', metadata['opcode'] == 2 ? 'Binary message' : 'Text message');
+    put(original != null ? 'Original outbound' : 'Outbound', metadata['outbound']);
+    put(original != null ? 'Original rule matched' : 'Rule matched', metadata['rule']);
+    put('App', packages);
+    put('Source', metadata['source']);
+    put('Destination', metadata['destination']);
+    put('Connection ID', connectionId);
+    put('Stream ID', streamId);
+    put('Parent record ID', parentId);
+    put('UID', metadata['uid']);
+    put('PID', metadata['pid']);
+    if (socket.isNotEmpty) {
+      put('Socket FD', socket['fd']);
+      put('Socket inode', socket['inode']);
+    }
+    return result;
   }
 }
 
 class _RequestDetailPageState extends State<RequestDetailPage> {
   // The summary rows whose values may be too long to share a line with the title.
   static const _stackedRows = ['URL', 'Original URL', 'Connection ID', 'Stream ID', 'Parent record ID', 'App', 'Error', 'Note'];
+  static const _monospaceRows = ['Connection ID', 'Stream ID', 'Parent record ID', 'Source', 'Destination', 'UID', 'PID', 'Socket FD', 'Socket inode'];
   static const _copyBodyLimit = 256 * 1024;
 
+  final _scrollController = ScrollController();
   String _part = 'Response';
   bool _busy = false;
   int _copySequence = 0;
   int? _session;
   late Json? _cachedConnection = widget.connection;
+
+  @override void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _selectPart(String part) {
+    if (_part == part) return;
+    setState(() => _part = part);
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
 
   @override void didChangeDependencies() {
     super.didChangeDependencies();
@@ -954,20 +1038,40 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     });
   }
 
-  Widget _page({required List<Widget> children, List<IconButtonData> actions = const [],
-      List<PopupMenuItem> menuItems = const [], bool loading = false, String title = 'Request details'}) => Scaffold(
+  Widget _page({
+    required List<Widget> children,
+    Widget? header,
+    List<IconButtonData> actions = const [],
+    List<PopupMenuItem> menuItems = const [],
+    bool loading = false,
+    String title = 'Request details',
+  }) => Scaffold(
     title: context.tr(title), iconActions: actions, menuItems: menuItems, isLoading: loading,
     body: Builder(builder: (context) {
       final inset = context.appBarInset, gap = context.contentTopPadding - inset;
+      final list = ListView(
+        controller: _scrollController,
+        padding: EdgeInsets.fromLTRB(16, header == null && gap > 0 ? gap : 8, 16, 24 + context.bottomInset),
+        children: children,
+      );
       // Scrolling connection rows must not paint beneath the floating title.
-      return Padding(padding: EdgeInsets.only(top: inset), child: ListView(
-        padding: EdgeInsets.fromLTRB(16, gap > 0 ? gap : 0, 16, 24 + context.bottomInset), children: children,
-      ));
+      return Padding(
+        padding: EdgeInsets.only(top: inset),
+        child: header == null
+            ? list
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16, gap > 0 ? gap : 4, 16, 4),
+                  child: header,
+                ),
+                Expanded(child: list),
+              ]),
+      );
     }),
   );
 
   PopupMenuItem _partItem(String part, {String? label, PopupMenuSection? section}) => PopupMenuItem(
-    label: context.tr(label ?? part), section: section, checked: part == _part, onPressed: () => setState(() => _part = part));
+    label: context.tr(label ?? part), section: section, checked: part == _part, onPressed: () => _selectPart(part));
 
   String _summaryValue(String key, dynamic value) => switch (key) {
     'Direction' || 'Message type' => context.tr(value?.toString() ?? '—'),
@@ -975,50 +1079,242 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     _ => value?.toString() ?? '—',
   };
 
+  static const _notableHeaders = {
+    'content-type', 'content-encoding', 'authorization', 'cookie', 'set-cookie',
+    'cache-control', 'location', 'host', 'user-agent', 'origin', 'referer', 'accept',
+  };
+
+  Widget _countedSection({
+    required String title,
+    required int count,
+    IconButtonData? action,
+    required List<Widget> items,
+    String? footer,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ListHeader(
+        title: title,
+        trailing: Row(mainAxisSize: MainAxisSize.min, spacing: appBarActionSpace, children: [
+          if (count > 0) Text('$count', style: context.listCaptionStyle.toTabular),
+          if (action != null) TonalButtonTheme(
+            size: TonalButtonSize.section,
+            child: AppBarActionButton(data: action),
+          ),
+        ]),
+      ),
+      generateGroup(items),
+      if (footer != null) Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Text(footer, style: context.listCaptionStyle),
+      ),
+    ],
+  );
+
+  Widget _headerRow(String name, String value) {
+    final colors = context.colorScheme;
+    final notable = _notableHeaders.contains(name.toLowerCase());
+    return DecorationListItem(
+      onPressed: () => _copy(value),
+      title: Text(
+        name,
+        style: AppTextStyle.footnote.of(context, emphasized: true).toJetBrainsMono.copyWith(
+          color: notable ? colors.primary : colors.onSurface,
+        ),
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Text(
+          value.isEmpty ? context.tr('Empty value') : value,
+          style: value.isEmpty
+              ? context.listCaptionStyle
+              : AppTextStyle.footnote.of(context).toJetBrainsMono.copyWith(color: colors.onSurfaceVariant),
+        ),
+      ),
+    );
+  }
+
   Widget _headers(Json message, bool response) {
     final headers = rows(message['headers']);
-    return generateSection(title: context.tr(response ? 'Response headers' : 'Request headers'), actions: [
-      IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy headers'), onPressed: headers.isEmpty ? null : () => _copy(
-        headers.map((header) => '${header['name']}: ${header['value']}').join('\n'))),
-    ], items: [
-      if (headers.isEmpty) ListItem(title: Text(context.tr('No headers captured'))),
-      for (final header in headers) DetailRow.text(title: header['name']?.toString() ?? '',
-        value: header['value']?.toString() ?? '', stacked: true),
-    ], footer: message['headersTruncated'] == true ? context.tr('Headers truncated') : null);
+    return _countedSection(
+      title: context.tr(response ? 'Response headers' : 'Request headers'),
+      count: headers.length,
+      action: IconButtonData(
+        glyph: AppGlyphs.copy,
+        tooltip: context.tr('Copy headers'),
+        onPressed: headers.isEmpty ? null : () => _copy(
+          headers.map((header) => '${header['name']}: ${header['value']}').join('\n'),
+        ),
+      ),
+      items: [
+        if (headers.isEmpty) ListItem(title: Text(context.tr('No headers captured'))),
+        for (final header in headers)
+          _headerRow(header['name']?.toString() ?? '', header['value']?.toString() ?? ''),
+      ],
+      footer: message['headersTruncated'] == true ? context.tr('Headers truncated') : null,
+    );
+  }
+
+  List<(String, RecordTone)> _cookieFlagBadges(BuildContext context, CapturedCookie cookie) {
+    final badges = <(String, RecordTone)>[];
+    for (final attr in cookie.attributes) {
+      final lower = attr.toLowerCase();
+      if (lower == 'httponly') {
+        badges.add(('HttpOnly', RecordTone.success));
+      } else if (lower == 'secure') {
+        badges.add(('Secure', RecordTone.success));
+      } else if (lower == 'partitioned') {
+        badges.add(('Partitioned', RecordTone.accent));
+      } else if (lower.startsWith('samesite=')) {
+        final mode = attr.substring(attr.indexOf('=') + 1).trim();
+        final tone = switch (mode.toLowerCase()) {
+          'strict' => RecordTone.success,
+          'lax' => RecordTone.accent,
+          _ => RecordTone.warning,
+        };
+        badges.add(('SameSite=${mode.isEmpty ? '?' : mode}', tone));
+      } else if (lower.startsWith('max-age=')) {
+        final seconds = int.tryParse(attr.substring(attr.indexOf('=') + 1).trim());
+        if (seconds != null && seconds <= 0) {
+          badges.add((context.tr('Cleared'), RecordTone.error));
+        }
+      }
+    }
+    return badges;
+  }
+
+  Widget _cookiesOverview(_Capture capture) {
+    final colors = context.colorScheme;
+    final reqCount = capture.requestCookies.length;
+    final respCount = capture.responseCookies.length;
+    Widget tile({required Glyph glyph, required Color accent, required String label, required int count}) => Expanded(
+      child: DecoratedBox(
+        decoration: ShapeDecoration(color: SurfaceLevel.block.colorOf(colors), shape: AppShape.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(spacing: 8, children: [
+            GlyphIcon(glyph, size: 14, color: count > 0 ? accent : colors.onSurfaceVariant),
+            Expanded(child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.caption1.of(context).toJetBrainsMono.copyWith(color: colors.onSurfaceVariant),
+            )),
+            Text(
+              '$count',
+              style: AppTextStyle.subheadline.of(context, emphasized: true).toTabular.copyWith(
+                color: count > 0 ? colors.onSurface : colors.onSurfaceVariant,
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+    return Card(
+      key: const ValueKey('detail-cookies-overview'),
+      shape: AppShape.xl,
+      padding: const EdgeInsets.all(12),
+      child: Row(spacing: 8, children: [
+        tile(glyph: AppGlyphs.arrowUp, accent: colors.primary, label: 'Cookie', count: reqCount),
+        tile(glyph: AppGlyphs.arrowDown, accent: colors.success, label: 'Set-Cookie', count: respCount),
+      ]),
+    );
+  }
+
+  Widget _cookieItem(CapturedCookie cookie) {
+    final colors = context.colorScheme;
+    final flags = _cookieFlagBadges(context, cookie);
+    return DecorationListItem(
+      onPressed: () => _copy(cookie.raw),
+      title: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text(
+          cookie.name,
+          style: AppTextStyle.footnote.of(context, emphasized: true).toJetBrainsMono.copyWith(color: colors.onSurface),
+        ),
+        for (final (label, tone) in flags) RecordLabel(label: label, tone: tone),
+      ]),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 6, children: [
+          DecoratedBox(
+            decoration: ShapeDecoration(color: SurfaceLevel.block.colorOf(colors), shape: AppShape.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Text(
+                cookie.value.isEmpty ? context.tr('Empty value') : cookie.value,
+                style: cookie.value.isEmpty
+                    ? context.listCaptionStyle
+                    : AppTextStyle.footnote.of(context).toJetBrainsMono.copyWith(color: colors.onSurface),
+              ),
+            ),
+          ),
+          if (cookie.attributes.isNotEmpty) Text(
+            cookie.attributes.join('\n'),
+            style: AppTextStyle.caption1.of(context).toJetBrainsMono.copyWith(color: colors.onSurfaceVariant),
+          ),
+        ]),
+      ),
+    );
   }
 
   Widget _cookies(Json message, bool response) {
     final cookies = capturedCookies(rows(message['headers']), response: response);
-    return generateSection(title: context.tr(response ? 'Response cookies' : 'Request cookies'), actions: [
-      IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy cookies'), onPressed: cookies.isEmpty ? null : () => _copy(
-        cookies.map((cookie) => cookie.raw).join('\n'))),
-    ], items: [
-      if (cookies.isEmpty) ListItem(title: Text(context.tr('No cookies captured'))),
-      for (final cookie in cookies) DetailRow(title: cookie.name, copyText: cookie.raw, stacked: true,
-        value: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
-          Text(cookie.value.isEmpty ? context.tr('Empty value') : cookie.value),
-          if (cookie.attributes.isNotEmpty) Text(cookie.attributes.join('\n'), style: context.listCaptionStyle),
-        ])),
-    ], footer: message['headersTruncated'] == true ? context.tr('Headers truncated') : null);
+    return _countedSection(
+      title: context.tr(response ? 'Response cookies' : 'Request cookies'),
+      count: cookies.length,
+      action: IconButtonData(
+        glyph: AppGlyphs.copy,
+        tooltip: context.tr('Copy cookies'),
+        onPressed: cookies.isEmpty ? null : () => _copy(cookies.map((cookie) => cookie.raw).join('\n')),
+      ),
+      items: [
+        if (cookies.isEmpty) ListItem(title: Text(context.tr('No cookies captured'))),
+        for (final cookie in cookies) _cookieItem(cookie),
+      ],
+      footer: message['headersTruncated'] == true ? context.tr('Headers truncated') : null,
+    );
   }
 
   Widget _queryParams(Json request) {
+    final colors = context.colorScheme;
     final params = capturedQueryParams(request['url']?.toString());
     if (params.isEmpty) return const SizedBox.shrink();
-    return generateSection(title: context.tr('Query parameters'), actions: [
-      IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy query parameters'), onPressed: () => _copy(
-        params.map((param) => '${param.name}=${param.value}').join('\n'))),
-    ], items: [
-      for (final param in params) DetailRow(
-        title: param.name.isEmpty ? context.tr('Empty name') : param.name,
-        copyText: param.value.isNotEmpty ? param.value : param.raw,
-        stacked: true,
-        value: Text(
-          param.value.isEmpty ? context.tr('Empty value') : param.value,
-          style: param.value.isEmpty ? context.listCaptionStyle : null,
-        ),
+    return _countedSection(
+      title: context.tr('Query parameters'),
+      count: params.length,
+      action: IconButtonData(
+        glyph: AppGlyphs.copy,
+        tooltip: context.tr('Copy query parameters'),
+        onPressed: () => _copy(params.map((param) => '${param.name}=${param.value}').join('\n')),
       ),
-    ]);
+      items: [
+        for (final param in params) DecorationListItem(
+          onPressed: () => _copy(param.value.isNotEmpty ? param.value : param.raw),
+          title: Text(
+            param.name.isEmpty ? context.tr('Empty name') : param.name,
+            style: param.name.isEmpty
+                ? context.listCaptionStyle
+                : AppTextStyle.footnote.of(context, emphasized: true).toJetBrainsMono.copyWith(color: colors.primary),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 3, children: [
+              Text(
+                param.value.isEmpty ? context.tr('Empty value') : param.value,
+                style: param.value.isEmpty
+                    ? context.listCaptionStyle
+                    : AppTextStyle.footnote.of(context).toJetBrainsMono.copyWith(color: colors.onSurface),
+              ),
+              if (param.value.isNotEmpty && param.raw != '${param.name}=${param.value}')
+                Text(
+                  '${context.tr('Raw')}: ${param.raw}',
+                  style: AppTextStyle.caption1.of(context).toJetBrainsMono.copyWith(color: colors.onSurfaceVariant),
+                ),
+            ]),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _timingSection(_Capture capture) {
@@ -1070,10 +1366,18 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ]);
   }
 
-  Widget _trailers(Json message) => generateSection(title: context.tr('Trailers'), items: [
-    for (final trailer in rows(message['trailers']))
-      DetailRow.text(title: trailer['name']?.toString() ?? '', value: trailer['value']?.toString() ?? '', stacked: true),
-  ], footer: message['trailersTruncated'] == true ? context.tr('Headers truncated') : null);
+  Widget _trailers(Json message) {
+    final trailers = rows(message['trailers']);
+    return _countedSection(
+      title: context.tr('Trailers'),
+      count: trailers.length,
+      items: [
+        for (final trailer in trailers)
+          _headerRow(trailer['name']?.toString() ?? '', trailer['value']?.toString() ?? ''),
+      ],
+      footer: message['trailersTruncated'] == true ? context.tr('Headers truncated') : null,
+    );
+  }
 
   String? _previewTextForJwt(Json preview) {
     if (preview['displayText'] is String) return preview['displayText'] as String;
@@ -1374,7 +1678,11 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     final routeSeed = loaded && !box.remote
       ? RouteRuleSeed.fromCapture(capture.metadata, capture.request, connection: connection)
       : const RouteRuleSeed();
-    return _page(loading: _busy, title: capture.streamMessage ? 'Message details' : 'Request details', actions: [
+    return _page(
+      loading: _busy,
+      title: capture.streamMessage ? 'Message details' : 'Request details',
+      header: loaded ? _partTabs(capture, linked) : null,
+      actions: [
       IconButtonData(glyph: AppGlyphs.copy, tooltip: context.tr('Copy URL'),
         onPressed: loaded ? () => _copy(capture.request['url']?.toString() ?? '') : null),
       if (!capture.stream) IconButtonData(glyph: AppGlyphs.arrowDown, tooltip: context.tr('Export cURL'),
@@ -1416,24 +1724,365 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ], children: [
       if (error != null) ErrorState(error, retry: refresh),
       if (!loaded && error == null) const Center(child: ActivityIndicator()),
-      if (loaded) ...(_part == 'Connection'
-        ? _connectionPart(capture, connection, present)
-        : _part == 'TLS' && capture.tlsInspection != null
-          ? _tlsPart(capture.tlsInspection!)
-        : _part == 'Messages' && capture.streamParent
-          ? _messagesPart(box, capture, connection)
-          : _messagePart(box, capture)),
+      if (loaded) ...[
+        _captureHero(capture),
+        ...(_part == 'Connection'
+          ? _connectionPart(capture, connection, present)
+          : _part == 'TLS' && capture.tlsInspection != null
+            ? _tlsPart(capture.tlsInspection!)
+          : _part == 'Messages' && capture.streamParent
+            ? _messagesPart(box, capture, connection)
+            : _messagePart(box, capture)),
+      ],
     ]);
   }
 
-  List<Widget> _connectionPart(_Capture capture, Json? connection, bool present) => [
-    if (connection != null) ConnectionInfo(connection: connection, present: present)
-    else generateSection(title: context.tr('Connection'), items: [
-      for (final row in capture.summary.entries)
-        DetailRow.text(title: context.tr(row.key), value: _summaryValue(row.key, row.value), stacked: true),
-    ], footer: context.tr('The original connection is no longer in recent history. Saved request information remains available.')),
-    _RelatedRequests(connectionId: capture.connectionId, connection: connection, currentId: widget.id),
-  ];
+  Widget _captureHero(_Capture capture) {
+    final colors = context.colorScheme;
+    final method = capture.method;
+    final protocol = capture.protocol;
+    final url = capture.url;
+    final originalUrl = capture.originalUrl;
+    final typeBadge = capture.contentTypeBadgeText;
+    final showProtocol = protocol.isNotEmpty && protocol.toUpperCase() != method.toUpperCase();
+    final (stateLabel, stateTone) = capture.domainOnly
+        ? (context.tr('Domain only'), RecordTone.neutral)
+        : capture.status > 0
+            ? ('${capture.status}', httpStatusTone(capture.status))
+            : !capture.complete
+                ? (context.tr('Active'), RecordTone.accent)
+                : capture.stream && capture.errorText.isEmpty
+                    ? (context.tr('Complete'), RecordTone.success)
+                    : capture.errorText.isNotEmpty
+                        ? (context.tr('Error'), RecordTone.error)
+                        : ('', RecordTone.neutral);
+    final showActive = (!capture.complete && capture.status > 0) || (capture.streamParent && capture.streamActive);
+    final startedAt = capture.startedAt;
+    final metrics = <Widget>[
+      if (startedAt != null && startedAt > 0) _heroMetric(AppGlyphs.clock, localDate(startedAt)),
+      _heroMetric(AppGlyphs.speed, '${capture.durationMs} ms'),
+      if (!capture.domainOnly && capture.requestBytes > 0)
+        _heroMetric(AppGlyphs.arrowUp, bytes(capture.requestBytes), iconColor: colors.primary),
+      if (!capture.domainOnly && capture.responseBytes > 0)
+        _heroMetric(AppGlyphs.arrowDown, bytes(capture.responseBytes), iconColor: colors.success),
+    ];
+    return Card(
+      key: const ValueKey('request-detail-hero'),
+      shape: AppShape.xl,
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+        Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (method.isNotEmpty) RecordLabel(label: method, tone: httpMethodTone(method)),
+          if (stateLabel.isNotEmpty) RecordLabel(label: stateLabel, tone: stateTone),
+          if (showProtocol) RecordLabel(label: protocol),
+          if (typeBadge != null) RecordLabel(label: typeBadge),
+          if (showActive) RecordLabel(label: context.tr('Active'), tone: RecordTone.success),
+          if (capture.metadata['injected'] == true) RecordLabel(label: context.tr('Injected'), tone: RecordTone.warning),
+          if (capture.metadata['dropped'] == true) RecordLabel(label: context.tr('Dropped'), tone: RecordTone.error),
+        ]),
+        if (url.isNotEmpty) PressSurface(
+          key: const ValueKey('request-detail-url'),
+          shape: AppShape.md,
+          fill: SurfaceLevel.block.colorOf(colors),
+          onPressed: () => _copy(url),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              Expanded(child: RecordUrlText(
+                url,
+                style: AppTextStyle.subheadline.of(context).copyWith(color: colors.onSurface),
+              )),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: GlyphIcon(AppGlyphs.copy, size: 14, color: colors.onSurfaceVariant),
+              ),
+            ]),
+          ),
+        ),
+        if (originalUrl.isNotEmpty && originalUrl != url) PressSurface(
+          shape: AppShape.md,
+          fill: SurfaceLevel.block.colorOf(colors),
+          onPressed: () => _copy(originalUrl),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+                Text(
+                  context.tr('Original URL'),
+                  style: AppTextStyle.caption1.of(context).copyWith(color: colors.onSurfaceVariant),
+                ),
+                RecordUrlText(
+                  originalUrl,
+                  style: AppTextStyle.footnote.of(context).copyWith(color: colors.onSurfaceVariant),
+                ),
+              ])),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: GlyphIcon(AppGlyphs.copy, size: 13, color: colors.onSurfaceVariant),
+              ),
+            ]),
+          ),
+        ),
+        Wrap(spacing: 12, runSpacing: 6, children: metrics),
+        if (capture.errorText.isNotEmpty) _heroCallout(
+          glyph: AppGlyphs.error,
+          text: capture.errorText,
+          background: colors.errorContainer,
+          foreground: colors.onErrorContainer,
+        ),
+        if (capture.noteText.isNotEmpty) _heroCallout(
+          glyph: AppGlyphs.info,
+          text: capture.noteText,
+          background: colors.warningContainer,
+          foreground: colors.onWarningContainer,
+        ),
+      ]),
+    );
+  }
+
+  Widget _heroMetric(Glyph glyph, String text, {Color? iconColor}) {
+    final colors = context.colorScheme;
+    return Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+      GlyphIcon(glyph, size: 12, color: iconColor ?? colors.onSurfaceVariant),
+      Flexible(child: Text(
+        text,
+        style: AppTextStyle.caption1.of(context).toTabular.copyWith(color: colors.onSurfaceVariant),
+      )),
+    ]);
+  }
+
+  Widget _heroCallout({
+    required Glyph glyph,
+    required String text,
+    required Color background,
+    required Color foreground,
+  }) => PressSurface(
+    shape: AppShape.md,
+    fill: background,
+    onPressed: () => _copy(text),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: GlyphIcon(glyph, size: 15, color: foreground),
+        ),
+        Expanded(child: Text(
+          text,
+          style: AppTextStyle.footnote.of(context).copyWith(color: foreground),
+        )),
+      ]),
+    ),
+  );
+
+  Widget? _partTabs(_Capture capture, bool linked) {
+    final cookieCount = capture.totalCookies;
+    final primaryTabs = <(String, String, String?)>[
+      if (capture.domainOnly) ...[
+        ('Response', context.tr('Details'), null),
+        if (capture.tlsInspection != null) ('TLS', 'TLS', null),
+        if (linked) ('Connection', context.tr('Connection'), null),
+      ] else if (capture.streamMessage) ...[
+        ('Message', context.tr('Message'), null),
+        if (capture.tlsInspection != null) ('TLS', 'TLS', null),
+        if (linked) ('Connection', context.tr('Connection'), null),
+      ] else if (capture.rawTCP) ...[
+        ('Request', context.tr('Client → Server'), null),
+        ('Response', context.tr('Server → Client'), null),
+      ] else ...[
+        ('Request', context.tr('Request'), null),
+        ('Response', context.tr('Response'), null),
+        if (!capture.stream) ('Cookies', context.tr('Cookies'), cookieCount > 0 ? '$cookieCount' : null),
+      ],
+    ];
+    final secondaryTabs = (capture.domainOnly || capture.streamMessage)
+        ? const <(String, String, String?)>[]
+        : <(String, String, String?)>[
+            if (capture.streamParent) ('Messages', context.tr('Messages'), null),
+            if (capture.tlsInspection != null) ('TLS', 'TLS', null),
+            if (linked) ('Connection', context.tr('Connection'), null),
+          ];
+    if (primaryTabs.length + secondaryTabs.length < 2) return null;
+    final colors = context.colorScheme;
+    final activePart = _part == 'Connection' && linked
+        ? 'Connection'
+        : _part == 'TLS' && capture.tlsInspection != null
+            ? 'TLS'
+            : _part == 'Messages' && capture.streamParent
+                ? 'Messages'
+                : capture.streamMessage
+                    ? 'Message'
+                    : capture.domainOnly
+                        ? 'Response'
+                        : _part;
+    Widget segmentTab(String part, String label, String? badge, bool selected) => Semantics(
+      selected: selected,
+      button: true,
+      child: PressSurface(
+        key: ValueKey('detail-part-$part'),
+        shape: AppShape.full,
+        fill: selected ? colors.primary : Colors.transparent,
+        onPressed: () => _selectPart(part),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, spacing: 5, children: [
+            Flexible(child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.caption1.of(context, emphasized: selected).copyWith(
+                color: selected ? colors.onPrimary : colors.onSurfaceVariant,
+              ),
+            )),
+            if (badge != null) DecoratedBox(
+              decoration: ShapeDecoration(
+                color: selected ? colors.onPrimary.withValues(alpha: 0.2) : colors.primary.opacity15,
+                shape: AppShape.full,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                child: Text(
+                  badge,
+                  style: AppTextStyle.caption1.of(context, emphasized: true).toTabular.copyWith(
+                    fontSize: 11,
+                    color: selected ? colors.onPrimary : colors.primary,
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+    return Column(
+      key: const ValueKey('request-detail-tabs'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        DecoratedBox(
+          decoration: ShapeDecoration(color: SurfaceLevel.block.colorOf(colors), shape: AppShape.full),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Row(
+              spacing: 3,
+              children: [
+                for (final (part, label, badge) in primaryTabs)
+                  Expanded(child: segmentTab(part, label, badge, activePart == part)),
+              ],
+            ),
+          ),
+        ),
+        if (secondaryTabs.isNotEmpty) Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final (part, label, _) in secondaryTabs)
+              Semantics(
+                selected: activePart == part,
+                button: true,
+                child: PressSurface(
+                  key: ValueKey('detail-part-$part'),
+                  shape: AppShape.full,
+                  fill: activePart == part ? colors.primary : SurfaceLevel.block.colorOf(colors),
+                  onPressed: () => _selectPart(part),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.caption1.of(context, emphasized: activePart == part).copyWith(
+                        color: activePart == part ? colors.onPrimary : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _messageOverview(_Capture capture, Json message, bool response) {
+    final colors = context.colorScheme;
+    final headers = rows(message['headers']);
+    final cookies = capturedCookies(headers, response: response);
+    final contentType = contentTypeBadge(capturedHeader(headers, 'content-type'));
+    final contentEncoding = capturedHeader(headers, 'content-encoding').trim();
+    final bodySize = response ? capture.responseBytes : capture.requestBytes;
+    final parsed = parseRecordUrl(capture.url);
+    final queryCount = response ? 0 : capturedQueryParams(capture.url).length;
+    final reason = capture.status > 0 ? httpStatusReason(capture.status) : '';
+    final startLine = response
+        ? [capture.protocol, if (capture.status > 0) '${capture.status}', if (reason.isNotEmpty) reason]
+            .where((part) => part.isNotEmpty)
+            .join(' ')
+        : [capture.method, parsed.hasScheme ? parsed.pathWithQuery : capture.url, capture.protocol]
+            .where((part) => part.isNotEmpty)
+            .join(' ');
+    final stats = <(String, RecordTone)>[
+      ('${context.tr('Headers')} ${headers.length}', RecordTone.neutral),
+      if (!response && queryCount > 0) ('${context.tr('Query')} $queryCount', RecordTone.accent),
+      if (cookies.isNotEmpty) ('${response ? 'Set-Cookie' : 'Cookie'} ${cookies.length}', RecordTone.accent),
+      ('${context.tr('Body')} ${bytes(bodySize)}', RecordTone.neutral),
+      if (contentType != null) (contentType, RecordTone.neutral),
+      if (response && contentEncoding.isNotEmpty) (contentEncoding, RecordTone.neutral),
+    ];
+    return Card(
+      key: ValueKey('detail-message-overview-${response ? 'response' : 'request'}'),
+      shape: AppShape.xl,
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
+        if (startLine.isNotEmpty) PressSurface(
+          shape: AppShape.md,
+          fill: SurfaceLevel.block.colorOf(colors),
+          onPressed: () => _copy(startLine),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              Expanded(child: Text(
+                startLine,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.footnote.of(context, emphasized: true).toJetBrainsMono.copyWith(color: colors.onSurface),
+              )),
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: GlyphIcon(AppGlyphs.copy, size: 13, color: colors.onSurfaceVariant),
+              ),
+            ]),
+          ),
+        ),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final (label, tone) in stats) RecordLabel(label: label, tone: tone),
+        ]),
+      ]),
+    );
+  }
+
+  List<Widget> _connectionPart(_Capture capture, Json? connection, bool present) {
+    final fallbackRows = capture.detailMetadata;
+    return [
+      const SizedBox(height: 8),
+      if (connection != null) ConnectionInfo(connection: connection, present: present)
+      else generateSection(title: context.tr('Connection'), items: [
+        if (fallbackRows.isEmpty) ...[
+          if (capture.protocol.isNotEmpty) DetailRow.text(title: context.tr('Protocol'), value: capture.protocol),
+          if (capture.startedAt != null && capture.startedAt! > 0)
+            DetailRow.text(title: context.tr('Created'), value: localDate(capture.startedAt)),
+        ] else
+          for (final row in fallbackRows.entries)
+            DetailRow.text(
+              title: context.tr(row.key),
+              value: _summaryValue(row.key, row.value),
+              stacked: _stackedRows.contains(row.key),
+              monospace: _monospaceRows.contains(row.key),
+            ),
+      ], footer: context.tr('The original connection is no longer in recent history. Saved request information remains available.')),
+      _RelatedRequests(connectionId: capture.connectionId, connection: connection, currentId: widget.id),
+    ];
+  }
 
   List<Widget> _tlsPart(TlsInspection tls) {
     final colors = context.colorScheme;
@@ -1453,23 +2102,24 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
           title: context.tr('TLS handshake'),
           items: [
             if (tls.serverName.isNotEmpty)
-              DetailRow.text(title: context.tr('Server name (SNI)'), value: tls.serverName, stacked: true),
+              DetailRow.text(title: context.tr('Server name (SNI)'), value: tls.serverName, stacked: true, monospace: true),
             if (tls.upstreamServerName.isNotEmpty && tls.upstreamServerName != tls.serverName)
-              DetailRow.text(title: context.tr('Upstream SNI'), value: tls.upstreamServerName, stacked: true),
+              DetailRow.text(title: context.tr('Upstream SNI'), value: tls.upstreamServerName, stacked: true, monospace: true),
             if (tls.clientVersion.isNotEmpty)
               DetailRow.text(title: context.tr('Client TLS'), value: tls.clientVersion),
             if (tls.clientCipherSuite.isNotEmpty)
-              DetailRow.text(title: context.tr('Client cipher'), value: tls.clientCipherSuite, stacked: true),
+              DetailRow.text(title: context.tr('Client cipher'), value: tls.clientCipherSuite, stacked: true, monospace: true),
             if (tls.clientAlpn.isNotEmpty)
-              DetailRow.text(title: context.tr('Client ALPN'), value: tls.clientAlpn),
+              DetailRow.text(title: context.tr('Client ALPN'), value: tls.clientAlpn, monospace: true),
             if (tls.upstreamVersion.isNotEmpty)
               DetailRow.text(title: context.tr('Upstream TLS'), value: tls.upstreamVersion),
             if (tls.upstreamCipherSuite.isNotEmpty)
-              DetailRow.text(title: context.tr('Upstream cipher'), value: tls.upstreamCipherSuite, stacked: true),
+              DetailRow.text(title: context.tr('Upstream cipher'), value: tls.upstreamCipherSuite, stacked: true, monospace: true),
             if (tls.upstreamAlpnKnown)
               DetailRow.text(
                 title: context.tr('Upstream ALPN'),
                 value: tls.upstreamAlpn.isEmpty ? context.tr('None') : tls.upstreamAlpn,
+                monospace: tls.upstreamAlpn.isNotEmpty,
               ),
             ListItem(
               key: const ValueKey('tls-copy-report'),
@@ -1493,15 +2143,15 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
                   copyText: context.tr(validityLabel),
                 ),
               if (tls.subject.isNotEmpty)
-                DetailRow.text(title: context.tr('Subject'), value: tls.subject, stacked: true),
+                DetailRow.text(title: context.tr('Subject'), value: tls.subject, stacked: true, monospace: true),
               if (tls.issuer.isNotEmpty)
-                DetailRow.text(title: context.tr('Issuer'), value: tls.issuer, stacked: true),
+                DetailRow.text(title: context.tr('Issuer'), value: tls.issuer, stacked: true, monospace: true),
               if (tls.notBeforeMs != null && tls.notBeforeMs! > 0)
                 DetailRow.text(title: context.tr('Valid from'), value: localDate(tls.notBeforeMs)),
               if (tls.notAfterMs != null && tls.notAfterMs! > 0)
                 DetailRow.text(title: context.tr('Valid until'), value: localDate(tls.notAfterMs)),
               if (tls.serialNumber.isNotEmpty)
-                DetailRow.text(title: context.tr('Serial number'), value: tls.serialNumber, stacked: true),
+                DetailRow.text(title: context.tr('Serial number'), value: tls.serialNumber, stacked: true, monospace: true),
               if (tls.publicKeyAlgorithm.isNotEmpty)
                 DetailRow.text(title: context.tr('Public key'), value: tls.publicKeyAlgorithm),
               if (tls.signatureAlgorithm.isNotEmpty)
@@ -1514,6 +2164,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
                   title: context.tr('SHA-256 fingerprint'),
                   value: tls.formattedFingerprint,
                   stacked: true,
+                  monospace: true,
                 ),
             ],
           ),
@@ -1550,33 +2201,65 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
   List<Widget> _messagePart(BoxController box, _Capture capture) {
     final response = capture.streamMessage ? capture.direction == 'server' : _part == 'Response';
     final message = capture.message(response: response);
+    final colors = context.colorScheme;
+    final quickLinks = <Widget>[
+      if (capture.streamParent) ListItem(
+        key: const ValueKey('view-stream-messages'),
+        leading: GlyphIcon(AppGlyphs.logs, size: 18, color: colors.primary),
+        title: Text(context.tr('View messages')),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => _selectPart('Messages'),
+      ),
+      if (capture.tlsInspection != null) ListItem(
+        key: const ValueKey('view-tls-details'),
+        leading: GlyphIcon(AppGlyphs.lock, size: 18, color: colors.primary),
+        title: Text(context.tr('View TLS & certificate')),
+        subtitle: capture.tlsInspection!.summaryBadge.isEmpty ? null : Text(capture.tlsInspection!.summaryBadge),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => _selectPart('TLS'),
+      ),
+      if (capture.connectionId.isNotEmpty) ListItem(
+        leading: GlyphIcon(AppGlyphs.connections, size: 18, color: colors.primary),
+        title: Text(context.tr('View connection')),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => _selectPart('Connection'),
+      ),
+      if (capture.parentId.isNotEmpty) ListItem(
+        leading: GlyphIcon(AppGlyphs.link, size: 18, color: colors.primary),
+        title: Text(context.tr(capture.websocket ? 'View WebSocket handshake' : 'View TCP stream')),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => openPage(context, RequestDetailPage(id: capture.parentId)),
+      ),
+    ];
+    final metadataRows = capture.detailMetadata;
+    final summaryItems = <Widget>[
+      ...quickLinks,
+      for (final row in metadataRows.entries) DetailRow.text(
+        title: context.tr(row.key),
+        value: _summaryValue(row.key, row.value),
+        stacked: _stackedRows.contains(row.key),
+        monospace: _monospaceRows.contains(row.key),
+      ),
+    ];
+    final showSummary = _part != 'Cookies' && (response || capture.domainOnly || capture.streamMessage);
+    final showHttpOverview = !capture.domainOnly && !capture.stream && _part != 'Cookies';
     return [
-      generateGroup([
-        for (final row in capture.summary.entries) DetailRow.text(title: context.tr(row.key),
-          value: _summaryValue(row.key, row.value), stacked: _stackedRows.contains(row.key)),
-        if (capture.streamParent) ListItem(
-          key: const ValueKey('view-stream-messages'),
-          title: Text(context.tr('View messages')),
-          onTap: () => setState(() => _part = 'Messages'),
-        ),
-        if (capture.tlsInspection != null) ListItem(
-          key: const ValueKey('view-tls-details'),
-          title: Text(context.tr('View TLS & certificate')),
-          subtitle: capture.tlsInspection!.summaryBadge.isEmpty ? null : Text(capture.tlsInspection!.summaryBadge),
-          onTap: () => setState(() => _part = 'TLS'),
-        ),
-        if (capture.connectionId.isNotEmpty) ListItem(title: Text(context.tr('View connection')),
-          onTap: () => setState(() => _part = 'Connection')),
-        if (capture.parentId.isNotEmpty) ListItem(title: Text(context.tr(capture.websocket ? 'View WebSocket handshake' : 'View TCP stream')),
-          onTap: () => openPage(context, RequestDetailPage(id: capture.parentId))),
-      ]),
+      if (showSummary && summaryItems.isNotEmpty) Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: generateGroup(summaryItems),
+      ),
       if (capture.domainOnly)
         Padding(padding: const EdgeInsets.all(12), child: Text(context.tr('No HTTP message was captured for this connection')))
       else if (_part == 'Cookies') ...[
+        Padding(padding: const EdgeInsets.only(top: 8), child: _cookiesOverview(capture)),
         _cookies(capture.request, false),
         _cookies(capture.message(response: true), true),
       ] else ...[
-        if (!capture.stream) _timingSection(capture),
+        if (showHttpOverview) Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: _messageOverview(capture, message, response),
+        ),
+        if (!capture.stream && response) _timingSection(capture),
         if (!capture.stream && !response) _queryParams(capture.request),
         if (!capture.stream) _headers(message, response),
         if (!capture.stream) _jwtSection(message, capture.preview(response: response), response),
@@ -1600,12 +2283,38 @@ class _RelatedRequestsState extends State<_RelatedRequests> {
   int _limit = _pageSize;
 
   Widget _item(BuildContext context, Json item) {
+    final colors = context.colorScheme;
     final current = item['id'] == widget.currentId;
-    final currentMark = current ? ' · ${context.tr('Current request')}' : '';
+    final method = item['method']?.toString() ?? '';
+    final protocol = item['protocol']?.toString() ?? '';
+    final status = (item['status'] as num?)?.toInt() ?? 0;
+    final duration = (item['durationMs'] as num?)?.toInt();
+    final meta = [
+      if (protocol.isNotEmpty) protocol,
+      if (duration != null) '$duration ms',
+    ].join(' · ');
     return ListItem(
       key: ValueKey('related:${item['id']}'),
-      title: Text(item['url']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text('${item['method'] ?? ''} · ${item['protocol'] ?? ''}$currentMark'),
+      title: RecordUrlText(
+        item['url']?.toString() ?? '',
+        domainMaxLines: 1,
+        pathMaxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTextStyle.subheadline.of(context).copyWith(color: colors.onSurface),
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (method.isNotEmpty) RecordLabel(label: method, tone: httpMethodTone(method)),
+          if (status > 0) RecordLabel(label: '$status', tone: httpStatusTone(status)),
+          if (meta.isNotEmpty) Text(
+            meta,
+            style: AppTextStyle.caption1.of(context).toTabular.copyWith(color: colors.onSurfaceVariant),
+          ),
+          if (current) RecordLabel(label: context.tr('Current request'), tone: RecordTone.accent),
+        ]),
+      ),
+      trailing: current ? null : GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
       onTap: current ? null
         : () => openPage(context, RequestDetailPage(id: item['id'].toString(), connection: widget.connection)),
     );

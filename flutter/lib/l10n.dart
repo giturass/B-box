@@ -1098,6 +1098,11 @@ const _zh = <String, String>{
   "No outbounds or endpoints are defined in this profile.": "当前配置未定义出站或端点。",
   "Skips sing-box in auto_redirect pre-match; optional outbound is used when matched normally.": "在 auto_redirect 预匹配中跳过 sing-box；常规匹配时可使用可选出站。",
   "Drops or rejects matching connections according to sing-box reject method.": "按 sing-box 的拒绝方式丢弃或拒绝匹配连接。",
+  "Resolved destination": "解析地址",
+  "Server → Client": "服务端 → 客户端",
+  "Client → Server": "客户端 → 服务端",
+  "Raw": "原始",
+  "Cleared": "已清除",
 };
 
 extension BoxLocalization on BuildContext {

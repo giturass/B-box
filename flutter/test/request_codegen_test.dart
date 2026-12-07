@@ -245,18 +245,22 @@ void main() {
 
     expect(find.byKey(const ValueKey('host-group:api.example.com')), findsOneWidget);
     expect(find.byKey(const ValueKey('host-group:cdn.example.com')), findsOneWidget);
-    expect(find.text('https://api.example.com/v1/a'), findsOneWidget);
+    expect(find.text('https://api.example.com'), findsOneWidget);
+    expect(find.text('/v1/a'), findsOneWidget);
 
     // Collapse api.example.com hides its child row while keeping cdn.example.com visible.
     await tester.tap(find.byKey(const ValueKey('host-group:api.example.com')));
     await tester.pumpAndSettle();
-    expect(find.text('https://api.example.com/v1/a'), findsNothing);
-    expect(find.text('https://cdn.example.com/logo.png'), findsOneWidget);
+    expect(find.text('https://api.example.com'), findsNothing);
+    expect(find.text('/v1/a'), findsNothing);
+    expect(find.text('https://cdn.example.com'), findsOneWidget);
+    expect(find.text('/logo.png'), findsOneWidget);
 
     // Re-expand api.example.com restores its child row.
     await tester.tap(find.byKey(const ValueKey('host-group:api.example.com')));
     await tester.pumpAndSettle();
-    expect(find.text('https://api.example.com/v1/a'), findsOneWidget);
+    expect(find.text('https://api.example.com'), findsOneWidget);
+    expect(find.text('/v1/a'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

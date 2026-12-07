@@ -182,17 +182,249 @@ class RecordArrow extends StatelessWidget {
   }
 }
 
+class ParsedRecordUrl {
+  const ParsedRecordUrl({
+    required this.raw,
+    required this.scheme,
+    required this.authority,
+    required this.host,
+    required this.port,
+    required this.path,
+    required this.rawQuery,
+    required this.rawFragment,
+  });
+
+  final String raw;
+  final String scheme;
+  final String authority;
+  final String host;
+  final String port;
+  final String path;
+  final String rawQuery;
+  final String rawFragment;
+
+  bool get hasScheme => scheme.isNotEmpty;
+  bool get isSecure => scheme == 'https' || scheme == 'wss';
+  String get displayPath => path.isEmpty ? '/' : path;
+  String get query => rawQuery.startsWith('?') ? rawQuery.substring(1) : rawQuery;
+  String get fragment => rawFragment.startsWith('#') ? rawFragment.substring(1) : rawFragment;
+  String get pathWithQuery => '$displayPath$rawQuery$rawFragment';
+}
+
+ParsedRecordUrl parseRecordUrl(String url) {
+  final schemeEnd = url.indexOf('://');
+  if (schemeEnd <= 0) {
+    return ParsedRecordUrl(
+      raw: url,
+      scheme: '',
+      authority: '',
+      host: '',
+      port: '',
+      path: '',
+      rawQuery: '',
+      rawFragment: '',
+    );
+  }
+  final scheme = url.substring(0, schemeEnd).toLowerCase();
+  final authorityStart = schemeEnd + 3;
+  var pathStart = url.length;
+  for (var i = authorityStart; i < url.length; i++) {
+    final code = url.codeUnitAt(i);
+    if (code == 0x2F || code == 0x3F || code == 0x23) {
+      pathStart = i;
+      break;
+    }
+  }
+  var queryStart = url.length;
+  for (var i = pathStart; i < url.length; i++) {
+    final code = url.codeUnitAt(i);
+    if (code == 0x3F || code == 0x23) {
+      queryStart = i;
+      break;
+    }
+  }
+  var fragmentStart = url.length;
+  for (var i = queryStart; i < url.length; i++) {
+    if (url.codeUnitAt(i) == 0x23) {
+      fragmentStart = i;
+      break;
+    }
+  }
+  final authority = url.substring(authorityStart, pathStart);
+  final portIndex = _endpointPortIndex(authority);
+  final host = portIndex > 0 ? authority.substring(0, portIndex) : authority;
+  final port = portIndex > 0 ? authority.substring(portIndex + 1) : '';
+  return ParsedRecordUrl(
+    raw: url,
+    scheme: scheme,
+    authority: authority,
+    host: host,
+    port: port,
+    path: url.substring(pathStart, queryStart),
+    rawQuery: url.substring(queryStart, fragmentStart),
+    rawFragment: url.substring(fragmentStart),
+  );
+}
+
+class RecordUrlText extends StatelessWidget {
+  const RecordUrlText(
+    this.url, {
+    super.key,
+    this.style,
+    this.pathStyle,
+    this.maxLines,
+    this.domainMaxLines,
+    this.pathMaxLines,
+    this.overflow,
+  });
+
+  final String url;
+  final TextStyle? style;
+  final TextStyle? pathStyle;
+  final int? maxLines;
+  final int? domainMaxLines;
+  final int? pathMaxLines;
+  final TextOverflow? overflow;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final base = style ?? AppTextStyle.subheadline.of(context).copyWith(color: colors.onSurface);
+    final parsed = parseRecordUrl(url);
+    if (!parsed.hasScheme || parsed.authority.isEmpty) {
+      return RecordEndpointText(url, style: base, maxLines: maxLines, overflow: overflow);
+    }
+    final baseSize = base.fontSize ?? 15;
+    final schemePrefix = url.substring(0, url.indexOf('://') + 3);
+    final schemeStyle = base.copyWith(
+      color: colors.onSurfaceVariant,
+      fontWeight: FontWeight.w400,
+      fontSize: baseSize > 12 ? baseSize - 2 : baseSize,
+    );
+    final hostStyle = base.copyWith(color: colors.onSurface, fontWeight: FontWeight.w600);
+    final portStyle = base.toTabular.copyWith(
+      color: colors.onSurfaceVariant,
+      fontWeight: FontWeight.w400,
+      fontSize: baseSize > 12 ? baseSize - 1 : baseSize,
+    );
+    final resolvedDomainMaxLines = domainMaxLines ?? (maxLines == null ? null : 1);
+    final resolvedPathMaxLines = pathMaxLines ?? maxLines;
+    final domainWidget = Text.rich(
+      TextSpan(
+        style: base,
+        children: [
+          TextSpan(text: schemePrefix, style: schemeStyle),
+          if (parsed.host.isNotEmpty) TextSpan(text: parsed.host, style: hostStyle),
+          if (parsed.port.isNotEmpty) TextSpan(text: ':${parsed.port}', style: portStyle),
+        ],
+      ),
+      maxLines: resolvedDomainMaxLines,
+      overflow: resolvedDomainMaxLines == null ? null : (overflow ?? TextOverflow.ellipsis),
+    );
+    final tail = '${parsed.rawQuery}${parsed.rawFragment}';
+    if (parsed.path.isEmpty && tail.isEmpty) {
+      return domainWidget;
+    }
+    final pathBase = pathStyle ?? AppTextStyle.footnote.of(context).toJetBrainsMono;
+    final pathTextStyle = parsed.path.length > 1
+        ? pathBase.copyWith(color: colors.primary, fontWeight: FontWeight.w500)
+        : pathBase.copyWith(color: colors.onSurfaceVariant, fontWeight: FontWeight.w400);
+    final queryTextStyle = pathBase.copyWith(color: colors.onSurfaceVariant, fontWeight: FontWeight.w400);
+    final pathWidget = Text.rich(
+      TextSpan(
+        style: pathBase,
+        children: [
+          if (parsed.path.isNotEmpty) TextSpan(text: parsed.path, style: pathTextStyle),
+          if (tail.isNotEmpty) TextSpan(text: tail, style: queryTextStyle),
+        ],
+      ),
+      maxLines: resolvedPathMaxLines,
+      overflow: resolvedPathMaxLines == null ? null : (overflow ?? TextOverflow.ellipsis),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 2,
+      children: [domainWidget, pathWidget],
+    );
+  }
+}
+
+class RecordEndpointText extends StatelessWidget {
+  const RecordEndpointText(this.endpoint, {super.key, this.style, this.maxLines, this.overflow});
+  final String endpoint;
+  final TextStyle? style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final base = style ?? AppTextStyle.subheadline.of(context, emphasized: true).copyWith(color: colors.onSurface);
+    final colon = _endpointPortIndex(endpoint);
+    if (colon <= 0) {
+      return Text(endpoint, style: base, maxLines: maxLines, overflow: overflow);
+    }
+    return Text.rich(
+      TextSpan(
+        style: base,
+        children: [
+          TextSpan(
+            text: endpoint.substring(0, colon),
+            style: base.copyWith(color: colors.onSurface, fontWeight: FontWeight.w600),
+          ),
+          TextSpan(
+            text: endpoint.substring(colon),
+            style: base.toTabular.copyWith(color: colors.onSurfaceVariant, fontWeight: FontWeight.w400),
+          ),
+        ],
+      ),
+      maxLines: maxLines,
+      overflow: overflow,
+    );
+  }
+}
+
+int _endpointPortIndex(String endpoint) {
+  final lastColon = endpoint.lastIndexOf(':');
+  if (lastColon <= 0 || lastColon == endpoint.length - 1) return -1;
+  final firstColon = endpoint.indexOf(':');
+  if (firstColon != lastColon) {
+    if (!endpoint.startsWith('[') || endpoint.codeUnitAt(lastColon - 1) != 0x5D) {
+      return -1;
+    }
+  }
+  for (var i = lastColon + 1; i < endpoint.length; i++) {
+    final code = endpoint.codeUnitAt(i);
+    if (code < 0x30 || code > 0x39) return -1;
+  }
+  return lastColon;
+}
+
 class DetailRow extends StatelessWidget {
   final String title;
   final Widget? value;
   final String? copyText;
   final bool stacked;
+  final bool monospace;
 
-  const DetailRow({super.key, required this.title, this.value, this.copyText, this.stacked = false});
+  const DetailRow({
+    super.key,
+    required this.title,
+    this.value,
+    this.copyText,
+    this.stacked = false,
+    this.monospace = false,
+  });
 
-  DetailRow.text({super.key, required this.title, required String value, this.stacked = false})
-    : value = Text(value),
-      copyText = value;
+  DetailRow.text({
+    super.key,
+    required this.title,
+    required String value,
+    this.stacked = false,
+    this.monospace = false,
+  }) : value = Text(value),
+       copyText = value;
 
   Future<void> _copy(BuildContext context, String text) async {
     await Clipboard.setData(ClipboardData(text: text));
@@ -204,9 +436,24 @@ class DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = this.value;
     final copyText = this.copyText;
+    final inlineBase = AppTextStyle.subheadline
+        .of(context)
+        .copyWith(color: context.colorScheme.onSurfaceVariant);
+    final inlineStyle = monospace ? inlineBase.toJetBrainsMono : inlineBase;
+    final subtitle = !stacked || value == null
+        ? null
+        : monospace
+            ? DefaultTextStyle.merge(
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .toJetBrainsMono
+                    .copyWith(color: context.colorScheme.onSurfaceVariant),
+                child: value,
+              )
+            : value;
     return DecorationListItem(
       onPressed: copyText == null ? null : () => _copy(context, copyText),
-      subtitle: stacked ? value : null,
+      subtitle: subtitle,
       title: value == null || stacked
           ? Text(title)
           : LayoutBuilder(builder: (context, constraints) => Row(
@@ -222,11 +469,7 @@ class DetailRow extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     child: DefaultTextStyle.merge(
                       textAlign: TextAlign.end,
-                      style: AppTextStyle.subheadline
-                          .of(context)
-                          .copyWith(
-                            color: context.colorScheme.onSurfaceVariant,
-                          ),
+                      style: inlineStyle,
                       child: value,
                     ),
                   ),
@@ -237,13 +480,60 @@ class DetailRow extends StatelessWidget {
   }
 }
 
-enum RecordTone { neutral, warning, error }
+enum RecordTone { neutral, accent, success, warning, error }
+
+RecordTone httpStatusTone(int? status) {
+  if (status == null || status <= 0) return RecordTone.neutral;
+  if (status < 200) return RecordTone.accent;
+  if (status < 300) return RecordTone.success;
+  if (status < 400) return RecordTone.warning;
+  return RecordTone.error;
+}
+
+String httpStatusReason(int status) => switch (status) {
+  100 => 'Continue',
+  101 => 'Switching Protocols',
+  200 => 'OK',
+  201 => 'Created',
+  202 => 'Accepted',
+  204 => 'No Content',
+  206 => 'Partial Content',
+  301 => 'Moved Permanently',
+  302 => 'Found',
+  304 => 'Not Modified',
+  307 => 'Temporary Redirect',
+  308 => 'Permanent Redirect',
+  400 => 'Bad Request',
+  401 => 'Unauthorized',
+  403 => 'Forbidden',
+  404 => 'Not Found',
+  405 => 'Method Not Allowed',
+  408 => 'Request Timeout',
+  409 => 'Conflict',
+  410 => 'Gone',
+  413 => 'Content Too Large',
+  422 => 'Unprocessable Content',
+  429 => 'Too Many Requests',
+  500 => 'Internal Server Error',
+  502 => 'Bad Gateway',
+  503 => 'Service Unavailable',
+  504 => 'Gateway Timeout',
+  _ => '',
+};
+
+RecordTone httpMethodTone(String method) => switch (method.toUpperCase()) {
+  'POST' || 'PUT' || 'PATCH' || 'WS' || 'TCP' || 'TLS/TCP' || 'CONNECT' => RecordTone.accent,
+  'DELETE' => RecordTone.error,
+  _ => RecordTone.neutral,
+};
 
 extension RecordToneExt on RecordTone {
   Color labelColor(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return switch (this) {
       RecordTone.neutral => colorScheme.onSurfaceVariant,
+      RecordTone.accent => colorScheme.primary,
+      RecordTone.success => colorScheme.onSuccessContainer,
       RecordTone.warning => colorScheme.onWarningContainer,
       RecordTone.error => colorScheme.onErrorContainer,
     };
@@ -253,6 +543,8 @@ extension RecordToneExt on RecordTone {
     final colorScheme = Theme.of(context).colorScheme;
     return switch (this) {
       RecordTone.neutral => context.raisedSurfaceLevel.colorOf(colorScheme),
+      RecordTone.accent => colorScheme.primary.opacity15,
+      RecordTone.success => colorScheme.successContainer,
       RecordTone.warning => colorScheme.warningContainer,
       RecordTone.error => colorScheme.errorContainer,
     };
