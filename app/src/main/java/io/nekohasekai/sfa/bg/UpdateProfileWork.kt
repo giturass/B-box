@@ -45,19 +45,15 @@ class UpdateProfileWork {
                 return
             }
 
-            var minDelay = schedules.minOf { it.interval }.toLong()
-            val nowSeconds = System.currentTimeMillis() / 1000L
-            val minInitDelay =
-                schedules.minOf { (it.interval.toLong() * 60L) - (nowSeconds - (it.updatedAt / 1000L)) }
-            if (minDelay < 15) minDelay = 15
+            val updateInterval = schedules.minOf { it.interval }.toLong().coerceAtLeast(15L)
+            val nextUpdateTime =
+                schedules.minOf { it.updatedAt + TimeUnit.MINUTES.toMillis(it.interval.toLong()) }
             WorkManager.getInstance(Application.application).enqueueUniquePeriodicWork(
                 WORK_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
-                PeriodicWorkRequest.Builder(UpdateTask::class.java, minDelay, TimeUnit.MINUTES)
-                    .apply {
-                        if (minInitDelay > 0) setInitialDelay(minInitDelay, TimeUnit.SECONDS)
-                        setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.MINUTES)
-                    }
+                PeriodicWorkRequest.Builder(UpdateTask::class.java, updateInterval, TimeUnit.MINUTES)
+                    .setNextScheduleTimeOverride(nextUpdateTime)
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.MINUTES)
                     .build(),
             )
         }

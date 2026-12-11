@@ -8,7 +8,7 @@
 | --- | --- |
 | 仓库 | [giturass/B-box](https://github.com/giturass/B-box) |
 | Android 上游 | [SagerNet/sing-box-for-android](https://github.com/SagerNet/sing-box-for-android)，`dev` 分支 |
-| 已合并的比较基线 | [`a548a7903e96266a0046018562c73b192edbfc18`](https://github.com/SagerNet/sing-box-for-android/commit/a548a7903e96266a0046018562c73b192edbfc18)，`1.15.0-alpha.13` |
+| 已合并的比较基线 | [`faf6a7f5cdeb6b610a97b283cb314281c0336e23`](https://github.com/SagerNet/sing-box-for-android/commit/faf6a7f5cdeb6b610a97b283cb314281c0336e23)，`1.15.0-alpha.18` |
 | B-box 版本 / versionCode | `1.0.4` / `752`，以 [version.properties](version.properties) 的 `VERSION_NAME` / `VERSION_CODE` 为准 |
 | 应用名 / Gradle 根项目名 / APK 前缀 | `B-box` |
 | 安装包名 / applicationId | `io.ericlee.bfa` |
