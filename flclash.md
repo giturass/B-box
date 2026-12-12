@@ -4,13 +4,13 @@
 
 ## 参考版本与来源清单
 
-FlClash 应用层固定参考 [chen08209/FlClash v0.9.3](https://github.com/chen08209/FlClash/tree/be84736605527034689c95bf27828ff27d912c5e)。其 `plugins/prism_ui` 仍是 `63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185`，用于原版对照。运行时共享组件独立固定到 [prism_ui `54d965df44e240c26b9d41460cd0b37fb86d2126`](https://github.com/chen08209/prism_ui/tree/54d965df44e240c26b9d41460cd0b37fb86d2126)（上游 `main`，包版本仍为 `0.1.3`）。B-box 通过 `flutter/packages/prism_ui` 子模块使用 [fork 提交 `95ad1f1`](https://github.com/giturass/prism_ui/tree/95ad1f1b7d0a7a0b4a8844cad4573e263822677e)；来源清单分别记录上游 `commit`、FlClash 的 `flclashSubmoduleCommit` 和实际子模块 `forkCommit`。
+FlClash 应用层固定参考 [chen08209/FlClash v0.9.6-pre.3+1](https://github.com/chen08209/FlClash/tree/86051228eff663700ad0bb88a5e30da493ab3e29)。其 `plugins/prism_ui` 与当前运行时共享组件均固定到 [prism_ui `54d965df44e240c26b9d41460cd0b37fb86d2126`](https://github.com/chen08209/prism_ui/tree/54d965df44e240c26b9d41460cd0b37fb86d2126)（上游 `main`，包版本仍为 `0.1.3`）。B-box 通过 `flutter/packages/prism_ui` 子模块使用 [fork 提交 `95ad1f1`](https://github.com/giturass/prism_ui/tree/95ad1f1b7d0a7a0b4a8844cad4573e263822677e)；来源清单分别记录上游 `commit`、FlClash 的 `flclashSubmoduleCommit` 和实际子模块 `forkCommit`。
 
 [flutter/flclash-manifest.json](flutter/flclash-manifest.json) 是逐文件来源清单：
 
 | 清单字段 | 使用方式 |
 | --- | --- |
-| `files` | 直接导入的 12 个 FlClash 应用层 UI 文件及两个字体；哈希对应将 Dart 包引用从 `fl_clash` 机械改名为 `b_box_ui` 后的文件 |
+| `files` | 直接导入的 17 个 FlClash 应用层 UI 文件及两个字体；哈希对应将 Dart 包引用从 `fl_clash` 机械改名为 `b_box_ui` 后的文件 |
 | `adaptedFiles` | 仪表盘、配置/代理、外观、备份、选项列表行、IP 质量查询及参考测试等适配文件；记录原始来源哈希和实际改动说明 |
 | `adaptedNativeFiles` | 核心子模块 `core/experimental/libbox/ui_egress.go` 对 FlClash IP 查询的适配来源；独立保留 v0.9.2 的 `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7` 参考，不随界面升级改写原生查询 |
 | `prismUi` | 独立组件提交、fork 子模块、FlClash 参考子模块、B-box 适配及许可资源。213 个包文件纳入哈希核验，209 个与上游逐字节相同；另外四个保留上游及 fork 两套哈希。包含两个 shader 和上游测试及辅助文件 |

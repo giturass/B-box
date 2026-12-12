@@ -2158,7 +2158,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       ),
       if (capture.connectionId.isNotEmpty) ListItem(
         key: const ValueKey('view-connection-details'),
-        leading: GlyphIcon(AppGlyphs.connections, size: 18, color: colors.primary),
+        leading: GlyphIcon(AppGlyphs.requests, size: 18, color: colors.primary),
         title: Text(context.tr('View connection')),
         trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
         onTap: () => _selectPart('Connection'),

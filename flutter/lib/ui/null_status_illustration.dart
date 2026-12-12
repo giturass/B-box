@@ -22,6 +22,7 @@ enum NullStatusIllustration implements Illustration {
   fonts,
   permission,
   camera,
+  usage,
   error;
 
   @override
@@ -32,8 +33,8 @@ enum NullStatusIllustration implements Illustration {
     profile => AppGlyphs.profiles,
     scripts => AppGlyphs.code,
     rules => AppGlyphs.rules,
-    connections => AppGlyphs.connections,
-    requests => AppGlyphs.requests,
+    connections => AppGlyphs.requests,
+    requests => AppGlyphs.exchanges,
     dns => AppGlyphs.dns,
     ntp => AppGlyphs.clock,
     sniffer => AppGlyphs.eye,
@@ -44,6 +45,7 @@ enum NullStatusIllustration implements Illustration {
     fonts => AppGlyphs.font,
     permission => AppGlyphs.lock,
     camera => AppGlyphs.camera,
+    usage => AppGlyphs.dataUsage,
     error => AppGlyphs.error,
   };
 

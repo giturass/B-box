@@ -611,13 +611,13 @@ class _ScriptsConfigPageState extends State<ScriptsConfigPage> {
               'name': 'HTTP script', 'disabled': true, 'pattern': r'^https?://example\.com/', 'phase': 'response',
               'requires_body': true, 'source': r'$done({body: $response.body});',
             })),
-          ListItem.open(key: const ValueKey('stream-scripts'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Stream scripts')),
+          ListItem.open(key: const ValueKey('stream-scripts'), leading: const GlyphIcon(AppGlyphs.requests), title: Text(context.tr('Stream scripts')),
             subtitle: Text(_countLabel(context, 'stream', store.entries([...path, 'stream']).length)),
             widget: ConfigListPage(store: store, title: 'Stream scripts', path: [...path, 'stream'], initial: const {
               'name': 'WebSocket script', 'disabled': true, 'type': 'websocket', 'pattern': r'^wss?://example\.com/',
               'direction': 'server', 'source': r'$done();',
             })),
-          ListItem.open(key: const ValueKey('event-scripts'), leading: const GlyphIcon(AppGlyphs.connections), title: Text(context.tr('Event scripts')),
+          ListItem.open(key: const ValueKey('event-scripts'), leading: const GlyphIcon(AppGlyphs.requests), title: Text(context.tr('Event scripts')),
             subtitle: Text(_countLabel(context, 'event', store.entries([...path, 'event']).length)),
             widget: ConfigListPage(store: store, title: 'Event scripts', path: [...path, 'event'], scriptType: 'event', initial: const {
               'name': 'Network change task', 'disabled': true, 'event': 'network-changed', 'timeout_ms': 5000,
