@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:b_box_ui/main.dart';
 import 'package:b_box_ui/widgets.dart';
+import 'package:b_box_ui/components/ip_score.dart';
+import 'package:b_box_ui/components/shape_badge.dart';
 import 'package:b_box_ui/components/status_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/shapes/shapes.dart';
 import 'support/errors.dart';
 
 class _Dashboard {
@@ -26,7 +29,18 @@ class _Dashboard {
     'ipSource': 'www.cloudflare.com', 'checkedAt': DateTime.now().millisecondsSinceEpoch};
   Map<String, Object?> quality(String id, {String organization = 'Example Business'}) => {
     'status': 200,
-    'body': jsonEncode({'ip': addresses[id], 'type': 'business', 'aso': organization, 'asn': 64500}),
+    'body': jsonEncode({
+      'ip': addresses[id],
+      'company': {'name': organization, 'type': 'business'},
+      'asn': {'asn': 'AS64500', 'name': organization, 'type': 'business'},
+      'privacy': {
+        'is_vpn': false,
+        'is_proxy': false,
+        'is_tor': false,
+        'is_abuser': false,
+        'is_hosting': false,
+      },
+    }),
   };
 
   Future<void> mount(WidgetTester tester, {String locale = 'en', double scale = 1}) async {
@@ -63,10 +77,20 @@ class _Dashboard {
           return null;
         case 'dashboard.qualityCache.get':
           if (cachedQualityAt == null) return null;
-          return {'quality': {'ip': args['ip'], 'source': 'identMe', 'type': 'business',
-            'organization': 'Cached Business', 'asn': 64500}, 'checkedAt': cachedQualityAt!.millisecondsSinceEpoch};
+          return {
+            'quality': {
+              'ip': args['ip'],
+              'type': 'business',
+              'reports': [
+                {'source': 'ipLocate', 'vpn': false, 'proxy': false, 'tor': false, 'abuser': false},
+              ],
+              'organization': 'Cached Business',
+              'asn': 64500,
+            },
+            'checkedAt': cachedQualityAt!.millisecondsSinceEpoch,
+          };
         case 'dashboard.probe.get':
-          if (failQuality || Uri.parse(args['url'] as String).host != 'ident.me') return {'status': 503, 'body': ''};
+          if (failQuality || Uri.parse(args['url'] as String).host != 'iplocate.io') return {'status': 503, 'body': ''};
           if (autoQuality) return quality(id!);
           return (pendingQuality[id!] = Completer<Object?>()).future;
         case 'dashboard.probe.close':
@@ -122,7 +146,15 @@ void main() {
     expect(dashboard.calls.where((call) => call.method == 'service.start'), isEmpty);
     expect(dashboard.ids, hasLength(1));
     expect(find.text('203.0.113.9'), findsOneWidget);
-    expect(find.text('GB'), findsOneWidget);
+    expect(find.text('GB'), findsNothing);
+    expect(find.byType(EmojiText), findsOneWidget);
+    expect(tester.widget<EmojiText>(find.byType(EmojiText)).text, countryFlagEmoji('GB'));
+    expect(find.bySemanticsLabel(RegExp(r'\bGB\b')), findsOneWidget);
+    expect(
+      tester.widgetList<ShapeBadge>(find.byType(ShapeBadge)).any((badge) => badge.shape == MaterialShapes.clover4Leaf),
+      isTrue,
+      reason: 'Country flag must render inside the non-circular clover badge.',
+    );
     expect(find.text('Example Business'), findsOneWidget);
     expect(find.text('Business'), findsOneWidget);
     expect(find.text('Quality Good'), findsOneWidget);
@@ -243,14 +275,31 @@ void main() {
       await _advance(tester);
       expect(find.byType(EgressDetails), findsOneWidget);
       final details = find.byType(EgressDetails);
+      final scrollable = find.descendant(of: details, matching: find.byType(Scrollable)).first;
+      expect(find.descendant(of: details, matching: find.byType(IpScoreDial)), findsOneWidget);
+      expect(find.descendant(of: details, matching: find.byType(IpScoreBreakdown)), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.descendant(of: details, matching: find.text('www.cloudflare.com')),
+        200,
+        scrollable: scrollable,
+      );
       expect(find.descendant(of: details, matching: find.text('www.cloudflare.com')), findsOneWidget);
-      expect(find.descendant(of: details, matching: find.text(locale == 'zh' ? '类型未知' : 'Unknown type')), findsOneWidget);
+      expect(find.descendant(of: details, matching: find.byType(SkeletonText)), findsWidgets);
       dashboard.answerQuality(dashboard.ids.single);
       await tester.pumpAndSettle();
+      tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: details, matching: find.text('90')), findsOneWidget);
+      expect(find.descendant(of: details, matching: find.text(locale == 'zh' ? '评分 · 优' : 'Score · Good')), findsOneWidget);
+      expect(find.descendant(of: details, matching: find.text(locale == 'zh' ? '商业' : 'Business')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.descendant(of: details, matching: find.text('iplocate.io')),
+        200,
+        scrollable: scrollable,
+      );
       expect(find.descendant(of: details, matching: find.text('Example Business')), findsOneWidget);
       expect(find.descendant(of: details, matching: find.text('AS64500')), findsOneWidget);
-      expect(find.descendant(of: details, matching: find.text('ident.me')), findsOneWidget);
-      expect(find.descendant(of: details, matching: find.text(locale == 'zh' ? '商业' : 'Business')), findsOneWidget);
+      expect(find.descendant(of: details, matching: find.text('iplocate.io')), findsOneWidget);
       expect(dashboard.calls.where((call) => call.method == 'dashboard.qualityCache.put'), hasLength(1));
       expect(tester.takeException(), isNull);
     });
@@ -268,10 +317,15 @@ void main() {
     expect(find.text('IP quality unavailable'), findsOneWidget);
     await tester.tap(find.text('203.0.113.9'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('IP quality unavailable'), 250,
-      scrollable: find.descendant(of: find.byType(EgressDetails), matching: find.byType(Scrollable)).first);
+    final details = find.byType(EgressDetails);
+    await tester.scrollUntilVisible(
+      find.descendant(of: details, matching: find.text('iplocate.io')),
+      250,
+      scrollable: find.descendant(of: details, matching: find.byType(Scrollable)).first,
+    );
     await tester.pumpAndSettle();
-    expect(find.text('IP quality unavailable'), findsOneWidget);
+    expect(find.descendant(of: details, matching: find.text('IP quality unavailable')), findsWidgets);
+    expect(find.descendant(of: details, matching: find.text('iplocate.io')), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byType(EgressDetails), findsNothing);
@@ -286,6 +340,7 @@ void main() {
     expect(find.text('203.0.113.9'), findsOneWidget);
     expect(find.text('Example Business'), findsOneWidget);
     expect(find.text('Business'), findsOneWidget);
+    expect(find.text('Quality Good'), findsOneWidget);
     expect(dashboard.calls.where((call) => call.method == 'dashboard.probe.get'), hasLength(9));
     expect(tester.takeException(), isNull);
   });

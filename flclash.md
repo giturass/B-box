@@ -36,7 +36,7 @@ Fork 在 `prism_list.dart` 与 `route_motion_hold.dart` 显式从 rendering 导�
 
 应用内手工登记的许可由 [main.dart](flutter/lib/main.dart) 统一注册，与 [pubspec.yaml](flutter/pubspec.yaml) 打包的 [许可资源](flutter/assets/licenses) 同步维护，覆盖当前 UI、字体和核心扩展依赖。核心正文解码及 jq 的许可包括 [brotli-LICENSE](flutter/assets/licenses/brotli-LICENSE)、[klauspost-compress-LICENSE](flutter/assets/licenses/klauspost-compress-LICENSE)、[gojq-LICENSE](flutter/assets/licenses/gojq-LICENSE) 和 [timefmt-go-LICENSE](flutter/assets/licenses/timefmt-go-LICENSE)；JavaScript 与 Cron 的许可也由同一入口登记。依赖版本及执行范围见 [libbox.md](libbox.md#独立脚本与-cron)。
 
-应用打包的字体均有实际用途：[JetBrainsMono-Regular.ttf](flutter/assets/fonts/JetBrainsMono-Regular.ttf) 用于代码编辑、请求报文、记录详情及终端预览，[Twemoji.Mozilla.ttf](flutter/assets/fonts/Twemoji.Mozilla.ttf) 用于代理名称等 Emoji 文本。[NotoSansSC-status.ttf](flutter/test/support/fonts/NotoSansSC-status.ttf) 仅供状态卡像素比较测试使用，不进入应用资源。
+应用打包的字体均有实际用途：[JetBrainsMono-Regular.ttf](flutter/assets/fonts/JetBrainsMono-Regular.ttf) 用于代码编辑、请求报文、记录详情及终端预览，[Twemoji.Mozilla.ttf](flutter/assets/fonts/Twemoji.Mozilla.ttf) 用于代理名称及仪表盘国家/地区国旗等 Emoji 文本。[NotoSansSC-status.ttf](flutter/test/support/fonts/NotoSansSC-status.ttf) 仅供状态卡像素比较测试使用，不进入应用资源。
 
 ## 界面复用与业务适配
 
@@ -44,11 +44,11 @@ Flutter 承担仪表盘、配置、工具、设置及所有子页面的导航；
 
 当前 UI 参考 `v0.9.6-pre.3+1`（及 `prism_ui 54d965d`），使用 `PrismApp`、Prism 主题、表面、按压反馈、输入、弹窗和返回保护；原生操作消息交给 `BannerHost`，采用 Prism 的工具栏避让间距，复制和保存失败反馈期间仍可使用顶部按钮。B-box 表单在输入框上方保留字段标签，脏草稿确认及保存期间禁止退出继续由 `BoxEditGuard` 处理。搜索使用新版回调，连接/日志的可删除关键词由页面维护，并与输入文字共同过滤；排序列表使用 Prism 的最终索引回调，代理标签页显式管理控制器并按组名保留选择。网络速度卡片跟进 1.45 最小比例、数值下方的背景曲线及独立重绘区域；外观预览采用逐形状模糊与更新的色彩混合样式，调色和分组标签按新版测量接口适配。
 
-`v0.9.6-pre.3+1` 同步更新分组列表的边距和行高、折叠弹簧、导航与路由快照、按钮阴影缩放及 `liquid_glass.frag`，同时将[工具栏](flutter/lib/ui/scaffold/scaffold.dart)与[搜索栏](flutter/lib/ui/scaffold/scaffold_search.dart)恢复为直接导入（含顶部遮罩阴影和 `ScaffoldKeyword.onDeleted` 可空语义）；字体和许可正文未变。[状态卡片](flutter/lib/components/status_panel.dart)与[状态参考渲染器](flutter/test/support/flclash_status_reference.dart)同步引入新版 Bloom 光晕背景、外层边框与[实心状态标签](flutter/lib/components/dashboard_chip.dart)，继续采用上游普通状态，不引入其 Root 服务边框含义。[分组标签栏](flutter/lib/components/group_tabs.dart)补充边缘淡出遮罩；[代理列表](flutter/lib/components/proxy_list.dart)用 Prism 弹簧驱动视口内的行，展开后仍按需构建。分组按钮按 `ExpandIcon` 显示实心三角：收起时朝下，展开时朝上，200 ms 转半圈，遵循减少动效设置。[列表行](flutter/lib/ui/list_item.dart)保留长值截断并使用当前字号的一行或两行度量；配置卡保留两行间距、更新时间提示和固定选中标记。[日志流](flutter/lib/pages/logs.dart)继续显式启用 `anchorAtEnd`，固定导航栏继续保留 64 dp 高度及底部安全区。
+`v0.9.6-pre.3+1` 同步更新分组列表的边距和行高、折叠弹簧、导航与路由快照、按钮阴影缩放及 `liquid_glass.frag`，同时将[工具栏](flutter/lib/ui/scaffold/scaffold.dart)与[搜索栏](flutter/lib/ui/scaffold/scaffold_search.dart)恢复为直接导入（含顶部遮罩阴影和 `ScaffoldKeyword.onDeleted` 可空语义）；字体和许可正文未变。[状态卡片](flutter/lib/components/status_panel.dart)与[状态参考渲染器](flutter/test/support/flclash_status_reference.dart)同步引入新版 Bloom 光晕背景、外层边框、[实心状态标签](flutter/lib/components/dashboard_chip.dart)（含 `error` 语义色）及窄屏自适应质量短标签行，IP 左侧在非圆形四叶草 `ShapeBadge` 内以内置 Twemoji 绘制国旗（不沿用上游圆形国旗），详情弹层接入 [ip_score.dart](flutter/lib/components/ip_score.dart) 弧形评分表盘与扣分明细，继续采用上游普通状态，不引入其 Root 服务边框含义。[分组标签栏](flutter/lib/components/group_tabs.dart)补充边缘淡出遮罩；[代理列表](flutter/lib/components/proxy_list.dart)用 Prism 弹簧驱动视口内的行，展开后仍按需构建。分组按钮按 `ExpandIcon` 显示实心三角：收起时朝下，展开时朝上，200 ms 转半圈，遵循减少动效设置。[列表行](flutter/lib/ui/list_item.dart)保留长值截断并使用当前字号的一行或两行度量；配置卡保留两行间距、更新时间提示和固定选中标记。[日志流](flutter/lib/pages/logs.dart)继续显式启用 `anchorAtEnd`，固定导航栏继续保留 64 dp 高度及底部安全区。
 
 | 区域 | 主要实现 | 当前适配 |
 | --- | --- | --- |
-| 首页与状态 | [dashboard.dart](flutter/lib/pages/dashboard.dart)、[status_panel.dart](flutter/lib/components/status_panel.dart)、[start_toggle.dart](flutter/lib/components/start_toggle.dart) | 复用状态布局、国家徽章、服务按钮形变及网络速率展示；启停调用原生服务流程 |
+| 首页与状态 | [dashboard.dart](flutter/lib/pages/dashboard.dart)、[status_panel.dart](flutter/lib/components/status_panel.dart)、[ip_score.dart](flutter/lib/components/ip_score.dart)、[start_toggle.dart](flutter/lib/components/start_toggle.dart) | 复用状态布局、非圆形四叶草 Twemoji 国旗徽章、IP 质量评分表盘与明细、服务按钮形变及网络速率展示；启停调用原生服务流程 |
 | 配置卡与分组概览 | [profile_panel.dart](flutter/lib/components/profile_panel.dart)、[proxy_groups_panel.dart](flutter/lib/components/proxy_groups_panel.dart) | 使用真实配置元数据和内核分组；配置切换按钮固定在右侧，与进入配置的箭头同列居中对齐，按钮名称位于其独立 32 dp 点击语义中。代理组、出站、路由规则数字及加载占位与对应标签逐列居中对齐，远端未知数量保持未知 |
 | 配置页代理区域 | [proxies.dart](flutter/lib/pages/proxies.dart)、[proxy_card.dart](flutter/lib/components/proxy_card.dart)、[proxy_list.dart](flutter/lib/components/proxy_list.dart) | 在配置文件下方显示 libbox 分组，保留卡片/列表、搜索、测速与节点定位；只有可选择的组显示选择操作。本机停服时由 libbox 读取所选配置的 selector/urltest 并允许选择手动组，启停前后复用同一分组界面；编辑从节点菜单进入 |
 | 配置文件管理 | [profiles.dart](flutter/lib/pages/profiles.dart)、[profile_card.dart](flutter/lib/components/profile_card.dart)、[profile_details.dart](flutter/lib/pages/profile_details.dart)、[subscriptions.dart](flutter/lib/pages/subscriptions.dart) | 顶部横向配置卡片复用行高、对号选中态与相对更新时间，卡片外边框与代理区域使用相同的 16 dp 左右间距；默认文件显示为“配置文件”并与已有配置一同显示，保留添加、更新、排序、编辑和导入 sing-box JSON；URL 节点导入当前文件并保留独立来源，编辑页可管理来源，切换弹层使用自适应网格 |
@@ -57,7 +57,7 @@ Flutter 承担仪表盘、配置、工具、设置及所有子页面的导航；
 | 系统 HTTP 代理 | [system_proxy_panel.dart](flutter/lib/components/system_proxy_panel.dart) | 采用参考版 VPN 卡片的布局、状态徽章和紧凑开关，使用 B-box 自有的大陆轮廓地球字形；开关接入内核上报状态及既有 Android 桥接 |
 | 外观与关于 | [appearance.dart](flutter/lib/pages/appearance.dart)、[about.dart](flutter/lib/pages/about.dart) | 复用主题预览、调色和版本/许可布局，保持 B-box 品牌及其 Release 来源；关于页使用与 Android 启动器同源的[品牌图标](app.md#比较基线与应用身份) |
 | 备份 | [backup.dart](flutter/lib/pages/backup.dart)、[form.dart](flutter/lib/components/form.dart) | 复用本地/远程分区、WebDAV 表单、连通状态、恢复范围及策略，后端使用 `bbox-1` 格式 |
-| 连接与请求 | [requests.dart](flutter/lib/pages/requests.dart)、[request_composer.dart](flutter/lib/pages/request_composer.dart)、[request_diff.dart](flutter/lib/pages/request_diff.dart)、[route_rule_actions.dart](flutter/lib/pages/route_rule_actions.dart)、[connection_record.dart](flutter/lib/components/connection_record.dart)、[request_settings.dart](flutter/lib/pages/request_settings.dart)、[mitm_certificate.dart](flutter/lib/pages/mitm_certificate.dart)、[capture_domains.dart](flutter/lib/pages/capture_domains.dart) | 统一网络活动列表与详情、连接管理、本机录制、独立请求构造与 cURL 导入、双请求差异对比、独立 MITM 与证书、长按添加 sing-box 路由规则、TCP 流、域名选择及 HAR/cURL 导出；复用共享列表、表单和导航 |
+| 连接与请求 | [requests.dart](flutter/lib/pages/requests.dart)、[request_composer.dart](flutter/lib/pages/request_composer.dart)、[request_diff.dart](flutter/lib/pages/request_diff.dart)、[route_rule_actions.dart](flutter/lib/pages/route_rule_actions.dart)、[connection_record.dart](flutter/lib/components/connection_record.dart)、[connection_rail.dart](flutter/lib/components/connection_rail.dart)、[request_settings.dart](flutter/lib/pages/request_settings.dart)、[mitm_certificate.dart](flutter/lib/pages/mitm_certificate.dart)、[capture_domains.dart](flutter/lib/pages/capture_domains.dart) | 统一网络活动列表与详情、sing-box 连接链路与时间线轨道、连接管理、本机录制、独立请求构造与 cURL 导入、双请求差异对比、独立 MITM 与证书、长按添加 sing-box 路由规则、TCP 流、域名选择及 HAR/cURL 导出；复用共享列表、表单和导航 |
 | WARP 注册 | [warp.dart](flutter/lib/pages/warp.dart)、[tools.dart](flutter/lib/pages/tools.dart) | 复用列表、表单、按钮和返回保护，可选 MASQUE / WireGuard，分别追加到所选配置的 `outbounds` / `endpoints`；页面为 B-box 业务代码 |
 
 记录组件使用 [record.dart](flutter/lib/components/record.dart) 中 `RecordTone` 的标签前景色和容器色；首页拖动浮层使用 [dashboard_editor.dart](flutter/lib/components/dashboard_editor.dart) 的 `DashboardShadows.e2` 阴影。应用层已移除未调用的强调色和一级阴影辅助实现，适配差异记录在来源清单；像素比较的独立状态参考渲染器继续保留自己使用的阴影实现。
@@ -108,7 +108,7 @@ TCP/WebSocket 详情按 `direction` 显示发送或接收正文，复用文本�
 
 [capture_poll.dart](flutter/lib/components/capture_poll.dart) 仅在本地请求列表、关联记录或未完成详情活动、TickerMode 开启且应用前台时每两秒查询；调用不重叠，忽略旧会话的迟到结果，跨会话变化合并在同一帧时仍通过会话代次失效旧读取。搜索或筛选改变时立即清除旧结果，完成前的旧请求不覆盖新条件；[capture_page.dart](flutter/lib/common/capture_page.dart) 依据核心返回的窗口 ID 顺序合并增量，复用未变化对象并释放窗口外的摘要。关联列表按原始连接 ID 在核心筛选，避免扫描整份 Flutter 历史。已完成详情保留当前页面快照并停止定时查询，手动刷新或重新可见/返回前台时重新读取一次。隐藏页面停止轮询，后台录制继续随服务运行。请求列表和统一详情在共享页面内部读取间距，把滚动视口放在标题栏下方，避免滚动文字穿过标题；末尾“显示更多”按钮可滚动到固定搜索栏上方。页面为 B-box 业务代码，没有修改 FlClash 直接导入文件。
 
-普通连接和抓取记录使用同一个详情页。普通连接显示状态、来源/目标、规则、出站、应用及流量，并列出关联抓取记录；应用行展示当前会话内核提供的包名，缺失时显示“—”，详情复制沿用同一字段。请求详情在有原始连接 ID 时显示可复制 ID 和“查看连接”，菜单可切换连接信息与请求、响应、Cookies。连接信息下的关联记录以请求自身 ID 打开详情；仅域名记录不显示 HTTP 报文菜单。连接已淘汰时保留本页最后观测信息或请求中保存的元数据，标明当前连接不可用并禁用关闭操作。请求菜单的“关闭底层连接”需明确确认会中断共享连接上的所有请求。详情和 cURL 始终使用请求自身 ID；两个 ID 的来源、关联及保留规则见 [核心请求调试](libbox.md#httphttps-请求调试)。
+普通连接和抓取记录使用同一个详情页。普通连接与抓取记录的概览页均通过 [connection_rail.dart](flutter/lib/components/connection_rail.dart) 展示连续竖向轨道的**连接链路**与**时间线**：连接链路按真实转发方向展示客户端/入站（来源、入站标签与内核上报包名）、路由规则、反序排列的 sing-box 代理跳点（sing-box `chain` 为叶节点优先，`forwardConnectionChain` 翻转为入口到出口顺序，并仅从当前会话 `proxyGroups` 补充真实节点类型与延迟）与目标地址；普通连接时间线展示真实连接建立、流量传输与关闭/活跃生命周期，本机抓取记录的时间线在此基础上展示 `httpdebug` 实测分阶段耗时（DNS、TCP、TLS、发送、等待首字节、接收及连接复用）与完成/错误状态，不虚构 Mihomo 独有字段，远程会话只展示远端连接链路与生命周期而不混入本机抓包数据。普通连接继续保留来源/目标、规则、出站、应用及流量等可复制详情并列出关联抓取记录；应用行展示当前会话内核提供的包名，缺失时显示“—”，详情复制沿用同一字段。请求详情在有原始连接 ID 时显示可复制 ID 和“查看连接”，菜单可切换连接信息与请求、响应、Cookies。连接信息下的关联记录以请求自身 ID 打开详情；仅域名记录不显示 HTTP 报文菜单。连接已淘汰时保留本页最后观测信息或请求中保存的元数据，标明当前连接不可用并禁用关闭操作。请求菜单的“关闭底层连接”需明确确认会中断共享连接上的所有请求。详情和 cURL 始终使用请求自身 ID；两个 ID 的来源、关联及保留规则见 [核心请求调试](libbox.md#httphttps-请求调试)。
 
 [captured_body.dart](flutter/lib/components/captured_body.dart) 在请求/响应详情的同一正文区域根据内容自动展示文本、完整图片、JSON 或 Protobuf/gRPC，保留十六进制和 Base64 切换，展示内容类型、字符集、保存/总字节数、截断和未完成状态。正文标题行按当前内容提供 JSON 格式化、文本自动折行/横向滚动、图片缩放重置和原页复制；“更多”菜单提供显示内容复制。图片在正文区域直接缩放。组件分为读取与显示两部分：[captured_body_reader.dart](flutter/lib/components/captured_body_reader.dart) 的 `CapturedBodyReader` 按请求 ID、方向和本机会话持有自己的原生读取器，维护原字节页、派生页、快照先后、格式线索、分页历史及显示方式，并在内容变化时通知；`CapturedBody` 负责保活、可见性、滚动/缩放、折行、复制及文本、十六进制行和图片的排版，不直接调用正文桥接。Flutter 只保留当前原字节页及当前派生页，上一页/下一页按需替换它们，原生读取器在临时文件中复用解码进度；正文组件保活，滚动离开列表缓存窗口后返回仍保留当前原页和派生视图。字节页大小、字符边界及原始保存/HTTP 解码字节的语义见 [核心正文读取](libbox.md#httphttps-请求调试)。
 
@@ -218,11 +218,11 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 状态卡片与出口查询
 
-查询来源、字段解析及质量判定参考上述固定版本。IP 竞速由 [ui_egress.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_egress.go) 负责：Cloudflare、IP.SB、IPinfo、ipwho.is、GeoJS、country.is、IPQuery、ident.me 共八源，B-box 的完整解析与失败回退、限额及传输约束见 [libbox.md](libbox.md#出口-ip-和质量查询传输)。
+查询来源、字段解析及多源评分参考上述固定版本。IP 竞速由 [ui_egress.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_egress.go) 负责：Cloudflare、IP.SB、IPinfo、ipwho.is、GeoJS、country.is、IPQuery、ident.me 共八源，B-box 的完整解析与失败回退、限额及传输约束见 [libbox.md](libbox.md#出口-ip-和质量查询传输)。
 
-质量查询在 [ip_quality.dart](flutter/lib/common/ip_quality.dart) 中依次分批使用 ident.me/ip-api.com/IPQuery、IPLocate、ipapi.is、proxycheck.io；等待一秒或当前请求全部失败后进入后续批次。默认不增加单请求期限，调用方可显式指定，用户取消和会话失效继续关闭在途请求。保留参考版组织/ASN 解析、显式类型优先、住宅类型推断及 Tor/abuser 质量规则，模型见 [ip_quality_models.dart](flutter/lib/common/ip_quality_models.dart)。
+状态卡片 IP 左侧使用 B-box 的非圆形四叶草 `ShapeBadge` 承载内置 `Twemoji.Mozilla.ttf` 区域指示国旗（不沿用上游 FlClash 圆形国旗，也不显示两位国家字母代码）；IP 下方以 `FittedBox` 横向排版短标签质量与类型 chips，避免窄屏或大字号裁切。质量查询在 [ip_quality.dart](flutter/lib/common/ip_quality.dart) 中采用两轮并行查询并默认启用 8 秒单源超时：首轮并行请求 IPLocate、IPQuery、proxycheck.io 收集多源风险报告；首轮全部无有效报告时再触发兜底轮 ident.me、ip-api.com、ipapi.is，用户取消和会话失效继续关闭在途请求。[ip_quality_models.dart](flutter/lib/common/ip_quality_models.dart) 合并多源 `reports`、按信号统计投票与扣分（0–100 分，≥80 优、≥50 良、<50 差）并保留显式/推断 IP 类型、组织和 ASN；点击 IP 打开的出口详情通过 [ip_score.dart](flutter/lib/components/ip_score.dart) 展示弧形评分表盘、扣分明细、网络信息、来源失败详情及手动刷新入口。
 
-[ip_quality_cache.dart](flutter/lib/common/ip_quality_cache.dart) 将成功质量结果按 IP 持久缓存三天，失败仅在内存冷却五分钟，手动重试可跳过失败缓存。先显示 IP，再补充质量；质量失败保留 IP，详情展示来源和错误。
+[ip_quality_cache.dart](flutter/lib/common/ip_quality_cache.dart) 将成功质量结果按 IP 持久缓存三天，旧版单源缓存结构自动忽略并重新查询；失败仅在内存冷却五分钟，手动重试可跳过失败缓存。先显示 IP，再补充质量；质量失败保留 IP，详情展示来源和错误。
 
 刷新与会话约定：
 
@@ -275,9 +275,9 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 **代理、状态与出口查询**
 
 - [proxies_test.dart](flutter/test/proxies_test.dart)、[proxy_nodes_test.dart](flutter/test/proxy_nodes_test.dart) 与 [profiles_test.dart](flutter/test/profiles_test.dart)：自动组禁止手选、延迟测试目标、分组切换、列表折叠及视口外节点定位；停服手动选择在卡片/列表两种样式下携带配置 ID 与修订，失败保留选中项，确认后刷新，启停前后保留分组与节点布局；停服自动组、启停过渡及断开的远程会话禁止选择，远程会话不使用本机快照；节点筛选复用未变化的结果，超时、改名、相同延迟重排和移除使排序结果失效。
-- [status_panel_test.dart](flutter/test/status_panel_test.dart)：状态卡片与出口查询的刷新和会话约定，并将启动按钮的独立无障碍点击入口与配置可用性、实际桥接调用一起验证。
-- [status_panel_parity_test.dart](flutter/test/status_panel_parity_test.dart)：与冻结的 [flclash_status_reference.dart](flutter/test/support/flclash_status_reference.dart) 比较像素，覆盖中英文、深浅主题、0.8/1.0/1.4 字号比例、IPv6、查询等待/失败、组织/ASN 回退及质量等级；停止按钮另行比较，停服状态包含无配置首次启动和设备网络查询的成功/等待/失败情况。参考渲染器独立保留原版标题、chips、徽章、形变、卡片表面和排版，不导入 B-box 的适配仪表盘组件；比较使用相同视口、字号、语言、主题及 Roboto/Noto Sans SC 字体，按卡片自然高度截图并断言高度，双方图像上传为 CI Artifact。
-- [ip_quality_test.dart](flutter/test/ip_quality_test.dart) 与 [ip_quality_cache_test.dart](flutter/test/ip_quality_cache_test.dart)：各来源的类型和标志解析、查询目标地址、不增加固定期限、用户取消不启动后续批次、首个声明类型的来源胜出并取消其余、前序失败或静默时进入后续批次、全部应答后回退推断类型及失败原因；成功结果的内存共享与按 IP 持久化、三天到期边界、无效记录忽略、失败五分钟内存冷却且不持久化、手动重试和刷新跳过缓存、缓存读写失败不丢弃成功结果、取消不返回旧数据也不产生冷却，以及同一 IP 的并发查询共享结果。
+- [status_panel_test.dart](flutter/test/status_panel_test.dart)：状态卡片与出口查询的刷新和会话约定、非圆形四叶草 Twemoji 国旗渲染、出口详情中的 `IpScoreDial`/`IpScoreBreakdown`/网络段/来源失败列表，并将启动按钮的独立无障碍点击入口与配置可用性、实际桥接调用一起验证。
+- [status_panel_parity_test.dart](flutter/test/status_panel_parity_test.dart)：与冻结的 [flclash_status_reference.dart](flutter/test/support/flclash_status_reference.dart) 比较像素，覆盖中英文、深浅主题、0.8/1.0/1.4 字号比例、IPv6、查询等待/失败、组织/ASN 回退及质量等级（含四叶草 Twemoji 国旗与 `FittedBox` 实心质量短标签）；停止按钮另行比较，停服状态包含无配置首次启动和设备网络查询的成功/等待/失败情况。参考渲染器独立保留原版标题、chips、徽章、形变、卡片表面和排版，不导入 B-box 的适配仪表盘组件；比较使用相同视口、字号、语言、主题及 Roboto/Noto Sans SC/Twemoji 字体，按卡片自然高度截图并断言高度，双方图像上传为 CI Artifact。
+- [ip_quality_test.dart](flutter/test/ip_quality_test.dart) 与 [ip_quality_cache_test.dart](flutter/test/ip_quality_cache_test.dart)：两轮并行查询调度（首轮 IPLocate/IPQuery/proxycheck.io，无报告时兜底 ident.me/ip-api.com/ipapi.is）、多源报告合并、投票/扣分/分值与等级规则、8 秒默认单源超时、用户取消不启动后续轮次、旧版单源持久化缓存自动忽略，以及成功结果内存共享与三天持久化、失败五分钟内存冷却、手动刷新、缓存读写容错与同 IP 并发共享。
 - [intranet_panel_test.dart](flutter/test/intranet_panel_test.dart)：大字号下复制按钮的尺寸与位置，以及运行/停服/远程会话的复制内容。
 
 **服务设置与日志**
@@ -297,7 +297,7 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 **请求与 MITM**
 
-- [requests_test.dart](flutter/test/requests_test.dart)：统一工具入口、混合列表和活动筛选、关联详情、底层连接关闭确认、历史保留、同名远端的会话隔离、HAR 选中 ID、本机设置修订、旧记录设置清理、无改写横幅/抓包日志入口、端口、启动确认及后台轮询/迟到结果。MITM 域名覆盖空域名、有序域名/排除项选择；证书测试检查无配置时从抓包设置经 MITM 页进入证书、明确生成、取消导出、活跃 MITM 禁止重生成、远程切换和信任刷新。其他回归包括停止抓取时的历史分页与搜索重置、TCP/WebSocket 详情、方向正文、父记录跳转、活跃流 Text/Hex/Base64 注入及定向取消、失败草稿保留、流完成/导出限制、raw TCP 设置、既有 socket 元数据、报文菜单、字段/Cookie 复制、正文格式及 Unicode 分页、完整正文/任意字节限制和超过旧条数范围的搜索导出；历史列表检查“显示更多”可实际点击，正文检查原生翻页、页内复制、失败重试及会话切换。资源页另检查导入、取消、修订失败和远程会话禁用。详情的滚动查找限定在当前详情页内，目标尚未由列表构建时先滚动，不对空查找调用 `.last`，以保留关联请求、连接过期及滚动后标题边界的实际断言。
+- [requests_test.dart](flutter/test/requests_test.dart)：统一工具入口、混合列表和活动筛选、关联详情、sing-box 叶节点优先链路反序（`forwardConnectionChain`）与按当前会话 `proxyGroups` 补充跳点信息、普通连接生命周期时间线与本机抓包 `httpdebug` 分阶段时间线（含远程会话隔离）、底层连接关闭确认、历史保留、同名远端的会话隔离、HAR 选中 ID、本机设置修订、旧记录设置清理、无改写横幅/抓包日志入口、端口、启动确认及后台轮询/迟到结果。MITM 域名覆盖空域名、有序域名/排除项选择；证书测试检查无配置时从抓包设置经 MITM 页进入证书、明确生成、取消导出、活跃 MITM 禁止重生成、远程切换和信任刷新。其他回归包括停止抓取时的历史分页与搜索重置、TCP/WebSocket 详情、方向正文、父记录跳转、活跃流 Text/Hex/Base64 注入及定向取消、失败草稿保留、流完成/导出限制、raw TCP 设置、既有 socket 元数据、报文菜单、字段/Cookie 复制、正文格式及 Unicode 分页、完整正文/任意字节限制和超过旧条数范围的搜索导出；历史列表检查“显示更多”可实际点击，正文检查原生翻页、页内复制、失败重试及会话切换。资源页另检查导入、取消、修订失败和远程会话禁用。详情的滚动查找限定在当前详情页内，目标尚未由列表构建时先滚动，不对空查找调用 `.last`，以保留关联请求、连接过期及滚动后标题边界的实际断言。
 - 滚动边界：配置页面和共享表单将滚动视口放在共享标题下方，测试核对配置页 320 宽、1.3 倍字号深色主题，以及抓包设置 360 宽浅色/1.4 倍深色、800 宽浅色的滚动前后几何位置。窄屏、大字号深色及宽屏测试运行后将截图写入 `build/screenshots/requests/`，包含独立配置（如 `independent-mitm-config.png`、`independent-scripts-cron.png`）、请求设置、证书、统一列表、关联记录、分页按钮及报文详情。
 - [注入布局用例](flutter/test/requests_test.dart) 使用英文与桥接替身，覆盖 TCP/WebSocket 在 320×568、1.8 倍系统字号深色和 800×1000、1.0 倍浅色下的选项触达、编辑及固定发送/取消动作，并核对组件实际字号遵循 1.4 上限；同一入口生成四张方向消息详情截图及十二张注入控件、草稿和进行中截图，保存于 `build/screenshots/requests/`。
 - [replay_breakpoints_test.dart](flutter/test/replay_breakpoints_test.dart)：使用桥接替身检查重放只提交改动字段并打开新记录、替换请求头与正文、被拒绝时保留草稿、未改动时不带选项以及按请求 ID 取消；远程会话不调用重放和断点桥接；请求列表的暂停计数与菜单入口；规则的添加、编辑、停用和删除；暂停请求只提交改动字段，未改动消息原样继续及正文格式就地切换，响应状态码校验与流式正文不可编辑，中止前确认、决定被拒绝时停留，以及消息已消失时重试。
@@ -324,6 +324,8 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 - [captured_body_test.dart](flutter/test/captured_body_test.dart)：详情内完整正文查看、自动内容识别、Form/Multipart/SSE 结构化视图与原文切换、显示方式与原文/派生复制、原页历史和字节来源、二进制行懒加载、图片缩放/失败回退、文本横向滚动与折行；活动正文的末页追加、读取器复用、完成停轮询、迟到详情/分页以及写入追平后清除截断。完整跨页图片检查文件读取和解码尺寸；完整 JSON/Protobuf/gRPC 检查派生 UTF-8 页、独立偏移/页码、原计数和原页复制不变，以及首页识别在分页中保持、实际内容与 MIME 不一致时的显示和未知二进制回退。取消用例覆盖后台/返回前台的派生页恢复、覆盖页面、销毁、直接远程切换和同帧远程往返，确认关闭发生在迟到结果前且恢复使用新读取器；失败保留原页并可重试。窄屏大字号布局和图片交互截图由统一测试工作流生成，使用保存正文的桥接替身，不作为实机验收。
 
 ### 当前验证记录
+
+2026-12-12 仪表盘 IP 质量评分/展示补齐、非圆形四叶草 Twemoji 国旗徽章及连接/请求 sing-box 链路与时间线轨道的工作树基于 `e5a98d2b`（提交于 `f032f93e` 之后）。本机仅执行 `git diff --check`、`python3 tools/verify_newui.py` 与源码/文档静态核对；该工作树尚未提交推送或运行 GitHub Actions、Flutter 分析/测试、AAR 构建及实机视觉验收，下方历史运行结果不覆盖本次未提交改动。
 
 2026-12-12 上游同步核对补齐工作树基于 `f032f93e46b9fef524b61e9cf826fcc0e9af54b7`，更新 [about.dart](flutter/lib/pages/about.dart) 的 FlClash/prism_ui 版本与链接、对齐 [flclash-manifest.json](flutter/flclash-manifest.json) 的 19 项 `supportingSources` 哈希与适配说明，以及同步文档。本机仅执行 `git diff --check`、`python3 tools/verify_newui.py`、来源清单上游 SHA-256 逐项核验和文档链接检查；该工作树尚未运行 Actions、Flutter 分析/测试、AAR 构建或实机视觉验收，下方历史运行结果不覆盖未提交改动。
 

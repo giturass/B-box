@@ -1,6 +1,6 @@
 import '../widgets.dart';
 
-enum DashboardChipTone { idle, ok, warn }
+enum DashboardChipTone { idle, ok, warn, error }
 
 class DashboardChip extends StatelessWidget {
   const DashboardChip({
@@ -23,6 +23,7 @@ class DashboardChip extends StatelessWidget {
       DashboardChipTone.idle => (SurfaceLevel.block.colorOf(colorScheme), colorScheme.onSurfaceVariant),
       DashboardChipTone.ok => (colorScheme.successFill, colorScheme.onSuccessFill),
       DashboardChipTone.warn => (colorScheme.warningFill, colorScheme.onWarningFill),
+      DashboardChipTone.error => (colorScheme.errorFill, colorScheme.onErrorFill),
     };
     return Container(
       height: large ? 28 : 24,

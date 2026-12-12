@@ -35,6 +35,7 @@ Widget _frame(_Scenario scenario, GlobalKey boundary, Widget child, BoxControlle
   BoxScope(controller: box, child: PrismApp(
     locale: Locale(scenario.locale), supportedLocales: const [Locale('en'), Locale('zh')],
     localizationsDelegates: const [BoxUiDelegate(), GlobalWidgetsLocalizations.delegate],
+    emojiFont: (family: FontFamily.twEmoji.value, pattern: emojiPattern),
     theme: ThemeData(fontFamily: 'Roboto', fontFamilyFallback: const ['BboxStatusCJK'],
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff007aff),
         brightness: scenario.dark ? Brightness.dark : Brightness.light)),
@@ -66,6 +67,8 @@ void main() {
   setUpAll(() async {
     final cjk = await File('test/support/fonts/NotoSansSC-status.ttf').readAsBytes();
     await (FontLoader('BboxStatusCJK')..addFont(Future.value(ByteData.sublistView(cjk)))).load();
+    final emoji = await File('assets/fonts/Twemoji.Mozilla.ttf').readAsBytes();
+    await (FontLoader(FontFamily.twEmoji.value)..addFont(Future.value(ByteData.sublistView(emoji)))).load();
     final root = Platform.environment['FLUTTER_ROOT'];
     if (root == null) return;
     final font = File('$root/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf');
@@ -109,12 +112,26 @@ void main() {
             return {'ip': scenario.ip, 'country': scenario.country, 'ipSource': 'www.cloudflare.com'};
           case 'dashboard.qualityCache.get':
             if (scenario.pendingQuality || scenario.failQuality) return null;
-            return {'quality': {'ip': scenario.ip, 'source': 'identMe', 'type': scenario.type.name,
-              'organization': scenario.organization, 'asn': scenario.asn,
-              'isTor': scenario.level == reference.IpQualityLevel.risky},
-              'checkedAt': DateTime.now().millisecondsSinceEpoch};
+            return {
+              'quality': {
+                'ip': scenario.ip,
+                'type': scenario.type.name,
+                'reports': [
+                  {
+                    'source': 'ipLocate',
+                    'vpn': false,
+                    'proxy': false,
+                    'tor': scenario.level == reference.IpQualityLevel.risky,
+                    'abuser': false,
+                  },
+                ],
+                'organization': scenario.organization,
+                'asn': scenario.asn,
+              },
+              'checkedAt': DateTime.now().millisecondsSinceEpoch,
+            };
           case 'dashboard.probe.get':
-            if (scenario.pendingQuality && Uri.parse(json(call.arguments)['url'] as String).host == 'ident.me') return qualityReply.future;
+            if (scenario.pendingQuality && Uri.parse(json(call.arguments)['url'] as String).host == 'iplocate.io') return qualityReply.future;
             return {'status': 503, 'body': ''};
           case 'dashboard.probe.close':
             final error = PlatformException(code: 'cancelled', message: 'Operation cancelled');
@@ -148,6 +165,8 @@ void main() {
       if (scenario.name == 'zh-light-business') {
         expect(find.text('质量 优').hitTestable(), findsOneWidget);
         expect(find.text('商业').hitTestable(), findsOneWidget);
+        expect(find.text('GB'), findsNothing);
+        expect(find.byType(EmojiText), findsOneWidget);
       }
       if (scenario.name == 'ipv6') {
         expect(tester.widget<Text>(find.text(scenario.ip)).overflow, TextOverflow.ellipsis);

@@ -13,6 +13,7 @@ import '../common/stream_messages.dart';
 import '../common/tls_inspector.dart';
 import '../components/capture_poll.dart';
 import '../components/captured_body.dart';
+import '../components/connection_rail.dart';
 import '../components/connection_record.dart';
 import '../components/data_subscription.dart';
 import '../components/form.dart';
@@ -796,13 +797,14 @@ class _Capture {
       request['bodyTruncated'] != true && request['headersTruncated'] != true &&
       rows(request['trailers']).isEmpty && request['trailersTruncated'] != true;
 
+  List<String> get packages => (metadata['packages'] as List? ?? const [])
+      .map((item) => item.toString().trim())
+      .where((item) => item.isNotEmpty)
+      .toList();
+
   /// Non-empty metadata rows complementing the hero summary card.
-  Map<String, dynamic> get detailMetadata {
+  Map<String, dynamic> detailMetadata({bool includeRoute = true}) {
     final original = detail?['originalUrl'], socket = json(metadata['socket']);
-    final packages = (metadata['packages'] as List? ?? const [])
-        .map((item) => item.toString())
-        .where((item) => item.isNotEmpty)
-        .join(', ');
     final result = <String, dynamic>{};
     void put(String key, dynamic value) {
       if (value == null) return;
@@ -811,9 +813,11 @@ class _Capture {
     }
     if (streamMessage) put('Direction', _directionLabel(direction));
     if (websocket) put('Message type', metadata['opcode'] == 2 ? 'Binary message' : 'Text message');
-    put(original != null ? 'Original outbound' : 'Outbound', metadata['outbound']);
-    put(original != null ? 'Original rule matched' : 'Rule matched', metadata['rule']);
-    put('App', packages);
+    if (includeRoute) {
+      put(original != null ? 'Original outbound' : 'Outbound', metadata['outbound']);
+      put(original != null ? 'Original rule matched' : 'Rule matched', metadata['rule']);
+      put('App', packages.join(', '));
+    }
     put('Source', metadata['source']);
     put('Destination', metadata['destination']);
     put('Connection ID', connectionId);
@@ -1693,7 +1697,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
             ? _tlsPart(capture.tlsInspection!)
           : _part == 'Messages' && capture.streamParent
             ? _messagesPart(box, capture, connection)
-            : _messagePart(box, capture)),
+            : _messagePart(box, capture, connection)),
       ],
     ]);
   }
@@ -1992,24 +1996,43 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
   }
 
   List<Widget> _connectionPart(_Capture capture, Json? connection, bool present) {
-    final fallbackRows = capture.detailMetadata;
+    final fallbackRows = capture.detailMetadata(includeRoute: false);
     return [
       const SizedBox(height: 8),
       if (connection != null) ConnectionInfo(connection: connection, present: present)
-      else generateSection(title: context.tr('Connection'), items: [
-        if (fallbackRows.isEmpty) ...[
-          if (capture.protocol.isNotEmpty) DetailRow.text(title: context.tr('Protocol'), value: capture.protocol),
-          if (capture.startedAt != null && capture.startedAt! > 0)
-            DetailRow.text(title: context.tr('Created'), value: localDate(capture.startedAt)),
-        ] else
-          for (final row in fallbackRows.entries)
-            DetailRow.text(
-              title: context.tr(row.key),
-              value: _summaryValue(row.key, row.value),
-              stacked: _stackedRows.contains(row.key),
-              monospace: _monospaceRows.contains(row.key),
-            ),
-      ], footer: context.tr('The original connection is no longer in recent history. Saved request information remains available.')),
+      else ...[
+        CapturePathSection(
+          packages: capture.packages,
+          uid: capture.metadata['uid'],
+          rule: (capture.metadata['rule']?.toString() ?? '').trim(),
+          outbound: (capture.metadata['outbound']?.toString() ?? '').trim(),
+          original: capture.originalUrl.isNotEmpty,
+        ),
+        CaptureTimeline(
+          startedAt: capture.startedAt,
+          durationMs: capture.durationMs,
+          timings: capture.timings,
+          tlsBadge: capture.tlsInspection?.summaryBadge ?? '',
+          status: capture.status,
+          errorText: capture.errorText,
+          complete: capture.complete,
+          streamActive: capture.streamActive,
+        ),
+        generateSection(title: context.tr('Connection'), items: [
+          if (fallbackRows.isEmpty) ...[
+            if (capture.protocol.isNotEmpty) DetailRow.text(title: context.tr('Protocol'), value: capture.protocol),
+            if (capture.startedAt != null && capture.startedAt! > 0)
+              DetailRow.text(title: context.tr('Created'), value: localDate(capture.startedAt)),
+          ] else
+            for (final row in fallbackRows.entries)
+              DetailRow.text(
+                title: context.tr(row.key),
+                value: _summaryValue(row.key, row.value),
+                stacked: _stackedRows.contains(row.key),
+                monospace: _monospaceRows.contains(row.key),
+              ),
+        ], footer: context.tr('The original connection is no longer in recent history. Saved request information remains available.')),
+      ],
       _RelatedRequests(connectionId: capture.connectionId, connection: connection, currentId: widget.id),
     ];
   }
@@ -2128,7 +2151,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ),
   ];
 
-  List<Widget> _messagePart(BoxController box, _Capture capture) {
+  List<Widget> _messagePart(BoxController box, _Capture capture, Json? connection) {
     final response = capture.streamMessage ? capture.direction == 'server' : _part == 'Response';
     final message = capture.message(response: response);
     final colors = context.colorScheme;
@@ -2164,7 +2187,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         onTap: () => _selectPart('Connection'),
       ),
     ];
-    final metadataRows = capture.detailMetadata;
+    final metadataRows = capture.detailMetadata(includeRoute: false);
     final summaryItems = <Widget>[
       ...topQuickLinks,
       for (final row in metadataRows.entries) DetailRow.text(
@@ -2177,13 +2200,31 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     final showSummary = _part != 'Cookies' && (response || capture.domainOnly || capture.streamMessage);
     final showHttpOverview = !capture.domainOnly && !capture.stream && _part != 'Cookies';
     return [
+      if (showSummary) CapturePathSection(
+        packages: capture.packages,
+        uid: capture.metadata['uid'],
+        rule: (capture.metadata['rule']?.toString() ?? '').trim(),
+        outbound: (capture.metadata['outbound']?.toString() ?? '').trim(),
+        original: capture.originalUrl.isNotEmpty,
+        connection: connection,
+      ),
       if (showSummary && summaryItems.isNotEmpty) Padding(
         padding: const EdgeInsets.only(top: 8),
         child: generateGroup(summaryItems),
       ),
-      if (capture.domainOnly)
-        Padding(padding: const EdgeInsets.all(12), child: Text(context.tr('No HTTP message was captured for this connection')))
-      else if (_part == 'Cookies') ...[
+      if (capture.domainOnly) ...[
+        CaptureTimeline(
+          startedAt: capture.startedAt,
+          durationMs: capture.durationMs,
+          timings: capture.timings,
+          tlsBadge: capture.tlsInspection?.summaryBadge ?? '',
+          status: capture.status,
+          errorText: capture.errorText,
+          complete: capture.complete,
+          streamActive: capture.streamActive,
+        ),
+        Padding(padding: const EdgeInsets.all(12), child: Text(context.tr('No HTTP message was captured for this connection'))),
+      ] else if (_part == 'Cookies') ...[
         Padding(padding: const EdgeInsets.only(top: 8), child: _cookiesOverview(capture)),
         _cookies(capture.request, false),
         _cookies(capture.message(response: true), true),
@@ -2193,6 +2234,16 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
           child: _messageOverview(capture, message, response),
         ),
         if (!capture.stream && response) _timingSection(capture),
+        if (!capture.stream && response) CaptureTimeline(
+          startedAt: capture.startedAt,
+          durationMs: capture.durationMs,
+          timings: capture.timings,
+          tlsBadge: capture.tlsInspection?.summaryBadge ?? '',
+          status: capture.status,
+          errorText: capture.errorText,
+          complete: capture.complete,
+          streamActive: capture.streamActive,
+        ),
         if (!capture.stream && !response) _queryParams(capture.request),
         if (!capture.stream) _headers(message, response),
         if (!capture.stream) _jwtSection(message, capture.preview(response: response), response),

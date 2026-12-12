@@ -6,8 +6,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/ip_probe.dart';
 
 const _ip = '203.0.113.9';
-const _quality = IpQuality(ip: _ip, source: IpQualitySource.identMe,
-  type: IpType.business, organization: 'Example Business', asn: 64500);
+const _quality = IpQuality(
+  ip: _ip,
+  type: IpType.business,
+  reports: [
+    IpSourceReport(
+      source: IpQualitySource.ipLocate,
+      vpn: false,
+      proxy: false,
+      tor: false,
+      abuser: false,
+    ),
+  ],
+  organization: 'Example Business',
+  asn: 64500,
+);
 
 class _Cache {
   DateTime now = DateTime.utc(2026, 10, 28);
@@ -23,7 +36,18 @@ class _Cache {
 
 FakeIpProbe _probe({bool fail = false, Duration delay = Duration.zero}) {
   final probe = FakeIpProbe(fail ? {} : {
-    'ident.me': probeOk({'ip': _ip, 'type': 'business', 'aso': 'Example Business', 'asn': 64500}, delay),
+    'iplocate.io': probeOk({
+      'ip': _ip,
+      'company': {'name': 'Example Business', 'type': 'business'},
+      'asn': {'asn': 'AS64500', 'name': 'Example Business', 'type': 'business'},
+      'privacy': {
+        'is_vpn': false,
+        'is_proxy': false,
+        'is_tor': false,
+        'is_abuser': false,
+        'is_hosting': false,
+      },
+    }, delay),
   });
   addTearDown(probe.close);
   return probe;
@@ -67,14 +91,23 @@ void main() {
     expect(record.checkedAt.millisecondsSinceEpoch, cache.now.millisecondsSinceEpoch);
   });
 
-  for (final invalid in ['future timestamp', 'different IP', 'corrupt record']) {
+  for (final invalid in ['future timestamp', 'different IP', 'legacy record', 'corrupt record']) {
     test('ignores a persisted $invalid', () async {
       final cache = _Cache();
       cache.disk[_ip] = switch (invalid) {
         'future timestamp' => IpQualityRecord(_quality, cache.now.add(const Duration(seconds: 1))).toJson(),
         'different IP' => IpQualityRecord(
-          const IpQuality(ip: '198.51.100.1', source: IpQualitySource.identMe, type: IpType.hosting),
-          cache.now).toJson(),
+          const IpQuality(
+            ip: '198.51.100.1',
+            type: IpType.hosting,
+            reports: [IpSourceReport(source: IpQualitySource.ipLocate)],
+          ),
+          cache.now,
+        ).toJson(),
+        'legacy record' => {
+          'quality': {'ip': _ip, 'source': 'identMe', 'type': 'business', 'organization': 'Legacy Org', 'asn': 64500},
+          'checkedAt': cache.now.millisecondsSinceEpoch,
+        },
         _ => {'quality': {}, 'checkedAt': 1},
       };
       final probe = _probe();

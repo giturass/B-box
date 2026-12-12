@@ -1,4 +1,4 @@
-// Adapted from FlClash v0.9.3 test/common/ip_quality_test.dart (GPL-3.0).
+// Adapted from FlClash v0.9.6-pre.3+1 test/common/ip_quality_test.dart (GPL-3.0).
 import 'package:b_box_ui/common/ip_probe.dart';
 import 'package:b_box_ui/common/ip_quality.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,14 +25,13 @@ _Reply _status(int status) =>
 
 ({FakeIpProbe adapter, Future<IpQuality> result}) _lookup(
   Map<String, _Reply> replies, {
-  Duration? timeout,
-  Duration hedge = const Duration(seconds: 1),
+  Duration timeout = const Duration(seconds: 8),
 }) {
   final adapter = FakeIpProbe(replies);
   addTearDown(adapter.close);
   return (
     adapter: adapter,
-    result: lookupIpQuality(adapter, _ip, timeout: timeout, hedge: hedge),
+    result: lookupIpQuality(adapter, _ip, timeout: timeout),
   );
 }
 
@@ -48,8 +47,8 @@ void main() {
       },
       const IpQuality(
         ip: _ip,
-        source: IpQualitySource.identMe,
         type: IpType.residential,
+        reports: [IpSourceReport(source: IpQualitySource.identMe)],
         organization: 'Example Broadband',
         asn: 64500,
       ),
@@ -66,11 +65,12 @@ void main() {
       },
       const IpQuality(
         ip: _ip,
-        source: IpQualitySource.ipApiCom,
         type: IpType.hosting,
+        reports: [
+          IpSourceReport(source: IpQualitySource.ipApiCom, proxy: true),
+        ],
         organization: 'Example Cloud',
         asn: 64501,
-        isProxy: true,
       ),
     ),
     IpQualitySource.ipQuery: (
@@ -88,11 +88,17 @@ void main() {
       },
       const IpQuality(
         ip: _ip,
-        source: IpQualitySource.ipQuery,
         type: IpType.mobile,
+        reports: [
+          IpSourceReport(
+            source: IpQualitySource.ipQuery,
+            vpn: false,
+            proxy: false,
+            tor: true,
+          ),
+        ],
         organization: 'Example Mobile',
         asn: 64502,
-        isTor: true,
       ),
     ),
     IpQualitySource.ipLocate: (
@@ -110,8 +116,16 @@ void main() {
       },
       const IpQuality(
         ip: _ip,
-        source: IpQualitySource.ipLocate,
         type: IpType.hosting,
+        reports: [
+          IpSourceReport(
+            source: IpQualitySource.ipLocate,
+            vpn: false,
+            proxy: false,
+            tor: false,
+            abuser: false,
+          ),
+        ],
         organization: 'Example Leasing',
         asn: 64503,
       ),
@@ -130,17 +144,26 @@ void main() {
             'vpn': true,
             'tor': false,
             'hosting': false,
+            'compromised': false,
+            'scraper': false,
             'risk': 0,
           },
         },
       },
       const IpQuality(
         ip: _ip,
-        source: IpQualitySource.proxyCheck,
         type: IpType.business,
+        reports: [
+          IpSourceReport(
+            source: IpQualitySource.proxyCheck,
+            vpn: true,
+            proxy: false,
+            tor: false,
+            abuser: false,
+          ),
+        ],
         organization: 'Example Business',
         asn: 64504,
-        isVpn: true,
       ),
     ),
     IpQualitySource.ipApiIs: (
@@ -157,19 +180,25 @@ void main() {
       },
       const IpQuality(
         ip: _ip,
-        source: IpQualitySource.ipApiIs,
         type: IpType.hosting,
+        reports: [
+          IpSourceReport(
+            source: IpQualitySource.ipApiIs,
+            vpn: false,
+            proxy: false,
+            tor: true,
+            abuser: true,
+          ),
+        ],
         organization: 'VPS ACE',
         asn: 36352,
-        isTor: true,
-        isAbuser: true,
       ),
     ),
   };
 
   for (final MapEntry(key: source, value: (body, expected))
       in samples.entries) {
-    test('reads the type and flags from ${source.label}', () async {
+    test('reads the type and report from ${source.label}', () async {
       final lookup = _lookup({_hosts[source]!: _ok(body)});
       expect(await lookup.result, expected);
     });
@@ -191,21 +220,24 @@ void main() {
     );
   });
 
-  test('adds no fixed timeout to sources', () async {
+  test('applies an eight-second default timeout to every source', () async {
     final lookup = _lookup({});
     await expectLater(lookup.result, throwsA(isA<IpQualityLookupException>()));
-    expect(lookup.adapter.timeouts, everyElement(isNull));
+    expect(lookup.adapter.timeouts, everyElement(const Duration(seconds: 8)));
   });
 
   test('user cancellation stops the lookup without launching later waves', () async {
     final lookup = _lookup({
-      'ident.me': _ok({'ip': _ip, 'type': 'isp'}, const Duration(seconds: 2)),
+      'iplocate.io': _ok(
+        {'company': {'type': 'business'}},
+        const Duration(seconds: 2),
+      ),
     });
     final assertion = expectLater(lookup.result, throwsA(isA<IpProbeCancelled>()));
     lookup.adapter.cancel();
     await assertion;
     expect(lookup.adapter.requested, hasLength(3));
-    expect(lookup.adapter.cancelledHosts, contains('ident.me'));
+    expect(lookup.adapter.cancelledHosts, contains('iplocate.io'));
   });
 
   test('a string flag is not treated as a declared hosting type', () async {
@@ -214,136 +246,172 @@ void main() {
     });
     final quality = await lookup.result;
     expect(quality.type, IpType.residential);
-    expect(quality.isTor, false);
-    expect(lookup.adapter.requested, hasLength(6));
+    expect(quality.reports, const [IpSourceReport(source: IpQualitySource.ipQuery)]);
+    expect(quality.score, isNull);
+    expect(quality.level, isNull);
+    expect(lookup.adapter.requested, hasLength(3));
   });
 
   test('malformed JSON remains a failed source', () async {
-    final lookup = _lookup({'ident.me': _ok('<html>captcha</html>')});
-    await expectLater(lookup.result, throwsA(isA<IpQualityLookupException>().having(
-      (error) => error.failures.first,
-      'first failure',
-      (source: IpQualitySource.identMe, status: IpQualitySourceStatus.failed),
-    )));
+    final lookup = _lookup({'iplocate.io': _ok('<html>captcha</html>')});
+    await expectLater(
+      lookup.result,
+      throwsA(
+        isA<IpQualityLookupException>().having(
+          (error) => error.failures,
+          'failures',
+          contains((
+            source: IpQualitySource.ipLocate,
+            status: IpQualitySourceStatus.failed,
+          )),
+        ),
+      ),
+    );
   });
 
-  for (final (type, tor, abuser, expected) in [
-    (IpType.residential, false, false, IpQualityLevel.good),
-    (IpType.mobile, false, false, IpQualityLevel.good),
-    (IpType.business, false, false, IpQualityLevel.good),
-    (IpType.hosting, false, false, IpQualityLevel.normal),
-    (IpType.residential, true, false, IpQualityLevel.risky),
-    (IpType.hosting, false, true, IpQualityLevel.risky),
-  ]) {
-    test('quality rules and serialization: $type, tor=$tor, abuser=$abuser', () {
-      final quality = IpQuality(ip: _ip, source: IpQualitySource.ipLocate,
-        type: type, isVpn: true, isTor: tor, isAbuser: abuser);
-      expect(quality.level, expected, reason: 'A VPN flag alone does not mean risky.');
-      expect(IpQuality.fromJson(quality.toJson()), quality);
-    });
-  }
-
-  test(
-    'takes the first source that states a type and cancels the rest',
-    () async {
-      final lookup = _lookup({
-        'ip-api.com': _ok({
-          'status': 'success',
-          'hosting': false,
-          'mobile': false,
-        }, const Duration(milliseconds: 10)),
-        'ident.me': _ok({
-          'ip': _ip,
-          'type': 'business',
-        }, const Duration(milliseconds: 40)),
-        'api.ipquery.io': _ok({
-          'risk': {'is_datacenter': true},
-        }, const Duration(seconds: 1)),
-      });
-
-      final quality = await lookup.result;
-
-      expect(quality.source, IpQualitySource.identMe);
-      expect(quality.type, IpType.business);
-      await pumpEventQueue();
-      expect(lookup.adapter.cancelledHosts, contains('api.ipquery.io'));
-      expect(
-        lookup.adapter.requested.map((uri) => uri.host),
-        isNot(contains('iplocate.io')),
-      );
-    },
-  );
-
-  test('asks the later waves only while the earlier ones fail', () async {
+  test('waits for every source in the scoring wave and merges reports', () async {
     final lookup = _lookup({
       'iplocate.io': _ok({
-        'company': {'type': 'hosting'},
+        'asn': {'asn': 'AS64503', 'name': 'Locate ISP', 'type': 'business'},
+        'company': {'name': 'Locate Corp', 'type': 'business'},
+        'privacy': {
+          'is_vpn': true,
+          'is_proxy': false,
+          'is_tor': false,
+          'is_abuser': false,
+          'is_hosting': false,
+        },
+      }, const Duration(milliseconds: 40)),
+      'api.ipquery.io': _ok({
+        'isp': {'asn': 'AS64502', 'org': 'Query Cloud'},
+        'risk': {
+          'is_datacenter': true,
+          'is_mobile': false,
+          'is_vpn': false,
+          'is_proxy': false,
+          'is_tor': false,
+        },
+      }, const Duration(milliseconds: 10)),
+      'proxycheck.io': _ok({
+        'status': 'ok',
+        _ip: {
+          'network': {
+            'asn': 'AS64504',
+            'organisation': 'ProxyCheck Org',
+            'type': 'Residential',
+          },
+          'detections': {
+            'vpn': true,
+            'proxy': true,
+            'tor': false,
+            'hosting': false,
+            'compromised': true,
+            'scraper': false,
+          },
+        },
+      }, const Duration(milliseconds: 20)),
+    });
+
+    final quality = await lookup.result;
+
+    expect(
+      lookup.adapter.requested.map((uri) => uri.host),
+      unorderedEquals(['iplocate.io', 'api.ipquery.io', 'proxycheck.io']),
+    );
+    expect(quality.type, IpType.hosting);
+    expect(quality.organization, 'Locate Corp');
+    expect(quality.asn, 64503);
+    expect(quality.reports, hasLength(3));
+    expect(quality.tallyOf(IpFlag.vpn), (hits: 2, reporters: 3));
+    expect(quality.tallyOf(IpFlag.proxy), (hits: 1, reporters: 3));
+    expect(quality.tallyOf(IpFlag.tor), (hits: 0, reporters: 3));
+    expect(quality.tallyOf(IpFlag.abuser), (hits: 1, reporters: 2));
+    // 100 - 25 (hosting) - 10 (2/3 vpn) - 7 (1/3 proxy) - 55 (abuser) = 3.
+    expect(quality.score, 3);
+    expect(quality.level, IpQualityLevel.risky);
+    expect(IpQuality.fromJson(quality.toJson()), quality);
+  });
+
+  test('asks the fallback wave only when the scoring wave yields no type', () async {
+    final lookup = _lookup({
+      'ident.me': _ok({'ip': _ip, 'type': 'business', 'aso': 'Fallback Org', 'asn': 64510}),
+    });
+
+    final quality = await lookup.result;
+
+    expect(quality.type, IpType.business);
+    expect(quality.organization, 'Fallback Org');
+    expect(quality.asn, 64510);
+    expect(quality.score, isNull);
+    expect(quality.level, isNull);
+    expect(lookup.adapter.requested, hasLength(6));
+  });
+
+  test('falls back to an inferred residential type when no source states one', () async {
+    final lookup = _lookup({
+      'ip-api.com': _ok({
+        'status': 'success',
+        'isp': 'Example Broadband',
+        'hosting': false,
+        'mobile': false,
+        'proxy': false,
       }),
     });
 
     final quality = await lookup.result;
 
-    expect(quality.source, IpQualitySource.ipLocate);
-    expect(
-      lookup.adapter.requested.map((uri) => uri.host),
-      unorderedEquals([
-        'ident.me',
-        'ip-api.com',
-        'api.ipquery.io',
-        'iplocate.io',
-      ]),
-    );
+    expect(quality.type, IpType.residential);
+    expect(quality.organization, 'Example Broadband');
+    expect(quality.score, isNull);
+    expect(lookup.adapter.requested, hasLength(6));
   });
 
-  test(
-    'asks the next wave after the hedge while the first is silent',
-    () async {
-      final lookup = _lookup({
-        'ident.me': _ok({'ip': _ip, 'type': 'isp'}, const Duration(seconds: 2)),
-        'iplocate.io': _ok({
-          'company': {'type': 'business'},
-        }, const Duration(milliseconds: 10)),
-      }, hedge: const Duration(milliseconds: 50));
+  for (final (type, vpn, proxy, tor, abuser, expectedScore, expectedLevel) in [
+    (IpType.residential, false, false, false, false, 100, IpQualityLevel.good),
+    (IpType.mobile, false, false, false, false, 100, IpQualityLevel.good),
+    (IpType.business, false, false, false, false, 90, IpQualityLevel.good),
+    (IpType.hosting, false, false, false, false, 75, IpQualityLevel.normal),
+    (IpType.residential, true, false, false, false, 85, IpQualityLevel.good),
+    (IpType.business, true, true, false, false, 55, IpQualityLevel.normal),
+    (IpType.residential, false, false, true, false, 30, IpQualityLevel.risky),
+    (IpType.hosting, false, false, false, true, 20, IpQualityLevel.risky),
+    (IpType.hosting, true, true, true, true, 0, IpQualityLevel.risky),
+  ]) {
+    test(
+      'scoring and serialization: $type vpn=$vpn proxy=$proxy tor=$tor abuser=$abuser',
+      () {
+        final quality = IpQuality(
+          ip: _ip,
+          type: type,
+          reports: [
+            IpSourceReport(
+              source: IpQualitySource.ipLocate,
+              vpn: vpn,
+              proxy: proxy,
+              tor: tor,
+              abuser: abuser,
+            ),
+          ],
+        );
+        expect(quality.score, expectedScore);
+        expect(quality.level, expectedLevel);
+        expect(IpQuality.fromJson(quality.toJson()), quality);
+      },
+    );
+  }
 
-      final quality = await lookup.result;
-
-      expect(quality.source, IpQualitySource.ipLocate);
-      await pumpEventQueue();
-      expect(lookup.adapter.cancelledHosts, contains('ident.me'));
-    },
-  );
-
-  test(
-    'falls back to an inferred type once every source has answered',
-    () async {
-      final lookup = _lookup(
-        {
-          'ip-api.com': _ok({
-            'status': 'success',
-            'isp': 'Example Broadband',
-            'hosting': false,
-            'mobile': false,
-          }),
-          'api.ipquery.io': _ok({
-            'risk': {'is_datacenter': false, 'is_mobile': false},
-          }),
-          'ident.me': _ok({
-            'ip': _ip,
-            'type': 'isp',
-          }, const Duration(seconds: 2)),
-        },
-        hedge: const Duration(milliseconds: 10),
-        timeout: const Duration(milliseconds: 100),
-      );
-
-      final quality = await lookup.result;
-
-      expect(quality.source, IpQualitySource.ipApiCom);
-      expect(quality.type, IpType.residential);
-      expect(quality.organization, 'Example Broadband');
-      expect(lookup.adapter.requested, hasLength(6));
-    },
-  );
+  test('rejects legacy cached JSON without source reports', () {
+    expect(
+      () => IpQuality.fromJson({
+        'ip': _ip,
+        'source': 'identMe',
+        'type': 'business',
+        'organization': 'Legacy Org',
+        'asn': 64500,
+      }),
+      throwsA(isA<FormatException>()),
+    );
+  });
 
   test('lists why each source failed when none determines a type', () async {
     final lookup = _lookup({
@@ -362,33 +430,36 @@ void main() {
     await expectLater(
       lookup.result,
       throwsA(
-        isA<IpQualityLookupException>()
-            .having((error) => error.failures, 'failures', [
-              (
-                source: IpQualitySource.identMe,
-                status: IpQualitySourceStatus.ipMismatch,
-              ),
-              (
-                source: IpQualitySource.ipApiCom,
-                status: IpQualitySourceStatus.failed,
-              ),
-              (
-                source: IpQualitySource.ipQuery,
-                status: IpQualitySourceStatus.rateLimited,
-              ),
-              (
-                source: IpQualitySource.ipLocate,
-                status: IpQualitySourceStatus.noType,
-              ),
-              (
-                source: IpQualitySource.proxyCheck,
-                status: IpQualitySourceStatus.rateLimited,
-              ),
-              (
-                source: IpQualitySource.ipApiIs,
-                status: IpQualitySourceStatus.timeout,
-              ),
-            ]),
+        isA<IpQualityLookupException>().having(
+          (error) => error.failures,
+          'failures',
+          [
+            (
+              source: IpQualitySource.identMe,
+              status: IpQualitySourceStatus.ipMismatch,
+            ),
+            (
+              source: IpQualitySource.ipApiCom,
+              status: IpQualitySourceStatus.failed,
+            ),
+            (
+              source: IpQualitySource.ipQuery,
+              status: IpQualitySourceStatus.rateLimited,
+            ),
+            (
+              source: IpQualitySource.ipLocate,
+              status: IpQualitySourceStatus.noType,
+            ),
+            (
+              source: IpQualitySource.proxyCheck,
+              status: IpQualitySourceStatus.rateLimited,
+            ),
+            (
+              source: IpQualitySource.ipApiIs,
+              status: IpQualitySourceStatus.timeout,
+            ),
+          ],
+        ),
       ),
     );
   });

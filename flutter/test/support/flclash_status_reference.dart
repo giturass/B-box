@@ -1,5 +1,5 @@
-// Frozen FlClash v0.9.3 presentation oracle (GPL-3.0).
-// Source revision: be84736605527034689c95bf27828ff27d912c5e.
+// Frozen FlClash v0.9.6-pre.3+1 presentation oracle (GPL-3.0) with B-box's
+// non-circular clover Twemoji country flag adaptation.
 // Extracted from current_outbound.dart, card.dart, style.dart and layout.dart.
 // Provider reads and actions are replaced by fixtures; rendering is retained.
 // Keep independent of B-box's adapted dashboard components.
@@ -346,7 +346,7 @@ class _IpText extends StatelessWidget {
 
 double _chipHeight(bool large) => large ? 28 : 24;
 
-const _chipSkeletonWidths = [48.0, 72.0];
+const _chipSkeletonWidths = [48.0, 48.0];
 
 class _IpChips extends StatelessWidget {
   const _IpChips({
@@ -363,43 +363,64 @@ class _IpChips extends StatelessWidget {
   Widget build(BuildContext context) {
     final quality = this.quality;
     final height = _chipHeight(large);
-    // Chips that do not fit wrap onto a clipped second line; the details
-    // sheet still lists them all.
     return SizedBox(
       height: height,
-      child: ClipRect(
-        child: Wrap(
-          spacing: 6,
-          runSpacing: height,
-          children: switch (quality) {
-            final quality? => [
-              DashboardChip(label: quality.type.label(context), large: large),
-              DashboardChip(
-                label:
-                    '${context.appLocalizations.ipQualityShort} ${quality.level.label(context)}',
-                tone: switch (quality.level) {
-                  IpQualityLevel.good => DashboardChipTone.ok,
-                  IpQualityLevel.normal => DashboardChipTone.idle,
-                  IpQualityLevel.risky => DashboardChipTone.warn,
-                },
-                large: large,
-              ),
-            ],
-            null when loading => [
-              for (final width in _chipSkeletonWidths)
-                SkeletonPill(width: width, height: height),
-            ],
-            null => [
-              DashboardChip(
-                label: context.appLocalizations.ipTypeUnknown,
-                large: large,
-              ),
-            ],
-          },
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: switch (quality) {
+              final quality? => [
+                DashboardChip(
+                  label: quality.type.shortLabel(context),
+                  large: large,
+                ),
+                DashboardChip(
+                  label:
+                      '${context.appLocalizations.ipQualityShort} ${quality.level.label(context)}',
+                  tone: switch (quality.level) {
+                    IpQualityLevel.good => DashboardChipTone.ok,
+                    IpQualityLevel.normal => DashboardChipTone.warn,
+                    IpQualityLevel.risky => DashboardChipTone.error,
+                  },
+                  large: large,
+                ),
+              ],
+              null when loading => [
+                for (final width in _chipSkeletonWidths)
+                  SkeletonPill(width: width, height: height),
+              ],
+              null => [
+                DashboardChip(
+                  label: context.appLocalizations.ipTypeUnknown,
+                  large: large,
+                ),
+              ],
+            },
+          ),
         ),
       ),
     );
   }
+}
+
+String? _flagEmoji(String? code) {
+  if (code == null) return null;
+  final trimmed = code.trim().toUpperCase();
+  if (trimmed.length != 2) return null;
+  final first = trimmed.codeUnitAt(0);
+  final second = trimmed.codeUnitAt(1);
+  if (first < 0x41 || first > 0x5A || second < 0x41 || second > 0x5A) {
+    return null;
+  }
+  return String.fromCharCodes([
+    0x1F1E6 + (first - 0x41),
+    0x1F1E6 + (second - 0x41),
+  ]);
 }
 
 const _spinPeriod = Duration(milliseconds: 1500);
@@ -502,22 +523,34 @@ class _CountryBadgeState extends State<_CountryBadge>
                 ring: _focused ? focusRingSide(colorScheme) : null,
                 child: child,
               ),
-              child: code == null || code.isEmpty
-                  ? GlyphIcon(
-                      AppGlyphs.proxies,
-                      size: size * 0.42,
-                      color: foreground,
-                    )
-                  : Text(
-                      code.toUpperCase(),
-                      maxLines: 1,
-                      style: AppTextStyle.footnote
-                          .of(context, emphasized: true)
-                          .copyWith(
-                            color: foreground,
-                            letterSpacing: 0.04 * AppTextStyle.footnote.size,
-                          ),
+              child: switch (_flagEmoji(code)) {
+                final flag? => Semantics(
+                    label: code!.trim().toUpperCase(),
+                    excludeSemantics: true,
+                    child: MediaQuery.withNoTextScaling(
+                      child: EmojiText(
+                        flag,
+                        maxLines: 1,
+                        style: const TextStyle(fontSize: 22, height: 1),
+                      ),
                     ),
+                  ),
+                null when code != null && code.isNotEmpty => Text(
+                    code.toUpperCase(),
+                    maxLines: 1,
+                    style: AppTextStyle.footnote
+                        .of(context, emphasized: true)
+                        .copyWith(
+                          color: foreground,
+                          letterSpacing: 0.04 * AppTextStyle.footnote.size,
+                        ),
+                  ),
+                _ => GlyphIcon(
+                    AppGlyphs.proxies,
+                    size: size * 0.42,
+                    color: foreground,
+                  ),
+              },
             ),
           ),
         ),
@@ -1131,7 +1164,7 @@ class DashboardCappedRow extends StatelessWidget {
   }
 }
 
-enum DashboardChipTone { idle, ok, warn }
+enum DashboardChipTone { idle, ok, warn, error }
 
 class DashboardChip extends StatelessWidget {
   const DashboardChip({
@@ -1155,6 +1188,7 @@ class DashboardChip extends StatelessWidget {
       DashboardChipTone.idle => (colors.tone, colorScheme.onSurfaceVariant),
       DashboardChipTone.ok => (colors.okContainer, colors.onOkContainer),
       DashboardChipTone.warn => (colors.warnContainer, colors.onWarnContainer),
+      DashboardChipTone.error => (colors.errorContainer, colors.onErrorContainer),
     };
     return Container(
       height: large ? 28 : 24,
@@ -1293,6 +1327,8 @@ class DashboardColors {
     required this.warn,
     required this.warnContainer,
     required this.onWarnContainer,
+    required this.errorContainer,
+    required this.onErrorContainer,
   });
 
   factory DashboardColors.of(BuildContext context) {
@@ -1315,6 +1351,8 @@ class DashboardColors {
       warn: colorScheme.warning,
       warnContainer: colorScheme.warningFill,
       onWarnContainer: colorScheme.onWarningFill,
+      errorContainer: colorScheme.errorFill,
+      onErrorContainer: colorScheme.onErrorFill,
     );
   }
 
@@ -1333,6 +1371,8 @@ class DashboardColors {
   final Color warn;
   final Color warnContainer;
   final Color onWarnContainer;
+  final Color errorContainer;
+  final Color onErrorContainer;
 }
 
 /// Values are the design's CSS shadows. A CSS blur is twice its sigma while
@@ -1485,6 +1525,16 @@ extension IpTypeLabel on IpType {
       IpType.hosting => localizations.ipTypeHosting,
     };
   }
+
+  String shortLabel(BuildContext context) {
+    final localizations = context.appLocalizations;
+    return switch (this) {
+      IpType.residential => localizations.ipTypeResidential,
+      IpType.mobile => localizations.ipTypeMobileShort,
+      IpType.business => localizations.ipTypeBusiness,
+      IpType.hosting => localizations.ipTypeHostingShort,
+    };
+  }
 }
 
 extension IpQualityLevelView on IpQualityLevel {
@@ -1562,8 +1612,10 @@ class _ReferenceStrings {
   String get ipTypeUnknown => chinese ? "类型未知" : "Unknown type";
   String get ipTypeResidential => chinese ? "住宅" : "Residential";
   String get ipTypeMobile => chinese ? "移动网络" : "Mobile network";
+  String get ipTypeMobileShort => chinese ? "移动" : "Mobile";
   String get ipTypeBusiness => chinese ? "商业" : "Business";
   String get ipTypeHosting => chinese ? "机房" : "Data center";
+  String get ipTypeHostingShort => chinese ? "机房" : "DC";
   String get ipQualityGood => chinese ? "优" : "Good";
   String get ipQualityNormal => chinese ? "普通" : "Normal";
   String get ipQualityRisky => chinese ? "风险" : "Risky";

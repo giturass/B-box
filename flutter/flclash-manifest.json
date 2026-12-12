@@ -128,7 +128,47 @@
     "lib/components/status_panel.dart": {
       "source": "lib/views/dashboard/widgets/current_outbound.dart",
       "sourceSHA256": "b728617518b2cfcf2bedb58bb4fecdcb469e36fc49e3498e3a61b79a84046395",
-      "changes": "Mobile header, intrinsic runtime column, caption/figure styles, readable IP fitting, country badge states and decoration clipping retained. Synced to v0.9.6-pre.3+1 with Bloom status card (GlowBackdrop and BloomStartToggle) as default and Classic style switchable via statusCardStyle preference. Reads native sing-box session and routed IP/quality data; route observation excludes traffic and memory notifications. Unavailable stopped/remote data stays explicit. No FlClash private MITM/root-access border is inferred from B-box root settings. IP details remain a tap action with a hover/accessibility hint; truncated IP text no longer adds a full-address tooltip. Query error and retry hints use tap triggers so long presses belong to card editing."
+      "supportingSources": [
+        {
+          "source": "lib/views/dashboard/widgets/current_outbound_exit.dart",
+          "sourceSHA256": "0760022b56cf4c673871f2ef7ba7760a621bf4773dabea784c4e5fa4e5d5edd9"
+        },
+        {
+          "source": "lib/features/ip_quality/ip_quality_sheet.dart",
+          "sourceSHA256": "dc0a4804c53628a61ebc6342bacee3b3f51ca7780124d187bd9833cc07d6cbd6"
+        },
+        {
+          "source": "lib/features/ip_quality/labels.dart",
+          "sourceSHA256": "4ad075972916faf3fb69ffa3fd0c366f4c5da71b556f4429207fd694c11423ff"
+        }
+      ],
+      "changes": "Mobile header, intrinsic runtime column, caption/figure styles, readable IP fitting and decoration clipping retained. Synced to v0.9.6-pre.3+1 with Bloom status card (GlowBackdrop and BloomStartToggle) as default, Classic style switchable via statusCardStyle preference, FittedBox short-label quality/type chips with [48, 48] loading skeletons and solid semantic tones (ok/warn/error), and EgressDetails score dial, score breakdown, Network section, failure list and Refresh action. Displays the regional-indicator country flag via bundled Twemoji inside B-box's non-circular 4-leaf clover ShapeBadge instead of FlClash's circular flag or a 2-letter code. Reads native sing-box session and routed IP/quality data; route observation excludes traffic and memory notifications. Unavailable stopped/remote data stays explicit. No FlClash private MITM/root-access border is inferred from B-box root settings. IP details remain a tap action with a hover/accessibility hint; truncated IP text no longer adds a full-address tooltip. Query error and retry hints use tap triggers so long presses belong to card editing."
+    },
+    "lib/components/ip_score.dart": {
+      "source": "lib/features/ip_quality/ip_score.dart",
+      "sourceSHA256": "e76fcefe72b03de11706fff66ac8e2753ed348d7d95e8a5e783f1ec99681da09",
+      "supportingSources": [
+        {
+          "source": "lib/features/ip_quality/labels.dart",
+          "sourceSHA256": "4ad075972916faf3fb69ffa3fd0c366f4c5da71b556f4429207fd694c11423ff"
+        }
+      ],
+      "changes": "Arc score dial (IpScoreDial), score deduction breakdown (IpScoreBreakdown) and IpQualityLevelView semantic colors/labels adapted to B-box localization and Prism typography."
+    },
+    "lib/components/connection_rail.dart": {
+      "source": "lib/features/connection/tracker_timeline.dart",
+      "sourceSHA256": "1aa1104beb2fb9d3c3a649526fb4f1b5ff6c8302d6c7dc9861b02dd149d0eee9",
+      "supportingSources": [
+        {
+          "source": "lib/features/connection/tracker_detail_parts.dart",
+          "sourceSHA256": "b4e6a63357d1dbde3801635c1581f824407bc7365210175f41aad8859cdac041"
+        },
+        {
+          "source": "lib/features/connection/mitm_timing.dart",
+          "sourceSHA256": "9beeca6f43f5dd76c76cc8c31735c7d5937b20f6dd5d7fde324915f2d08717b2"
+        }
+      ],
+      "changes": "Continuous vertical rail (ConnectionRailRow, _RailPainter), connection path and lifecycle timeline sections adapted to sing-box/libbox fields and local httpdebug capture timings. Reverses sing-box's leaf-first chain into forwarding order (forwardConnectionChain), enriches proxy hops from current session proxyGroups, and omits Mihomo-only fields (process UID, DNS/dialer timestamps, remote MITM capture) while keeping local/remote session isolation."
     },
     "lib/components/memory_panel.dart": {
       "source": "lib/views/dashboard/widgets/memory_info.dart",
@@ -160,7 +200,7 @@
     "lib/components/dashboard_chip.dart": {
       "source": "lib/views/dashboard/widgets/card.dart",
       "sourceSHA256": "10f60f2ba7886f7090af87655b52fe212c5de6d4054805aa3560519a6186c627",
-      "changes": "Shared status and quality chips, synced to v0.9.6-pre.3+1 solid semantic fills (successFill/onSuccessFill and warningFill/onWarningFill)."
+      "changes": "Shared status and quality chips, synced to v0.9.6-pre.3+1 solid semantic fills (successFill/onSuccessFill, warningFill/onWarningFill and errorFill/onErrorFill)."
     },
     "lib/components/group_tabs.dart": {
       "source": "lib/views/proxies/group_tabs.dart",
@@ -228,12 +268,12 @@
     "lib/common/ip_quality.dart": {
       "source": "lib/common/ip_quality.dart",
       "sourceSHA256": "0dcdd0035ce44cc5f036bc6a45ea7e4b7bf6d2d918c8f3cdaf5183e41320bcc1",
-      "changes": "Source URLs, parsers, wave order, explicit and inferred types, flags and quality rules preserved; Dio replaced by a cancellable sing-box transport. Per-source deadlines are optional and disabled by default."
+      "changes": "Synced to v0.9.6-pre.3+1 two-wave scoring lookup (scoring wave: ipLocate, ipQuery, proxyCheck; fallback wave: identMe, ipApiCom, ipApiIs when wave 1 yields no reports), merging multi-source reports, explicit/inferred types, organization and ASN. Dio replaced by a cancellable sing-box transport with an 8-second default per-source timeout."
     },
     "lib/common/ip_quality_models.dart": {
       "source": "lib/models/ip_quality.dart",
       "sourceSHA256": "79f32097bedcc08de2d80237fb904c1071bf3f1413da5d98852fcf38a6989db2",
-      "changes": "Immutable model, JSON serialization and quality-level rules adapted without generated files; enum values follow lib/enum/enum.dart."
+      "changes": "Synced to v0.9.6-pre.3+1 multi-source IpSourceReport, tallyOf, deductions, score (0-100), IpQualityLevel (good >= 80, normal >= 50, risky < 50) and IpType.shortLabel; immutable model and JSON serialization adapted without generated files, rejecting legacy single-source cache payloads."
     },
     "lib/common/ip_quality_cache.dart": {
       "source": "lib/providers/ip_quality.dart",
@@ -243,12 +283,22 @@
     "test/ip_quality_test.dart": {
       "source": "test/common/ip_quality_test.dart",
       "sourceSHA256": "d1e0f2c6587a8febcde8c4393ef4f0ab704ccfa0097d963b5e632a61682d1a68",
-      "changes": "Reference provider fixtures and scheduling assertions retained; Dio adapter replaced by a fake transport, with cancellation and quality-level coverage added."
+      "supportingSources": [
+        {
+          "source": "test/models/ip_quality_test.dart",
+          "sourceSHA256": "e13699e3306cf70be8dd5eb12ae6b65c341bde59151f6c75bffc77a4a73a5c3c"
+        }
+      ],
+      "changes": "Synced to v0.9.6-pre.3+1 two-wave provider fixtures, multi-source report merging, tally/deduction/score/level assertions and fallback scheduling; Dio adapter replaced by a fake transport, with 8-second default timeout, cancellation and legacy-cache invalidation coverage."
     },
     "test/support/flclash_status_reference.dart": {
       "source": "lib/views/dashboard/widgets/current_outbound.dart",
       "sourceSHA256": "b728617518b2cfcf2bedb58bb4fecdcb469e36fc49e3498e3a61b79a84046395",
       "supportingSources": [
+        {
+          "source": "lib/views/dashboard/widgets/current_outbound_exit.dart",
+          "sourceSHA256": "0760022b56cf4c673871f2ef7ba7760a621bf4773dabea784c4e5fa4e5d5edd9"
+        },
         {
           "source": "lib/views/dashboard/widgets/card.dart",
           "sourceSHA256": "10f60f2ba7886f7090af87655b52fe212c5de6d4054805aa3560519a6186c627"
@@ -274,7 +324,7 @@
           "sourceSHA256": "63665c379812d67e81fea287491e61dee9513c47ac5b333a9f3b8573bd75b01a"
         }
       ],
-      "changes": "Frozen pixel comparison oracle. Extracted rendering declarations retain the reference layout, shapes, styles and labels, updated for v0.9.6-pre.3+1 solid status chip colors. Provider reads, models, runtime and actions use fixtures; imports use the vendored shared UI. Does not import adapted B-box dashboard components. The card surface and press/morph declarations are retained; rootAccess is represented as false, without inventing private FlClash state."
+      "changes": "Frozen pixel comparison oracle. Extracted rendering declarations retain the reference layout, shapes, styles and labels, synced to v0.9.6-pre.3+1 FittedBox short-label quality/type chips, [48, 48] loading skeletons, solid semantic status chip colors (including error tone) and B-box's non-circular 4-leaf clover Twemoji flag badge. Provider reads, models, runtime and actions use fixtures; imports use the vendored shared UI. Does not import adapted B-box dashboard components. The card surface and press/morph declarations are retained; rootAccess is represented as false, without inventing private FlClash state."
     },
     "lib/components/profile_card.dart": {
       "source": "lib/views/profiles/profiles.dart",

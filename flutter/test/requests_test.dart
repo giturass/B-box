@@ -12,6 +12,7 @@ import 'package:b_box_ui/pages/mitm_certificate.dart';
 import 'package:b_box_ui/pages/capture_domains.dart';
 import 'package:b_box_ui/pages/configuration.dart';
 import 'package:b_box_ui/components/captured_body.dart';
+import 'package:b_box_ui/components/connection_rail.dart';
 import 'package:b_box_ui/components/form.dart';
 import 'package:b_box_ui/components/record.dart';
 import 'package:flutter/services.dart';
@@ -1832,6 +1833,249 @@ void main() {
 
     await showDetailItem(tester, find.text('Resolved destination'));
     expect(find.text('203.0.113.10:443'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('forwardConnectionChain reverses sing-box leaf-first chains and falls back to outbound', () {
+    expect(
+      forwardConnectionChain({
+        'chain': ['tokyo-node', 'auto-jp', 'proxy-select'],
+        'outbound': 'tokyo-node',
+      }),
+      ['proxy-select', 'auto-jp', 'tokyo-node'],
+    );
+    expect(
+      forwardConnectionChain({'chain': ['  ', 'leaf'], 'outbound': 'ignored'}),
+      ['leaf'],
+    );
+    expect(
+      forwardConnectionChain({'chain': const [], 'outbound': 'direct'}),
+      ['direct'],
+    );
+    expect(forwardConnectionChain({}), isEmpty);
+  });
+
+  testWidgets('connection details render sing-box forwarding path and lifecycle timeline enriched from proxy groups', (tester) async {
+    await mount(tester);
+    events.add({
+      'type': 'groups',
+      'value': [
+        {
+          'tag': 'proxy-select',
+          'type': 'Selector',
+          'selected': 'auto-jp',
+          'items': [
+            {'tag': 'auto-jp', 'type': 'URLTest', 'delay': 0},
+          ],
+        },
+        {
+          'tag': 'auto-jp',
+          'type': 'URLTest',
+          'selected': 'tokyo-node',
+          'items': [
+            {'tag': 'tokyo-node', 'type': 'Shadowsocks', 'delay': 88},
+          ],
+        },
+      ],
+    });
+    final closed = <String, dynamic>{
+      'id': 'conn-chain',
+      'network': 'tcp',
+      'protocol': 'tls',
+      'displayDestination': 'api.example.test:443',
+      'destination': '198.51.100.42:443',
+      'inbound': 'tun-in',
+      'inboundType': 'tun',
+      'rule': 'geosite=geolocation-!cn',
+      'outbound': 'tokyo-node',
+      'outboundType': 'shadowsocks',
+      'chain': ['tokyo-node', 'auto-jp', 'proxy-select'],
+      'process': {'packages': ['org.example.browser'], 'user': 'u0_a100'},
+      'createdAt': 1700000000000,
+      'closedAt': 1700000002400,
+      'uploadTotal': 1536,
+      'downloadTotal': 8192,
+    };
+    events.add({'type': 'connections', 'value': [closed]});
+    await tester.pumpAndSettle();
+
+    await open(tester, const RequestsPage());
+    await tester.tap(find.text('api.example.test:443'));
+    await tester.pumpAndSettle();
+
+    final pathSection = find.byKey(const ValueKey('connection-path-section'));
+    await showDetailItem(tester, pathSection);
+    expect(pathSection, findsOneWidget);
+    expect(find.descendant(of: pathSection, matching: find.text('Connection path')), findsOneWidget);
+    expect(find.descendant(of: pathSection, matching: find.text('org.example.browser')), findsOneWidget);
+    expect(find.descendant(of: pathSection, matching: find.text('tun-in')), findsOneWidget);
+    expect(find.descendant(of: pathSection, matching: find.text('geosite=geolocation-!cn')), findsOneWidget);
+    final selectTop = tester.getTopLeft(find.descendant(of: pathSection, matching: find.text('proxy-select'))).dy;
+    final autoTop = tester.getTopLeft(find.descendant(of: pathSection, matching: find.text('auto-jp'))).dy;
+    final leafTop = tester.getTopLeft(find.descendant(of: pathSection, matching: find.text('tokyo-node'))).dy;
+    expect(selectTop, lessThan(autoTop), reason: 'Outer group must appear before nested group.');
+    expect(autoTop, lessThan(leafTop), reason: 'Nested group must appear before leaf outbound node.');
+    expect(find.descendant(of: pathSection, matching: find.text('88 ms')), findsOneWidget);
+
+    final timelineSection = find.byKey(const ValueKey('connection-timeline-section'));
+    await showDetailItem(tester, timelineSection);
+    expect(timelineSection, findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('Timeline')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('→ proxy-select')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('Delay 88 ms')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('TCP 198.51.100.42:443')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('Closed 2.4s')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.textContaining('Download 8.0 KB')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.textContaining('Upload 1.5 KB')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('captured request detail renders linked connection path and local httpdebug phase timeline', (tester) async {
+    await mount(tester);
+    events.add({
+      'type': 'groups',
+      'value': [
+        {
+          'tag': 'proxy-select',
+          'type': 'Selector',
+          'selected': 'sg-node',
+          'items': [
+            {'tag': 'sg-node', 'type': 'VLESS', 'delay': 42},
+          ],
+        },
+      ],
+    });
+    events.add({
+      'type': 'connections',
+      'value': [
+        {
+          'id': 'conn-trace',
+          'network': 'tcp',
+          'protocol': 'tls',
+          'inbound': 'tun-in',
+          'inboundType': 'tun',
+          'rule': 'domain_suffix=api.trace.test',
+          'outbound': 'sg-node',
+          'outboundType': 'vless',
+          'chain': ['sg-node', 'proxy-select'],
+          'createdAt': 1700000000000,
+          'uploadTotal': 512,
+          'downloadTotal': 2048,
+        },
+      ],
+    });
+    extra = (call) async {
+      if (call.method == 'capture.query') return snapshot;
+      if (call.method == 'capture.detail') {
+        return {
+          'id': 'trace-1',
+          'startedAt': 1700000000100,
+          'durationMs': 165,
+          'complete': true,
+          'timings': {
+            'dnsMs': 12,
+            'connectMs': 35,
+            'tlsMs': 48,
+            'sendMs': 2,
+            'waitMs': 58,
+            'receiveMs': 10,
+          },
+          'metadata': {
+            'connectionId': 'conn-trace',
+            'outbound': 'sg-node',
+            'rule': 'domain_suffix=api.trace.test',
+            'packages': ['com.example.app'],
+            'uid': 10245,
+            'tls': {
+              'upstreamVersion': 'TLS 1.3',
+              'upstreamAlpn': 'h2',
+              'upstreamAlpnKnown': true,
+            },
+          },
+          'request': {
+            'url': 'https://api.trace.test/v1/items',
+            'method': 'GET',
+            'protocol': 'HTTP/2.0',
+            'bodyComplete': true,
+            'bodyBytes': 0,
+            'headers': const [],
+          },
+          'response': {
+            'status': 200,
+            'bodyComplete': true,
+            'bodyBytes': 256,
+            'headers': const [],
+          },
+          'responsePreview': {'text': '{"ok":true}', 'encoding': 'text'},
+        };
+      }
+      return null;
+    };
+    await tester.pumpAndSettle();
+
+    await open(tester, const RequestDetailPage(id: 'trace-1'));
+
+    final pathSection = find.byKey(const ValueKey('capture-path-section'));
+    await showDetailItem(tester, pathSection);
+    expect(pathSection, findsOneWidget);
+    expect(find.descendant(of: pathSection, matching: find.text('com.example.app')), findsOneWidget);
+    expect(find.descendant(of: pathSection, matching: find.text('UID 10245')), findsOneWidget);
+    expect(find.descendant(of: pathSection, matching: find.text('tun-in')), findsOneWidget);
+    expect(find.descendant(of: pathSection, matching: find.text('domain_suffix=api.trace.test')), findsOneWidget);
+    final groupTop = tester.getTopLeft(find.descendant(of: pathSection, matching: find.text('proxy-select'))).dy;
+    final nodeTop = tester.getTopLeft(find.descendant(of: pathSection, matching: find.text('sg-node'))).dy;
+    expect(groupTop, lessThan(nodeTop));
+    expect(find.descendant(of: pathSection, matching: find.text('42 ms')), findsOneWidget);
+
+    final timelineSection = find.byKey(const ValueKey('capture-timeline-section'));
+    await showDetailItem(tester, timelineSection);
+    expect(timelineSection, findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('DNS lookup')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('+12 ms')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('TCP connect')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('TLS handshake')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('TLS 1.3 · h2')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('Wait (TTFB)')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('Receive response')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('Completed')), findsOneWidget);
+    expect(find.descendant(of: timelineSection, matching: find.text('Total 165 ms')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('remote connections render sing-box path and timeline without local capture telemetry', (tester) async {
+    await mount(tester, remote: true);
+    events.add({
+      'type': 'connections',
+      'value': [
+        {
+          'id': 'remote-conn',
+          'network': 'udp',
+          'protocol': 'quic',
+          'displayDestination': 'remote.example.test:443',
+          'destination': '203.0.113.55:443',
+          'inbound': 'mixed-in',
+          'inboundType': 'mixed',
+          'outbound': 'direct',
+          'outboundType': 'direct',
+          'createdAt': 1700000000000,
+          'uploadTotal': 256,
+          'downloadTotal': 512,
+        },
+      ],
+    });
+    await tester.pumpAndSettle();
+
+    await open(tester, const RequestsPage());
+    await tester.tap(find.text('remote.example.test:443'));
+    await tester.pumpAndSettle();
+
+    await showDetailItem(tester, find.byKey(const ValueKey('connection-path-section')));
+    expect(find.byKey(const ValueKey('connection-path-section')), findsOneWidget);
+    expect(find.byKey(const ValueKey('connection-timeline-section')), findsOneWidget);
+    expect(find.byKey(const ValueKey('capture-path-section')), findsNothing);
+    expect(find.byKey(const ValueKey('capture-timeline-section')), findsNothing);
+    expect(find.text('Default route'), findsWidgets);
+    expect(find.text('Now'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
