@@ -129,7 +129,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
 
     private fun snapshot(detailed: Boolean): Map<String, Any?> = mapOf(
         "tailscale" to tailscale.uiState.value.endpoints.map {
-            if (detailed) it.toWire() else mapOf(
+            if (detailed) it.toWire() + mapOf("supportsReauthenticate" to tailscale.uiState.value.supportsReauthenticate) else mapOf(
                 "endpointTag" to it.endpointTag, "stateText" to it.stateText,
                 "authURL" to it.authURL, "canShareFiles" to it.canShareFiles,
                 "waitingFileCount" to it.waitingFileCount, "receivingFileCount" to it.receivingFileCount,
@@ -259,6 +259,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 withContext(Dispatchers.IO) { CommandTarget.standaloneClient().setTailscaleExitNode(endpoint.endpointTag, stableID) }
             }
             "tailscale.logout" -> withContext(Dispatchers.IO) { CommandTarget.standaloneClient().tailscaleLogout(string("endpoint")) }
+            "tailscale.reauthenticate" -> withContext(Dispatchers.IO) { CommandTarget.standaloneClient().tailscaleReauthenticate(string("endpoint")) }
             "tailscale.ping" -> {
                 val peer = tailscale.peer(string("endpoint"), string("peer")) ?: error("Peer no longer exists")
                 ping.stopPing()

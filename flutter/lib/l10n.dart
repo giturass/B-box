@@ -539,6 +539,7 @@ const _zh = <String, String>{
   'Tab animation': '标签页动画', 'Slide': '滑动', 'Fade': '淡入淡出',
   'Liquid glass': '液态玻璃', 'Ultra': '超高', 'Font family': '字体',
   'Status card style': '状态卡样式', 'Bloom': '光晕', 'Classic': '经典',
+  'Reauthenticate': '重新认证',
   'Follow system': '跟随系统', 'Custom color': '自定义颜色',
   'Reset accent colors?': '重置主题色？',
   'Delete this color?': '删除此颜色？', 'Grid': '网格', 'Spectrum': '光谱',

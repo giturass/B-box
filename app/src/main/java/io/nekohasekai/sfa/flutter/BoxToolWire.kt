@@ -79,6 +79,7 @@ internal fun TailscaleStatusState.toWire(): Map<String, Any?> = mapOf(
     "endpoints" to endpoints.map { it.toWire() },
     "isSubscribed" to isSubscribed,
     "hasUpdate" to hasUpdate,
+    "supportsReauthenticate" to supportsReauthenticate,
 )
 
 internal fun OpenConnectAuthFormChoiceData.toWire(): Map<String, Any?> = mapOf(

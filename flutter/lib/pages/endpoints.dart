@@ -49,6 +49,10 @@ class EndpointPage extends StatelessWidget {
         if ((endpoint['authURL'] as String? ?? '').isNotEmpty)
           ListItem(title: Text(context.tr('Sign in')), trailing: const GlyphIcon(AppGlyphs.openExternal),
             onTap: () => box.act('url.open', {'url': endpoint['authURL']})),
+        if (endpoint['supportsReauthenticate'] == true && endpoint['keyAuth'] != true &&
+            (endpoint['backendState'] == 'Running' || (endpoint['backendState'] == 'NeedsLogin' && (endpoint['authURL'] as String? ?? '').isEmpty)))
+          ListItem(title: Text(context.tr('Reauthenticate')),
+            onTap: () => box.act('tailscale.reauthenticate', {'endpoint': tag})),
         if (endpoint['canShareFiles'] == true) generateSection(title: 'Taildrop', items: [
           ListItem.open(title: Text(context.tr('Received files')), subtitle: Text('${endpoint['waitingFileCount'] ?? 0}'), widget: InboxPage(endpoint: tag)),
           ListItem.open(title: Text(context.tr('Transfers')), widget: const TransfersPage()),
