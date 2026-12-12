@@ -445,7 +445,7 @@ class ConnectionTimeline extends StatelessWidget {
         )
       else if (!present)
         _RailEntry(
-          title: context.tr('No longer in recent connections'),
+          title: context.tr('Expired'),
           subtitle: context.tr('Status'),
           labels: trafficLabels,
           mark: RailMark.end,

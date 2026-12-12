@@ -1988,8 +1988,7 @@ void main() {
             'uid': 10245,
             'tls': {
               'upstreamVersion': 'TLS 1.3',
-              'upstreamAlpn': 'h2',
-              'upstreamAlpnKnown': true,
+              'upstreamALPN': 'h2',
             },
           },
           'request': {
