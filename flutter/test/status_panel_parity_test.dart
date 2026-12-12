@@ -125,6 +125,7 @@ void main() {
         return null;
       });
       final box = BoxController(channel: channel, events: const Stream.empty())
+        ..preferences = {'statusCardStyle': 'classic'}
         ..dashboard = {'status': scenario.running ? 'Started' : 'Stopped', 'selectedProfileId': scenario.hasProfile ? 1 : -1,
           'startedAt': DateTime.now().millisecondsSinceEpoch - 330000}
         ..profiles = scenario.hasProfile ? [{'id': 1, 'name': 'Profile'}] : [];

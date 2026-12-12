@@ -63,7 +63,16 @@ class AppearancePage extends StatelessWidget {
             label: context.tr({'none': 'None', 'standard': 'Standard', 'ultra': 'Ultra'}[mode]!),
             pictogram: preview(floatingBar: true, liquidGlass: mode != 'none'))],
           onChanged: (v) => box.setPreference('liquidGlass', v),
-        ),
+        ), const SizedBox(height: 16),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: generateGroup([
+          ListItem<String>.options(
+            title: Text(context.tr('Status card style')),
+            options: const ['bloom', 'classic'],
+            value: prefs['statusCardStyle'] as String? ?? 'bloom',
+            textBuilder: (v) => context.tr(v == 'classic' ? 'Classic' : 'Bloom'),
+            onChanged: (v) => box.setPreference('statusCardStyle', v),
+          ),
+        ])),
       ],
     ));
   }

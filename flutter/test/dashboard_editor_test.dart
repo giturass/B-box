@@ -80,7 +80,7 @@ void main() {
       expect(find.descendant(of: find.byType(DashboardPage), matching: find.byTooltip('Settings')), findsNothing);
       expect(find.byTooltip('Dashboard cards'), findsNothing);
       final editTarget = switch (scenario) {
-        'reorder' => systemProxy ? find.text(card) : find.byType(StartToggle),
+        'reorder' => systemProxy ? find.text(card) : find.byType(BloomStartToggle),
         'failed-save' => find.text(ip),
         _ => find.text('Status'),
       };

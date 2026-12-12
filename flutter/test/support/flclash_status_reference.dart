@@ -1310,11 +1310,11 @@ class DashboardColors {
         card,
       ),
       ok: colorScheme.success,
-      okContainer: colorScheme.successContainer,
-      onOkContainer: colorScheme.onSuccessContainer,
+      okContainer: colorScheme.successFill,
+      onOkContainer: colorScheme.onSuccessFill,
       warn: colorScheme.warning,
-      warnContainer: colorScheme.warningContainer,
-      onWarnContainer: colorScheme.onWarningContainer,
+      warnContainer: colorScheme.warningFill,
+      onWarnContainer: colorScheme.onWarningFill,
     );
   }
 

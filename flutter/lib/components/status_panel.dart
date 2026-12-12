@@ -183,19 +183,24 @@ class _StatusPanelState extends State<StatusPanel> with WidgetsBindingObserver {
     final loading = (ipLoading && ip == null) || _qualityChecking;
     final organization = (info?['organization'] as String?)?.isNotEmpty == true
       ? info!['organization'] as String : info?['asn'] as String?;
+    final bloom = box.preferences['statusCardStyle'] != 'classic';
+    final buttonSize = bloom ? 100.0 : 88.0;
+    final buttonEnd = bloom ? 18.0 : 16.0;
     return Semantics(container: true, label: context.tr('Status'), child: BoxPanel(padding: EdgeInsets.zero, clipBehavior: Clip.none, child: Stack(children: [
       Positioned.fill(child: ClipPath(
         clipper: ShapeBorderClipper(shape: AppShape.all(34), textDirection: Directionality.of(context)),
-        child: Stack(clipBehavior: Clip.none, children: [
-          PositionedDirectional(end: -60, top: -66, child: TweenAnimationBuilder<double>(
-            tween: Tween(end: box.running ? 1 : 0), duration: context.motionDuration(const Duration(milliseconds: 450)), curve: Curves.easeOutBack,
-            builder: (_, progress, _) => Transform.rotate(angle: math.pi / 6 * progress, child: Transform.scale(scale: 1 + .12 * progress,
-              child: ShapeBadge(shape: MaterialShapes.cookie12Sided, size: 240,
-                color: Color.lerp(SurfaceLevel.block.colorOf(color), Color.alphaBlend(color.primary.withValues(alpha: .1), SurfaceLevel.card.colorOf(color)), progress.clamp(0, 1))!))),
-          )),
-        ]),
+        child: bloom
+          ? GlowBackdrop(running: box.running, centerFromEnd: buttonEnd + buttonSize / 2, buttonSize: buttonSize)
+          : Stack(clipBehavior: Clip.none, children: [
+              PositionedDirectional(end: -60, top: -66, child: TweenAnimationBuilder<double>(
+                tween: Tween(end: box.running ? 1 : 0), duration: context.motionDuration(const Duration(milliseconds: 450)), curve: Curves.easeOutBack,
+                builder: (_, progress, _) => Transform.rotate(angle: math.pi / 6 * progress, child: Transform.scale(scale: 1 + .12 * progress,
+                  child: ShapeBadge(shape: MaterialShapes.cookie12Sided, size: 240,
+                    color: Color.lerp(SurfaceLevel.block.colorOf(color), Color.alphaBlend(color.primary.withValues(alpha: .1), SurfaceLevel.card.colorOf(color)), progress.clamp(0, 1))!))),
+              )),
+            ]),
       )),
-      Padding(padding: const EdgeInsetsDirectional.fromSTEB(20, 18, 16, 18), child: Row(spacing: 10, children: [
+      Padding(padding: EdgeInsetsDirectional.fromSTEB(20, 18, buttonEnd, 18), child: Row(spacing: 10, children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(height: 26 * scale, child: Row(spacing: 8, children: [
             GlyphIcon(AppGlyphs.status, size: 18, color: color.onSurfaceVariant),
@@ -246,8 +251,10 @@ class _StatusPanelState extends State<StatusPanel> with WidgetsBindingObserver {
               : Text('—', maxLines: 1, style: _statusCellStyle(context)))),
           ])),
         ])),
-        SizedBox(width: 88, child: Center(child: box.remote ? const GlyphIcon(AppGlyphs.proxies, size: 60) : StartToggle(
-          size: 88, enabled: (box.running || box.selectedProfile != null) && !_busy && !box.transitioning, running: box.running, suspended: false, onTap: _toggle))),
+        SizedBox(width: buttonSize, child: Center(child: box.remote ? const GlyphIcon(AppGlyphs.proxies, size: 60)
+          : bloom
+            ? BloomStartToggle(size: buttonSize, enabled: (box.running || box.selectedProfile != null) && !_busy && !box.transitioning, running: box.running, suspended: false, onTap: _toggle)
+            : StartToggle(size: buttonSize, enabled: (box.running || box.selectedProfile != null) && !_busy && !box.transitioning, running: box.running, suspended: false, onTap: _toggle))),
       ])),
     ])));
   }
