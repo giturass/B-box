@@ -1127,12 +1127,9 @@ const _zh = <String, String>{
   "Proxy node": "代理节点",
   "Delay": "延迟",
   "Now": "现在",
-  "TCP connect": "TCP 连接",
-  "TLS handshake": "TLS 握手",
   "Send request": "发送请求",
   "Receive response": "接收响应",
   "Started": "开始",
-  "Completed": "已完成",
   "In progress": "进行中",
 };
 

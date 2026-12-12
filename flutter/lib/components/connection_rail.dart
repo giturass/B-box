@@ -256,7 +256,6 @@ class _RailEntry {
     this.labels = const [],
     this.trailing,
     this.mark = RailMark.step,
-    this.onPressed,
   });
 
   final String title;
@@ -264,7 +263,6 @@ class _RailEntry {
   final List<Widget> labels;
   final Widget? trailing;
   final RailMark mark;
-  final VoidCallback? onPressed;
 }
 
 List<Widget> _buildRailItems(List<_RailEntry> entries) => [
@@ -279,7 +277,6 @@ List<Widget> _buildRailItems(List<_RailEntry> entries) => [
           : entry.mark,
       first: index == 0,
       last: index == entries.length - 1,
-      onPressed: entry.onPressed,
     ),
 ];
 
