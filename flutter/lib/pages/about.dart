@@ -60,7 +60,7 @@ class _AboutPageState extends State<AboutPage> {
         generateSection(title: context.tr('More'), items: [
           _link(AppGlyphs.code, 'Source code', 'github.com/giturass/B-box', 'https://github.com/giturass/B-box'),
           _link(AppGlyphs.cpu, 'Core', 'sing-box ${box.coreVersion}', 'https://github.com/SagerNet/sing-box'),
-          _link(AppGlyphs.paintbrush, 'FlClash interface', 'FlClash v0.9.3 · prism_ui cae9a43 · GPL-3.0', 'https://github.com/chen08209/FlClash/tree/be84736605527034689c95bf27828ff27d912c5e'),
+          _link(AppGlyphs.paintbrush, 'FlClash interface', 'FlClash v0.9.6-pre.3+1 · prism_ui 54d965d · GPL-3.0', 'https://github.com/chen08209/FlClash/tree/86051228eff663700ad0bb88a5e30da493ab3e29'),
           ListItem(leading: const _LinkBadge(glyph: AppGlyphs.info), title: Text(context.tr('Open-source licenses')),
             onTap: () => openPage(context, const LicensesPage())),
         ]),

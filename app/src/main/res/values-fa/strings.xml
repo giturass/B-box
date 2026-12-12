@@ -5,6 +5,7 @@
 
     <!-- Common Actions -->
     <string name="stop">توقف</string>
+    <string name="action_toggle">تغییر وضعیت</string>
 
     <!-- Common States -->
 

@@ -5,6 +5,7 @@
 
     <!-- Common Actions -->
     <string name="stop">Stop</string>
+    <string name="action_toggle">Toggle</string>
 
     <!-- Common States -->
 

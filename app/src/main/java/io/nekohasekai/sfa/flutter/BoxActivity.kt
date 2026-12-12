@@ -52,6 +52,7 @@ open class BoxActivity : FlutterFragmentActivity() {
     private val requestPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionRequest?.complete(granted)
     }
+    private val requestLocalNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     private val requestLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         locationRequest?.complete(granted[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             hasPermission(Manifest.permission.ACCESS_FINE_LOCATION))
@@ -106,7 +107,15 @@ open class BoxActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         intentStateToken = savedInstanceState?.getString(INTENT_STATE_TOKEN) ?: intentStateToken
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) client?.sendIntent(intent)
+        if (savedInstanceState == null) {
+            client?.sendIntent(intent)
+            if (this is io.nekohasekai.sfa.compose.MainActivity &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                !hasPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            ) {
+                requestLocalNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -161,7 +170,6 @@ open class BoxActivity : FlutterFragmentActivity() {
             null
         }
         "permission.notification" -> permission(Manifest.permission.POST_NOTIFICATIONS)
-        "permission.localNetwork" -> permission(Manifest.permission.ACCESS_LOCAL_NETWORK)
         "permission.vpn" -> activityResult(IpcPayload.unmarshalIntent(args as? ByteArray ?: error("Missing VPN request"))) == RESULT_OK
         "permission.battery" -> {
             activityResult(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,

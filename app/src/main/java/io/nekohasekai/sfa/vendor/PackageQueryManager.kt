@@ -38,10 +38,6 @@ object PackageQueryManager {
         _queryMode.value = Settings.perAppProxyPackageQueryMode
     }
 
-    fun unregisterListeners() {
-        ShizukuPackageManager.unregisterListeners()
-    }
-
     suspend fun requestShizukuPermission(): Boolean = ShizukuPackageManager.requestPermission()
 
     suspend fun checkRootAvailable(): Boolean = RootClient.checkRootAvailable()

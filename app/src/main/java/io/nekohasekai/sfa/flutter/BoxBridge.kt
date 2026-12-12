@@ -83,7 +83,6 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
     private var quiescing = false
     private var batteryRequestPending = false
     private var profileCallbackRegistered = false
-    private var packageListenersRegistered = false
     private val apps = AppListCache {
         val packageManager = activity.packageManager
         PackageQueryManager.getInstalledPackages(android.content.pm.PackageManager.GET_PERMISSIONS).mapNotNull { info ->
@@ -161,8 +160,6 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         dashboard.commandClient.addHandler(rates)
         ProfileManager.registerCallback(profileCallback)
         profileCallbackRegistered = true
-        PackageQueryManager.registerListeners()
-        packageListenersRegistered = true
         RemoteControlManager.restore()
         scope.launch {
             activity.serviceStatus.collect {
@@ -876,7 +873,8 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
     }
 
     private fun appIcon(packageName: String): ByteArray {
-        val drawable = activity.packageManager.getApplicationIcon(packageName)
+        val drawable = PackageQueryManager.getApplicationInfo(packageName)?.loadIcon(activity.packageManager)
+            ?: activity.packageManager.getApplicationIcon(packageName)
         val size = (48 * activity.resources.displayMetrics.density).toInt().coerceIn(48, 192)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         return try {
@@ -1138,7 +1136,6 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         sink = null
         if (::dashboard.isInitialized) cleanup { dashboard.commandClient.removeHandler(rates) }
         if (profileCallbackRegistered) cleanup { ProfileManager.unregisterCallback(profileCallback) }
-        if (packageListenersRegistered) cleanup { PackageQueryManager.unregisterListeners() }
         if (::connections.isInitialized && connectionsVisible.value) cleanup { connections.setVisible(false) }
         if (::toolBridge.isInitialized) cleanup(toolBridge::close)
         if (::dashboardDetails.isInitialized) cleanup(dashboardDetails::close)

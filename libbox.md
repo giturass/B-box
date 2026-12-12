@@ -60,7 +60,7 @@
 
 [ui_nodes_subscription_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_subscription_test.go) 和 [ui_nodes_subscription_utls_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_subscription_utls_test.go) 覆盖配置设置保留、分享 URI/Base64/sing-box/Clash/SIP008/wg-quick、严格拒绝无效更新及 Plain/Base64 中的未知 URI 协议、Clash 协议字段结构检查、Plain/Base64/Clash 混合 KCP 的明确跳过报告及修复后清空报告、被跳过节点的 detour 不改绑保留或同批同名节点、VMess 拒绝名称来自内层 JSON、46 条脱敏混合链接（包含 7 条 XHTTP）全部导入的完整核心校验、组循环清理与合法 detour 成员保留、本地/来源重名及 detour、重复更新、双来源更新隔离、来源移除转本地、WireGuard/MASQUE 端点及元数据不改变端点格式。脱敏混合样例含 REALITY，使用 `with_xhttp,with_utls` 在统一工作流的发货核心协议步骤运行，通用来源报告用例也在无该标签的基础检查运行。测试源码及静态检查不代表真实订阅网络已经验收。
 
-`GetUIDefaultConfig` 提供无账号的合法 sing-box 模板：proxy 默认包含 auto，auto 在未添加节点时使用 direct。模板显式使用 `certificate.store: "mozilla"`，以当前固定核心内置的可信 CA 校验 HTTPS，避免旧 Android 系统证书库无法验证当前公共证书链；仍检查链、域名及有效期。机制与可信库范围见同版本的 [官方证书配置](https://github.com/SagerNet/sing-box/blob/fcb5e9cd7eff1c0db45843c2e446783df2f7683e/docs/configuration/certificate/index.md)。配置可显式选择 `system` / `chrome` / `none` 或增加自有 PEM 证书；没有改变这些原生选项的语义。已有文件的保留规则见 [应用配置流程](app.md#配置服务应用与备份)。
+`GetUIDefaultConfig` 提供无账号的合法 sing-box 模板：proxy 默认包含 auto，auto 在未添加节点时使用 direct。模板显式使用 `certificate.store: "mozilla"`，以当前固定核心内置的可信 CA 校验 HTTPS，避免旧 Android 系统证书库无法验证当前公共证书链；仍检查链、域名及有效期。机制与可信库范围见同版本的 [官方证书配置](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/docs/configuration/certificate/index.md)。配置可显式选择 `system` / `chrome` / `none` 或增加自有 PEM 证书；没有改变这些原生选项的语义。已有文件的保留规则见 [应用配置流程](app.md#配置服务应用与备份)。
 
 `AddUIConfigNodes` / `ApplyUISubscriptionNodes` 的 `defaultProfile=true` 在添加、导入或刷新节点时，只要受内置默认模板管理的 auto/urltest 组中存在合法代理成员，就移除所有指向 direct 出站的兜底成员，保留代理成员顺序；已有 direct 与代理混合成员、没有新增节点的重复导入同样清理。按实际出站类型识别 direct，direct 出站本身及 DNS/路由引用保留；没有合法代理成员时保留兜底，既有代理可通过其他合法分组拨号但不能形成回到 auto 的循环。读取配置和启动服务不执行此清理。`RemoveUIConfigNodes` 使用同一模板判定，在删除最后一个节点时恢复配置中已有 direct。其他组、非模板本地配置及已有远端配置保留明确声明的 direct 成员，缺少合法成员时仍拒绝删除；证书设置和其他根级配置保留。默认配置的显示及配置卡片布局由 [Flutter 配置页](flclash.md#导航与交互约定) 维护。
 
@@ -76,7 +76,7 @@
 
 ### VMess 外部节点的 auto 加密
 
-行为参考 [MiChongs/sing-box 修复提交 `22c9be74053d383baa831ccd7ea11c3a65bb2c29`](https://github.com/MiChongs/sing-box/commit/22c9be74053d383baa831ccd7ea11c3a65bb2c29) 的 [VMess 订阅加密解析](https://github.com/MiChongs/sing-box/blob/22c9be74053d383baa831ccd7ea11c3a65bb2c29/provider/parser/vmess.go)。当前官方核心的 [VMess 出站](https://github.com/SagerNet/sing-box/blob/fcb5e9cd7eff1c0db45843c2e446783df2f7683e/protocol/vmess/outbound.go) 在启用 TLS 时将 `security: "auto"` 改为 `zero`，与外部节点来源所表达的自动 AEAD 加密不同。
+行为参考 [MiChongs/sing-box 修复提交 `22c9be74053d383baa831ccd7ea11c3a65bb2c29`](https://github.com/MiChongs/sing-box/commit/22c9be74053d383baa831ccd7ea11c3a65bb2c29) 的 [VMess 订阅加密解析](https://github.com/MiChongs/sing-box/blob/22c9be74053d383baa831ccd7ea11c3a65bb2c29/provider/parser/vmess.go)。当前官方核心的 [VMess 出站](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/protocol/vmess/outbound.go) 在启用 TLS 时将 `security: "auto"` 改为 `zero`，与外部节点来源所表达的自动 AEAD 加密不同。
 
 [uiNodeVMessNode](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_scheme.go) 在 Clash `cipher`、VMess Base64 JSON 的 `scy` 及 VMess URI 的 `encryption` 为 `auto` 或缺省时，按当前固定 [sing-vmess 的 `AutoSecurityType`](https://github.com/SagerNet/sing-vmess/blob/f97239c0f17eb5f86b032be7631c423fd543227b/protocol.go#L137) 写入明确的 `aes-128-gcm` 或 `chacha20-poly1305`，有无 TLS 使用同一规则。显式 `none`、`zero` 和其他受支持 cipher 保留；原生 sing-box JSON 的 `security` 不经过此转换，继续使用核心原有语义。已有节点通过重新导入或刷新对应订阅来源获得修复，不批量改写已有配置。
 
@@ -88,7 +88,7 @@
 
 `SelectUIConfigGroup(config, group, tag)` 检查完整配置、手动组及成员后，以单次 bbolt 事务只写入核心的 `selected` 缓存。路径与 libbox 服务一致，使用工作目录及 `experimental.cache_file.path`，命名空间沿用 `cache_id` 的 `0x00 + ID` bucket；不修改其他组、DNS、规则集等缓存，不清空或重建损坏文件。读取只打开已有文件，缺少文件时使用配置默认选择；锁定或损坏报错。两项绑定仅供本机停服路径调用，Android 在配置及启动快照锁内确认状态及修订，见 [应用说明](app.md#配置服务应用与备份)。
 
-当前上游 [`box.go`](https://github.com/SagerNet/sing-box/blob/fcb5e9cd7eff1c0db45843c2e446783df2f7683e/box.go) 在提供平台日志写入器时总是启用缓存，Android daemon 的启动路径提供该写入器，因此未声明或关闭 `cache_file.enabled` 也需使用同一缓存。上游 [`selector.go`](https://github.com/SagerNet/sing-box/blob/fcb5e9cd7eff1c0db45843c2e446783df2f7683e/protocol/group/selector.go) 启动时先读取缓存再读取 default；停服选择直接保存该缓存，启动无需改写配置或补发选择命令。
+当前上游 [`box.go`](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/box.go) 在提供平台日志写入器时总是启用缓存，Android daemon 的启动路径提供该写入器，因此未声明或关闭 `cache_file.enabled` 也需使用同一缓存。上游 [`selector.go`](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/protocol/group/selector.go) 启动时先读取缓存再读取 default；停服选择直接保存该缓存，启动无需改写配置或补发选择命令。
 
 [ui_groups_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_groups_test.go) 覆盖分组成员、未命名节点的实际标签、重复出站/端点标签拒绝、默认及缓存选择、缓存路径/命名空间隔离、自动组和失效成员拒绝、缓存锁定/损坏保留，以及启动 selector 读取停服选择。启动夹具按测试进程的 UID/GID 配置文件管理上下文，对应 Android 的 libbox `Setup`，不修改生产属主设置。统一工作流的 `TestUI` 入口安装并运行这些扩展；实际运行结果见 [应用验证记录](app.md#当前验证记录)。
 
@@ -138,7 +138,7 @@ B-box 的 WARP 注册支持选择 MASQUE 或 WireGuard：MASQUE 保存为 `outbo
 
 #### WireGuard 注册端点
 
-WireGuard 输出结构核对当前核心 [`v1.15.0-alpha.17` 的选项](https://github.com/SagerNet/sing-box/blob/fcb5e9cd7eff1c0db45843c2e446783df2f7683e/option/wireguard.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/fcb5e9cd7eff1c0db45843c2e446783df2f7683e/docs/configuration/endpoint/wireguard.md)。`AddUIConfigNodes` 将注册结果追加到当前所选配置的 `endpoints`，标记为本地节点，并加入可用的 selector/urltest；配置的 DNS、路由、入站、既有端点及分组选择保持原值。接口地址至少一种地址族有效，peer 公钥必须是 Base64 编码的非零 32 字节公钥，`client_id` 必须解码为三个字节；无效响应拒绝生成节点。
+WireGuard 输出结构核对当前核心 [`v1.15.0-alpha.18` 的选项](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/option/wireguard.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/docs/configuration/endpoint/wireguard.md)。`AddUIConfigNodes` 将注册结果追加到当前所选配置的 `endpoints`，标记为本地节点，并加入可用的 selector/urltest；配置的 DNS、路由、入站、既有端点及分组选择保持原值。接口地址至少一种地址族有效，peer 公钥必须是 Base64 编码的非零 32 字节公钥，`client_id` 必须解码为三个字节；无效响应拒绝生成节点。
 
 | 字段 | 注册结果 |
 | --- | --- |
@@ -244,7 +244,7 @@ HTTP/3 入站和上游 UDP 由独立生命周期管理；停服先尝试发送 Q
 
 [proxy.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/proxy.go) 也录制当前录制条件允许的本地错误响应：请求处理的 413/502、上游连接或响应处理的 502，以及 authority 校验的 400/421 和 nested CONNECT 的 501。保存实际写出的状态、显式响应头、客户端 HTTP 协议及响应写入器接受的字节，并沿用每方向正文保留上限；HEAD 保存空正文。短写、写入失败或取消不标记正文完整，脚本 abort 不合成响应；服务已停止时返回的 503 不重建录制记录。
 
-每条请求/响应记录保留独立 `id`，详情查询、正文文件和导出继续使用它。路由入口从 sing-box [trafficcontrol.Tracker](https://github.com/SagerNet/sing-box/blob/fcb5e9cd7eff1c0db45843c2e446783df2f7683e/common/trafficcontrol/tracker.go) 读取原始客户端连接的 UUID，写入可选的 `metadata.connectionId`，与 libbox 连接列表的 ID 一致；读取会穿过嗅探缓存等连接包装。同一连接的 HTTP/1.1 请求、HTTP/2/3 流和 TCP/WebSocket 消息共享此关联，HTTPS 与 TLS/TCP 记录也保留它，跨目标改写不替换为新出站连接的 ID。
+每条请求/响应记录保留独立 `id`，详情查询、正文文件和导出继续使用它。路由入口从 sing-box [trafficcontrol.Tracker](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/common/trafficcontrol/tracker.go) 读取原始客户端连接的 UUID，写入可选的 `metadata.connectionId`，与 libbox 连接列表的 ID 一致；读取会穿过嗅探缓存等连接包装。同一连接的 HTTP/1.1 请求、HTTP/2/3 流和 TCP/WebSocket 消息共享此关联，HTTPS 与 TLS/TCP 记录也保留它，跨目标改写不替换为新出站连接的 ID。
 
 没有跟踪器的流、跟踪前的 QUIC 域名观察和旧记录可缺省该字段；旧 `captureId` 不作为连接 ID。关联以字符串随记录保存，连接关闭或从连接历史淘汰不删除请求记录，请求记录保留到明确清空；启停抓包接口不接收连接 ID。
 
@@ -624,7 +624,7 @@ B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块�
 
 ## Android 自动重定向兼容
 
-当前核心依赖 [sing-tun `95b95fdbf4fcb2c9776f26e0a61cf68bfbf50007`](https://github.com/SagerNet/sing-tun/tree/95b95fdbf4fcb2c9776f26e0a61cf68bfbf50007)，模块版本为 `v0.9.7-0.20261206005929-95b95fdbf4fc`。该版本的 `redirect_ingress_discard_android.go` 对 `androidIngressDiscardMapPath` 只接受 hash 类型、16 字节 key、8 字节 value 的系统 map；[AOSP Android 15 的实现](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-15.0.0_r1/bpf_progs/netd.c) 使用两个接口编号。一加 10 Pro / Android 15 的问题报告返回 `type 1, key 16, value 4`，因此会在自动重定向启动时被上游的布局检查拒绝。不能仅按 Android 版本号选择布局。
+当前核心依赖 [sing-tun `5f062b671157e46f8e3fbd1ec6e998014f21c4e0`](https://github.com/SagerNet/sing-tun/tree/5f062b671157e46f8e3fbd1ec6e998014f21c4e0)，模块版本为 `v0.9.7-0.20261210153315-5f062b671157`。该版本的 `redirect_ingress_discard_android.go` 对 `androidIngressDiscardMapPath` 只接受 hash 类型、16 字节 key、8 字节 value 的系统 map；[AOSP Android 15 的实现](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-15.0.0_r1/bpf_progs/netd.c) 使用两个接口编号。一加 10 Pro / Android 15 的问题报告返回 `type 1, key 16, value 4`，因此会在自动重定向启动时被上游的布局检查拒绝。不能仅按 Android 版本号选择布局。
 
 [兼容补丁](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/sing-tun-android-ingress.patch) 通过自定义布局校验辅助函数从 BPF map 元数据读取实际 value 大小，对 `androidIngressDiscardMapPath` 支持单接口编号的 4 字节值及双接口编号的 8 字节值，同时保留上游 `androidUIDOwnerMap` 严格的 4 字节 key / 8 字节 value 校验。只处理当前 TUN 的 IPv4 地址，且所有 value 槽位都必须匹配当前 TUN 接口编号；其他 map 类型、key 长度和 value 大小继续报错。保存条目保留原始长度及字节，关闭时只向布局未变且 TUN 接口编号仍匹配的 map 恢复，继续使用 `BPF_NOEXIST` 避免覆盖系统新建条目。不跳过整张系统 map 的校验或清空无关规则。
 

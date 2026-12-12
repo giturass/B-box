@@ -16,10 +16,6 @@ object ShizukuPackageManager {
         Shizuku.addBinderDeadListener(binderDeadListener)
     }
 
-    fun unregisterListeners() {
-        Shizuku.removeBinderDeadListener(binderDeadListener)
-    }
-
     suspend fun requestPermission(): Boolean = ShizukuAccess.requestPermission()
 
     suspend fun getInstalledPackages(flags: Int): List<PackageInfo> = withContext(Dispatchers.IO) {

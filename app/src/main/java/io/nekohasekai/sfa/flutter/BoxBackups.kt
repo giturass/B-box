@@ -1,6 +1,5 @@
 package io.nekohasekai.sfa.flutter
 
-import io.nekohasekai.sfa.bg.UpdateProfileWork
 import io.nekohasekai.sfa.constant.Status
 import io.nekohasekai.sfa.database.Profile
 import io.nekohasekai.sfa.database.ProfileContent
@@ -125,7 +124,6 @@ internal class BoxBackups(
                 ProfileContent.requireStableService(activity.serviceStatus.value)
                 Restore(backup, entries, full = scope == "all", overriding = overriding, previous = priorState()).run()
             }
-            UpdateProfileWork.reconfigureUpdater()
             return count
         } catch (error: Exception) {
             failure = error

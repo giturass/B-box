@@ -1,6 +1,5 @@
 package io.nekohasekai.sfa.flutter
 
-import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -31,7 +30,6 @@ import io.nekohasekai.sfa.constant.ServiceMode
 import io.nekohasekai.sfa.constant.Status
 import io.nekohasekai.sfa.database.Settings
 import io.nekohasekai.sfa.flutter.ipc.IpcPayload
-import io.nekohasekai.sfa.ktx.hasPermission
 import io.nekohasekai.sfa.utils.AppLifecycleObserver
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +68,6 @@ internal class BoxHost(
     private var startJob: Job? = null
     private var permissionJob: Job? = null
     private var notificationPermissionRequested = false
-    private var localNetworkPermissionRequested = false
     private var closing = false
     private var closeInitiated = false
     private var preparingExit = false
@@ -229,12 +226,6 @@ internal class BoxHost(
                         failStart(getString(R.string.notification_permission_required_description))
                         return@launch
                     }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
-                    !hasPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) && !localNetworkPermissionRequested
-                ) {
-                    localNetworkPermissionRequested = true
-                    requestUi("permission.localNetwork", null)
                 }
                 withContext(Dispatchers.IO) { Settings.rebuildServiceMode() }
                 if (Settings.serviceMode == ServiceMode.VPN) {

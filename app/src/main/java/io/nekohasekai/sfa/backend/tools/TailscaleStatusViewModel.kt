@@ -9,7 +9,6 @@ import io.nekohasekai.sfa.utils.CommandTarget
 import io.nekohasekai.sfa.utils.StreamSubscription
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class TailscalePeerData(
     val id: String,
@@ -124,16 +123,6 @@ class TailscaleStatusViewModel : BaseViewModel<TailscaleStatusState>() {
         statusSubscription.close()
         updateState {
             copy(endpoints = emptyList(), isSubscribed = false, hasUpdate = false, supportsReauthenticate = false)
-        }
-    }
-
-    suspend fun reauthenticate(endpointTag: String): Boolean = withContext(Dispatchers.IO) {
-        try {
-            CommandTarget.standaloneClient().tailscaleReauthenticate(endpointTag)
-            true
-        } catch (e: Exception) {
-            sendErrorMessage(e.message ?: "reauthenticate failed")
-            false
         }
     }
 

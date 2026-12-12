@@ -2,7 +2,7 @@
   "repository": "https://github.com/chen08209/FlClash",
   "version": "v0.9.6-pre.3+1",
   "commit": "86051228eff663700ad0bb88a5e30da493ab3e29",
-  "changes": "Direct FlClash application UI imports are mechanically renamed from fl_clash to b_box_ui. Shared controls use the independently pinned prism_ui revision below; the FlClash v0.9.3 comparison baseline is unchanged. B-box page adaptations retain Room and sing-box state and actions.",
+  "changes": "Direct FlClash application UI imports are mechanically renamed from fl_clash to b_box_ui and synced to v0.9.6-pre.3+1 (86051228). Shared controls use the independently pinned prism_ui revision below. B-box page adaptations retain Room and sing-box state and actions.",
   "files": {
     "assets/fonts/JetBrainsMono-Regular.ttf": "a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f",
     "assets/fonts/Twemoji.Mozilla.ttf": "61db6397b8b32b72c585d538ef698a84cf78cf2558a14046b3fa0ec4cc362540",
@@ -36,11 +36,11 @@
       "supportingSources": [
         {
           "source": "lib/features/mitm/module_editor.dart",
-          "sourceSHA256": "aee1681b64ccd2fb272473e02d859c87b2f5ad9bbddab717c792b7a7e2b23f4f"
+          "sourceSHA256": "479d2e0385bae6ae892225bb741afdd1470a0e0911d981f4719bc5027f048a5b"
         },
         {
           "source": "lib/pages/editor.dart",
-          "sourceSHA256": "1744796d0716c40d3de7f9324e547fdebe7b897d6583fafcea158cd725fcbcd5"
+          "sourceSHA256": "293f8dc9efb9b6740a35ede4c81b64ddc991de688ebe4719eb9077638afdedb2"
         }
       ],
       "changes": "Retain the FlClash-derived module list, sort mode, add menu, source rows, attachment controls and item drill-down for native B-box .bbmd modules. The JSON editor starts with a complete static-panel module without format help. Long-press menus omit content editing; details retain the editor, show descriptions as selectable multiline body rows and omit the duplicate source heading and routing-order footer. Its shared B-box gutter uses RenderEditable-local selection endpoints, including scroll offsets, so first phone-route layout needs no ancestor transform. File imports open an unsaved draft whose attachment additions, replacements and removals remain local until a single save. Only HTTP(S) URLs are accepted. Strict core format and profile integration validation precede saves and updates, including sources saved with scripts off; invalid modules report errors without partial conversion or ignored lines. Details list native DNS servers/rules, rule sets, routing, MITM hosts, five HTTP rewrite categories, all five script types and panels. Local attachments use script_path or native file resources; parameters and Surge section presentation are removed. New or replaced script sources stay off and batch imports use one revision-checked write. Source URL copying and content editing remain available for remote snapshots. Native panels retain their script lifecycle and cache with B-box styles; disabled tasks cannot expose manual run or refresh actions. The entry follows Scripts on the profile Edit page."
@@ -63,7 +63,7 @@
     "lib/components/start_toggle.dart": {
       "source": "lib/views/dashboard/widgets/current_outbound.dart",
       "sourceSHA256": "b728617518b2cfcf2bedb58bb4fecdcb469e36fc49e3498e3a61b79a84046395",
-      "changes": "Flutter presentation preserved; application state and actions use B-box callbacks. Migrated to the v0.9.3 prism_ui types and presentation. The tooltip uses a tap trigger so long presses reach dashboard editing while ordinary taps retain the service action."
+      "changes": "Flutter presentation preserved; application state and actions use B-box callbacks. Synced to v0.9.6-pre.3+1 with BloomStartToggle (power glyph in 9-sided clover with glow backdrop) alongside Classic StartToggle. The tooltip uses a tap trigger so long presses reach dashboard editing while ordinary taps retain the service action."
     },
     "lib/components/shape_badge.dart": {
       "source": "lib/views/dashboard/widgets/card.dart",
@@ -87,7 +87,7 @@
       "supportingSources": [
         {
           "source": "lib/views/proxies/tab.dart",
-          "sourceSHA256": "4e53b5eadc32e6ce7228866e81e5e39f79e66c30743e000b36a65477091ac5a3"
+          "sourceSHA256": "c893429cdb20514efce0daf6e4ceecc349f25d11cd8f995a14a10cc4888b09fc"
         }
       ]
     },
@@ -98,11 +98,11 @@
       "supportingSources": [
         {
           "source": "lib/views/profiles/add.dart",
-          "sourceSHA256": "9bb37316b7d9fafa80a742d418a157038e59fc034031c82abfc6c272cda93c2e"
+          "sourceSHA256": "f720ceb6827de54323746d291bbd925111458c2ebeecbbc30b849343812ed0fb"
         },
         {
           "source": "lib/views/profiles/edit.dart",
-          "sourceSHA256": "ad032272eeb42346ad5f48b87d26dcfb1a9f24a40ffffb9e4cf7d1283b0a306a"
+          "sourceSHA256": "c61d0cc20aac3b88e2e9268d07fefa5bf0484e85da777ea3eecfd023438b5055"
         },
         {
           "source": "lib/common/layout.dart",
@@ -123,12 +123,12 @@
     "lib/pages/appearance.dart": {
       "source": "lib/views/theme.dart",
       "sourceSHA256": "42ce41ae32927584f8c8799c138e715eebce30178849d0e5beeb8d70be9bd594",
-      "changes": "Android appearance presentation adapted to B-box preferences; shared theme preview and color picker retained. Font family and font scale controls removed; app text uses the default font and system scaling. Desktop-only controls omitted. Migrated to the v0.9.3 prism_ui types and presentation."
+      "changes": "Android appearance presentation adapted to B-box preferences; shared theme preview, color picker and v0.9.6-pre.3+1 Bloom/Classic status card style toggle retained. Font family and font scale controls removed; app text uses the default font and system scaling. Desktop-only controls omitted."
     },
     "lib/components/status_panel.dart": {
       "source": "lib/views/dashboard/widgets/current_outbound.dart",
       "sourceSHA256": "b728617518b2cfcf2bedb58bb4fecdcb469e36fc49e3498e3a61b79a84046395",
-      "changes": "Mobile header, intrinsic runtime column, caption/figure styles, readable IP fitting, country badge states and decoration clipping retained. Reads native sing-box session and routed IP/quality data; route observation excludes traffic and memory notifications. Unavailable stopped/remote data stays explicit. Migrated to the v0.9.3 prism_ui types and presentation. No FlClash private MITM/root-access border is inferred from B-box root settings. IP details remain a tap action with a hover/accessibility hint; truncated IP text no longer adds a full-address tooltip. Query error and retry hints use tap triggers so long presses belong to card editing."
+      "changes": "Mobile header, intrinsic runtime column, caption/figure styles, readable IP fitting, country badge states and decoration clipping retained. Synced to v0.9.6-pre.3+1 with Bloom status card (GlowBackdrop and BloomStartToggle) as default and Classic style switchable via statusCardStyle preference. Reads native sing-box session and routed IP/quality data; route observation excludes traffic and memory notifications. Unavailable stopped/remote data stays explicit. No FlClash private MITM/root-access border is inferred from B-box root settings. IP details remain a tap action with a hover/accessibility hint; truncated IP text no longer adds a full-address tooltip. Query error and retry hints use tap triggers so long presses belong to card editing."
     },
     "lib/components/memory_panel.dart": {
       "source": "lib/views/dashboard/widgets/memory_info.dart",
@@ -141,7 +141,7 @@
       "supportingSources": [
         {
           "source": "lib/views/dashboard/widgets/card.dart",
-          "sourceSHA256": "0b2e8ec0da7adaf98e2e8ce135eadff9e9c1ab7907e8aff9fee4cfcf2cbaf664"
+          "sourceSHA256": "10f60f2ba7886f7090af87655b52fe212c5de6d4054805aa3560519a6186c627"
         }
       ],
       "changes": "Mobile LAN IP, sharing switch, cookie/circle Wi-Fi badge, adaptive row and compact switch track from intranet_ip.dart/card.dart. Copy retains DashboardIconButton's fixed 32px square, 18px glyph, zero padding, surface-variant foreground and 8px right translation. Sharing changes native sing-box proxy inbound listen fields with independent ports and existing authentication/TLS. Copy expands actual running binds to device endpoints; stopped and remote sessions retain device IP copying. Card and details share visibility ownership for native callback-driven refresh and hotspot fallback checks. The details Edit action opens the unified profile editing page. Migrated to the v0.9.3 prism_ui types and presentation. The dashboard copy tooltip wraps the existing button with a tap trigger, preserving copying and leaving long presses for card editing."
@@ -152,7 +152,7 @@
       "supportingSources": [
         {
           "source": "lib/views/dashboard/widgets/card.dart",
-          "sourceSHA256": "0b2e8ec0da7adaf98e2e8ce135eadff9e9c1ab7907e8aff9fee4cfcf2cbaf664"
+          "sourceSHA256": "10f60f2ba7886f7090af87655b52fe212c5de6d4054805aa3560519a6186c627"
         }
       ],
       "changes": "VpnCard mobile padding, 48px cookie/circle badge, title and enabled/disabled subtitle, whole-card tap and compact DashboardSwitch layout retained. Uses B-box's original continent globe glyph from system_proxy_glyph.dart and system HTTP proxy state/command instead of the VPN setting. Migrated to the v0.9.3 prism_ui types and presentation."
@@ -160,12 +160,12 @@
     "lib/components/dashboard_chip.dart": {
       "source": "lib/views/dashboard/widgets/card.dart",
       "sourceSHA256": "10f60f2ba7886f7090af87655b52fe212c5de6d4054805aa3560519a6186c627",
-      "changes": "Shared status and quality chips, using the same surface and semantic color roles. Migrated to the v0.9.3 prism_ui types and presentation."
+      "changes": "Shared status and quality chips, synced to v0.9.6-pre.3+1 solid semantic fills (successFill/onSuccessFill and warningFill/onWarningFill)."
     },
     "lib/components/group_tabs.dart": {
       "source": "lib/views/proxies/group_tabs.dart",
       "sourceSHA256": "e62acf5463c7ee4bc7229793968ff97e9d5c03bf6f948bc4ae775419bb4976aa",
-      "changes": "Group chip strip, lazy variable-width layout, overflow menu, edge fade and selected-group reveal retained; names come from sing-box groups. Migrated to the v0.9.3 prism_ui types and presentation."
+      "changes": "Group chip strip, lazy variable-width layout, overflow menu, v0.9.6-pre.3+1 scroll-aware edge fade and selected-group reveal retained; names come from sing-box groups."
     },
     "lib/components/record.dart": {
       "source": "lib/widgets/record.dart",
@@ -185,7 +185,7 @@
     "lib/pages/about.dart": {
       "source": "lib/views/about.dart",
       "sourceSHA256": "443e5af9f263d3b4ef1af68325464f20cccf54c137754bffc5d876920bf68fa9",
-      "changes": "Hero footprint, version and license pills, update control and link badges retained with B-box branding and B-box release metadata. The 96dp brand image fills a single AppShape clip edge to edge, removing the surrounding inset surface. Application and sing-box core versions are displayed independently. The update control reopens Android-owned download progress and the prepared installer state; the B-box update dialog provides download, cancellation, verification, retry and Android installer permission guidance using versionCode-only bridge commands. Incomplete release checks remain explicit and unverified or incompatible artifacts use the release page. Migrated to the v0.9.3 prism_ui types and presentation. Reports the independently pinned Prism UI source commit alongside the unchanged FlClash v0.9.3 UI reference."
+      "changes": "Hero footprint, version and license pills, update control and link badges retained with B-box branding and B-box release metadata. The 96dp brand image fills a single AppShape clip edge to edge, removing the surrounding inset surface. Application and sing-box core versions are displayed independently. The update control reopens Android-owned download progress and the prepared installer state; the B-box update dialog provides download, cancellation, verification, retry and Android installer permission guidance using versionCode-only bridge commands. Incomplete release checks remain explicit and unverified or incompatible artifacts use the release page. Reports the current FlClash v0.9.6-pre.3+1 UI reference alongside the independently pinned Prism UI source commit."
     },
     "lib/components/proxy_list.dart": {
       "source": "lib/views/proxies/list.dart",
@@ -251,30 +251,30 @@
       "supportingSources": [
         {
           "source": "lib/views/dashboard/widgets/card.dart",
-          "sourceSHA256": "0b2e8ec0da7adaf98e2e8ce135eadff9e9c1ab7907e8aff9fee4cfcf2cbaf664"
+          "sourceSHA256": "10f60f2ba7886f7090af87655b52fe212c5de6d4054805aa3560519a6186c627"
         },
         {
           "source": "lib/views/dashboard/style.dart",
-          "sourceSHA256": "b8910af0d3f1c112269e07b8780a02bf0bcefb98094a22b71d3516cc818d0109"
+          "sourceSHA256": "d1b01a4b1e656b02ca073e67289a5a8e0febd687e7cd26d3f23d3f5ded39436a"
         },
         {
           "source": "lib/views/dashboard/layout.dart",
-          "sourceSHA256": "c99e02e44ab64ea7ca8785ec50cbff6305087f6ecf4cddb3e4ffec2cc768ac59"
+          "sourceSHA256": "1e602bd21054f74022f9c3af756a34d80f6535ff6582fc26b2b639046fcfb925"
         },
         {
           "source": "lib/features/ip_quality/labels.dart",
-          "sourceSHA256": "091f692a72b1e45c51902d1011d95c0650619bd546ede6f19d283f955b1915b5"
+          "sourceSHA256": "4ad075972916faf3fb69ffa3fd0c366f4c5da71b556f4429207fd694c11423ff"
         },
         {
-          "source": "lib/l10n/intl/messages_en.dart",
-          "sourceSHA256": "04327dc55a2cc342d4a60e58c13dd87516f8c3eb99ed24e52afc4aa9da842d38"
+          "source": "lib/l10n/l10n_en.dart",
+          "sourceSHA256": "ca0b693dfcbec1355009cd0611eb27cf663e49b84285342a208ba1655b53b538"
         },
         {
-          "source": "lib/l10n/intl/messages_zh_CN.dart",
-          "sourceSHA256": "a20ea3e0ed4b8fbc54410e1b086d91f183f781ec8bade49f5bf007859617a6dc"
+          "source": "lib/l10n/l10n_zh.dart",
+          "sourceSHA256": "63665c379812d67e81fea287491e61dee9513c47ac5b333a9f3b8573bd75b01a"
         }
       ],
-      "changes": "Frozen pixel comparison oracle. Extracted rendering declarations retain the reference layout, shapes, styles and labels. Provider reads, models, runtime and actions use fixtures; imports use the vendored shared UI. Does not import adapted B-box dashboard components. Migrated to the v0.9.3 prism_ui types and presentation. The v0.9.3 card surface and press/morph declarations are retained; rootAccess is represented as false, without inventing private FlClash state."
+      "changes": "Frozen pixel comparison oracle. Extracted rendering declarations retain the reference layout, shapes, styles and labels, updated for v0.9.6-pre.3+1 solid status chip colors. Provider reads, models, runtime and actions use fixtures; imports use the vendored shared UI. Does not import adapted B-box dashboard components. The card surface and press/morph declarations are retained; rootAccess is represented as false, without inventing private FlClash state."
     },
     "lib/components/profile_card.dart": {
       "source": "lib/views/profiles/profiles.dart",
@@ -290,7 +290,7 @@
         },
         {
           "source": "lib/common/datetime.dart",
-          "sourceSHA256": "a539e15957a3cdb3f4cb2a1718aaa12bc2d398ebf08f949cca4b4812b1245439"
+          "sourceSHA256": "2fb03c018ad5017ca226a836dc5c6acf62c38b2677f3edaac634d4852d25805c"
         }
       ],
       "changes": "Profile row height, title strut, selected badge, updating transition and compact update-age labels retained. Uses Room timestamps for local content saves and remote subscription updates; missing timestamps show unknown. Refresh is scoped to visible/resumed pages. Does not invent subscription quotas or expiry badges absent from the native model. Accept a disabled selection callback while retaining the profile metadata and context menu. Migrated to the v0.9.3 prism_ui types and presentation. The shared timestamp accepts a configurable tooltip trigger and an optional Updated prefix (更新于 in Chinese) for the dashboard; the profile list retains its existing interaction and compact age. The selected row shows the shared checkmark badge in both the merged page and picker; editing remains in the context menu. The native default-profile identity uses a localized default name until the user renames it. The update-time AnimatedSwitcher takes flexible width beside the fixed selection badge under Prism UI 0.1.3 trailing constraints, retaining the existing one-line ellipsis and full-date tooltip. Keep the profile strip height and row padding in sync using the two-line row metric."
@@ -316,15 +316,15 @@
       "supportingSources": [
         {
           "source": "lib/providers/on_demand.dart",
-          "sourceSHA256": "84543aec46c8a62bdece3c57ad1777dc5418a4d94907dfd7d323088ddd4364bf"
+          "sourceSHA256": "aefd0994c71d3661d75fb52ee7e0942387fefa07338b05938c46bb537ed3ae6c"
         },
         {
           "source": "arb/intl_en.arb",
-          "sourceSHA256": "df1944a2f56803cb934be3488140fbb3c499e2e08ef5d4c622c814f076ab3659"
+          "sourceSHA256": "051c1868654891c33001b20c1cea4b4fea150d26c81e0bfed6fa4e809e944388"
         },
         {
-          "source": "arb/intl_zh_CN.arb",
-          "sourceSHA256": "a468bdd94f3f4d7917413dc4c746150b136982c738254c04b11e5831663e0080"
+          "source": "arb/intl_zh.arb",
+          "sourceSHA256": "69a3d1d9ac7ddc0dc89899ccc647c75234df0065c2709c0e895f9aeb3f7aee00"
         }
       ],
       "changes": "Extract the battery prerequisite row and authorization button with the original TooltipLabel, error-container and default-authorized colors, MinFilledButtonTheme, ElasticButton, 12 dp horizontal padding, nominal 80 by 40 dp minimum, opposite-label invisible width reservation and 24 dp initial-state indicator. Initial reads alone hide the button; requests remain visually unchanged while native and controller guards prevent duplicate prompts. Android-backed status reads on entry, foreground return and awaited prompt completion replace Riverpod and the FlClash plugin. Authorized presses are no-ops. B-box retains its existing Service section position. Preserve the FlClash row height, padding, section corners, separator inset and unrestricted trailing action explicitly."
@@ -335,11 +335,11 @@
       "supportingSources": [
         {
           "source": "arb/intl_en.arb",
-          "sourceSHA256": "df1944a2f56803cb934be3488140fbb3c499e2e08ef5d4c622c814f076ab3659"
+          "sourceSHA256": "051c1868654891c33001b20c1cea4b4fea150d26c81e0bfed6fa4e809e944388"
         },
         {
-          "source": "arb/intl_zh_CN.arb",
-          "sourceSHA256": "a468bdd94f3f4d7917413dc4c746150b136982c738254c04b11e5831663e0080"
+          "source": "arb/intl_zh.arb",
+          "sourceSHA256": "69a3d1d9ac7ddc0dc89899ccc647c75234df0065c2709c0e895f9aeb3f7aee00"
         },
         {
           "repository": "https://github.com/chen08209/prism_ui",

@@ -2,7 +2,6 @@ package io.nekohasekai.sfa.flutter
 
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.Application
-import io.nekohasekai.sfa.bg.UpdateProfileWork
 import io.nekohasekai.sfa.constant.Status
 import io.nekohasekai.sfa.database.Profile
 import io.nekohasekai.sfa.database.ProfileChange
@@ -360,7 +359,6 @@ internal class BoxProfiles(
             restoreBarrier = { work -> ProfileContent.snapshotMutex.withLock { work() } },
             applyService = { recover -> if (apply) applySelected(recover) },
         )
-        UpdateProfileWork.reconfigureUpdater()
         profile.id
     }
 
@@ -393,7 +391,6 @@ internal class BoxProfiles(
         ProfileManager.delete(profile)
         profileFile.delete()
         cleanupOrphanResources(profileFile.parentFile)
-        UpdateProfileWork.reconfigureUpdater()
     }
 
     private suspend fun cleanupOrphanResources(directory: File?) {

@@ -153,7 +153,6 @@ internal class BoxNodeSubscriptions(
         ProfileNodeSubscription.read(sources.map { it.toWire() })
         ProfileContent.replaceLocked(profile, update.config, expectedRevision = snapshot.revision, subscriptions = sources,
             beforeCommit = beforeCommit, beforeSave = beforeApply, applySelected = applySelected)
-        io.nekohasekai.sfa.bg.UpdateProfileWork.reconfigureUpdater()
         mapOf("kind" to "subscription", "added" to update.added, "skipped" to source.skipped, "warnings" to source.warnings.map { it.toWire() }, "source" to source.toWire())
     }
 
@@ -169,7 +168,6 @@ internal class BoxNodeSubscriptions(
         val content = File(profile.typed.path).readText()
         ProfileContent.replaceLocked(profile, content, subscriptions = sources.map { if (it.id == id) edited else it },
             beforeCommit = beforeCommit, beforeSave = beforeApply, applySelected = applySelected)
-        io.nekohasekai.sfa.bg.UpdateProfileWork.reconfigureUpdater()
     }
 
     /** Removing a source retains its current nodes as local configuration content. */
@@ -181,6 +179,5 @@ internal class BoxNodeSubscriptions(
         val content = Libbox.retainUISubscriptionNodes(File(profile.typed.path).readText(), JSONArray(source.tags).toString()).value
         ProfileContent.replaceLocked(profile, content, subscriptions = sources.filterNot { it.id == id },
             beforeCommit = beforeCommit, beforeSave = beforeApply, applySelected = applySelected)
-        io.nekohasekai.sfa.bg.UpdateProfileWork.reconfigureUpdater()
     }
 }

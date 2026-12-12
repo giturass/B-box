@@ -24,6 +24,7 @@ import io.nekohasekai.sfa.backend.tools.TaildropFiles
 import io.nekohasekai.sfa.constant.Bugs
 import io.nekohasekai.sfa.database.Settings
 import io.nekohasekai.sfa.utils.AppLifecycleObserver
+import io.nekohasekai.sfa.vendor.PackageQueryManager
 import io.nekohasekai.sfa.flutter.BoxActivity
 import io.nekohasekai.sfa.flutter.BoxBackend
 import io.nekohasekai.sfa.flutter.UiProcess
@@ -75,6 +76,7 @@ class Application : Application() {
         @Suppress("OPT_IN_USAGE")
         GlobalScope.launch(Dispatchers.IO) {
             Settings.dataStore.initialize()
+            PackageQueryManager.registerListeners()
             WorkManager.getInstance(this@Application).cancelUniqueWork("AutoUpdate")
             WorkManager.getInstance(this@Application).cancelUniqueWork("UpdateNodes")
             runCatching {
@@ -91,6 +93,7 @@ class Application : Application() {
             IntentFilter().apply {
                 addAction(Intent.ACTION_PACKAGE_ADDED)
                 addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
                 addDataScheme("package")
             },
         )

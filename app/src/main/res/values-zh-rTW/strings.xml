@@ -5,6 +5,7 @@
 
     <!-- Common Actions -->
     <string name="stop">停止</string>
+    <string name="action_toggle">切換</string>
 
     <!-- Common States -->
 
