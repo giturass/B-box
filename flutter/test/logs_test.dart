@@ -120,7 +120,7 @@ void main() {
     scaffold(tester).searchState!.onSearch('Warn');
     await tester.pumpAndSettle();
     await expectExport(tester, []);
-    scaffold(tester).keywords!.value.single.onDeleted!();
+    scaffold(tester).keywords!.value.single.onDeleted();
     await tester.pumpAndSettle();
     await expectExport(tester, ['Warn']);
     expect(scaffold(tester).keywords!.value, isEmpty);
