@@ -190,7 +190,9 @@ class _WarpPageState extends State<WarpPage> {
     final transportTitle = Text(context.tr('MASQUE transport'));
     return generateSection(
       title: context.tr('Node settings'),
-      footer: _protocol == 'wireguard' ? context.tr('WireGuard is saved as an endpoint in the current configuration.') : null,
+      footer: context.tr(_protocol == 'wireguard'
+          ? 'WireGuard is saved as an endpoint in the current configuration.'
+          : 'MASQUE is saved as an endpoint in the current configuration.'),
       items: [
         ListItem(
           title: Text(context.tr('Current profile')),

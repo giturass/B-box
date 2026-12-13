@@ -21,9 +21,13 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
 @RunWith(AndroidJUnit4::class)
@@ -68,8 +72,8 @@ class WarpRegistrationTest {
             val previous = JSONObject(Libbox.formatConfig(original).value)
             assertEquals(previous.getJSONObject("dns").toString(), current.getJSONObject("dns").toString())
             assertEquals(previous.getJSONObject("route").toString(), current.getJSONObject("route").toString())
-            val credentials = JSONObject(node).getString("private_key")
-            assertEquals(credentials, outbounds(saved).single { it.getString("type") == "masque" }.getString("private_key"))
+            val credentials = warpTestClientKey(JSONObject(node))
+            assertEquals(credentials, warpTestClientKey(endpoints(saved).single { it.getString("type") == "masque-client" }))
             var subscription = """[{"type":"socks","tag":"upstream","server":"127.0.0.1","server_port":1080}]"""
             val sources = BoxNodeSubscriptions(download = { subscription }) { assertEquals(Status.Stopped, BoxService.currentStatus) }
             val imported = sources.importSubscription(mapOf("profileId" to id, "profileRevision" to ProfileContent.revision(saved),
@@ -79,9 +83,9 @@ class WarpRegistrationTest {
             sources.update(id, sourceId)
             val updated = profiles.read(id)
             Libbox.checkConfig(updated)
-            val retained = outbounds(updated).single { it.getString("type") == "masque" }
+            val retained = endpoints(updated).single { it.getString("type") == "masque-client" }
             assertEquals("WARP 2", retained.getString("tag"))
-            assertEquals(credentials, retained.getString("private_key"))
+            assertEquals(credentials, warpTestClientKey(retained))
             assertEquals("{}", profiles.read(other))
             assertEquals(Status.Stopped, BoxService.currentStatus)
         } finally { warp.close() }
@@ -247,14 +251,14 @@ class WarpRegistrationTest {
             response.complete(warpRegistrationTestAccount())
             val error = operation.await().exceptionOrNull() as BoxWarpException
             assertEquals("warp_pending", error.code)
-            assertFalse(outboundsOrEmpty(profiles.read(id)).any { it.optString("type") == "masque" })
+            assertFalse(endpoints(profiles.read(id)).any { it.optString("type") == "masque-client" })
             assertEquals("{}", profiles.read(other))
             val pendingId = error.details!!["pendingId"] as String
             assertEquals("warp_pending", (runCatching { warp.retry(pendingId, id, ProfileContent.revision(profiles.read(id))) }.exceptionOrNull() as BoxWarpException).code)
             Settings.saveProfileSelection(id)
             warp.retry(pendingId, id, ProfileContent.revision(profiles.read(id)))
             assertEquals(1, registrations)
-            assertEquals(1, outbounds(profiles.read(id)).count { it.optString("type") == "masque" })
+            assertEquals(1, endpoints(profiles.read(id)).count { it.optString("type") == "masque-client" })
             assertEquals("warn", JSONObject(Libbox.formatConfig(profiles.read(id)).value).getJSONObject("log").getString("level"))
             assertEquals("{}", profiles.read(other))
         } finally { warp.close(); CommandTarget.setRemoteServer(null) }
@@ -283,14 +287,93 @@ class WarpRegistrationTest {
     }
 }
 
+internal fun warpTestClientKey(node: JSONObject): String {
+    val tls = node.optJSONObject("tls") ?: return ""
+    return when (val key = tls.opt("client_key")) {
+        is JSONArray -> (0 until key.length()).joinToString("\n") { key.optString(it) }
+        is String -> key
+        else -> ""
+    }
+}
+
+private fun derTlv(tag: Int, value: ByteArray): ByteArray = ByteArrayOutputStream().apply {
+    write(tag)
+    val len = value.size
+    when {
+        len < 0x80 -> write(len)
+        len < 0x100 -> { write(0x81); write(len) }
+        else -> { write(0x82); write((len ushr 8) and 0xFF); write(len and 0xFF) }
+    }
+    write(value)
+}.toByteArray()
+
+private fun derSelfSignedEcCertificate(pair: KeyPair): ByteArray {
+    val algId = byteArrayOf(
+        0x30, 0x0A, 0x06, 0x08, 0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D, 0x04, 0x03, 0x02,
+    )
+    val name = byteArrayOf(
+        0x30, 0x0F, 0x31, 0x0D, 0x30, 0x0B, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0C, 0x04, 0x57, 0x41, 0x52, 0x50,
+    )
+    val validity = derTlv(
+        0x30,
+        derTlv(0x17, "260101000000Z".toByteArray(Charsets.US_ASCII)) +
+            derTlv(0x17, "460101000000Z".toByteArray(Charsets.US_ASCII)),
+    )
+    val tbsContent = ByteArrayOutputStream().apply {
+        write(byteArrayOf(0xA0.toByte(), 0x03, 0x02, 0x01, 0x02))
+        write(byteArrayOf(0x02, 0x01, 0x01))
+        write(algId)
+        write(name)
+        write(validity)
+        write(name)
+        write(pair.public.encoded)
+    }.toByteArray()
+    val tbs = derTlv(0x30, tbsContent)
+    val sig = Signature.getInstance("SHA256withECDSA").run {
+        initSign(pair.private)
+        update(tbs)
+        sign()
+    }
+    val certContent = ByteArrayOutputStream().apply {
+        write(tbs)
+        write(algId)
+        write(derTlv(0x03, byteArrayOf(0x00) + sig))
+    }.toByteArray()
+    return derTlv(0x30, certContent)
+}
+
+private fun pemLines(label: String, der: ByteArray): JSONArray {
+    val encoded = Base64.encodeToString(der, Base64.NO_WRAP)
+    val array = JSONArray().put("-----BEGIN $label-----")
+    var index = 0
+    while (index < encoded.length) {
+        array.put(encoded.substring(index, minOf(index + 64, encoded.length)))
+        index += 64
+    }
+    return array.put("-----END $label-----")
+}
+
 internal fun warpRegistrationTestAccount(): String {
     val generator = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }
-    return JSONObject().put("type", "masque").put("tag", "WARP").put("server", "127.0.0.1").put("server_port", 443)
-        .put("private_key", Base64.encodeToString(generator.generateKeyPair().private.encoded, Base64.NO_WRAP))
-        .put("peer_public_key", Base64.encodeToString(generator.generateKeyPair().public.encoded, Base64.NO_WRAP))
+    val client = generator.generateKeyPair()
+    val peer = generator.generateKeyPair()
+    val peerHash = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(peer.public.encoded), Base64.NO_WRAP)
+    return JSONObject().put("type", "masque-client").put("tag", "WARP")
+        .put("server", "127.0.0.1").put("server_port", 443)
+        .put("protocol", "cf-connect-ip").put("path", "/")
+        .put("headers", JSONObject()
+            .put("Host", "cloudflareaccess.com")
+            .put("Cf-Connect-Proto", "cf-connect-ip")
+            .put("Pq-Enabled", "false"))
+        .put("version", 3).put("http2_connect_mode", "plain").put("capsule_include_context_id", false)
         .put("address", JSONArray().put("172.16.0.2/32").put("2001:db8::2/128"))
-        .put("http_version", 3).put("disable_version_fallback", true)
-        .put("tls", JSONObject().put("enabled", true).put("server_name", "consumer-api.cloudflareclient.com")).toString()
+        .put("mtu", 1280).put("on_demand", true)
+        .put("tls", JSONObject()
+            .put("enabled", true)
+            .put("server_name", "consumer-masque.cloudflareclient.com")
+            .put("certificate_public_key_sha256", JSONArray().put(peerHash))
+            .put("client_certificate", pemLines("CERTIFICATE", derSelfSignedEcCertificate(client)))
+            .put("client_key", pemLines("PRIVATE KEY", client.private.encoded))).toString()
 }
 
 internal fun warpWireGuardRegistrationTestAccount(): String {

@@ -140,6 +140,7 @@ void main() {
     await _open(tester);
     expect(find.text('HTTP/3'), findsOneWidget);
     expect(find.text('HTTP/3 can fall back to HTTP/2.'), findsNothing);
+    expect(find.text('MASQUE is saved as an endpoint in the current configuration.'), findsOneWidget);
     await _chooseProtocol(tester, 'MASQUE', 'WireGuard');
     expect(find.text('MASQUE transport'), findsNothing);
     expect(find.text('HTTP/3 can fall back to HTTP/2.'), findsNothing);
@@ -381,6 +382,7 @@ void main() {
     await _open(tester);
     expect(find.text('节点设置'), findsOneWidget);
     expect(find.text('HTTP/3 可以回退到 HTTP/2。'), findsNothing);
+    expect(find.text('MASQUE 将保存到当前配置的端点中。'), findsOneWidget);
     final selector = find.byKey(const ValueKey('warp-protocol'));
     await _reveal(tester, selector);
     final protocolTitle = find.descendant(of: selector, matching: find.text('WARP 协议'));

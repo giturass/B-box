@@ -4,11 +4,11 @@
 
 ## 基线与集成方式
 
-上游为 [SagerNet/sing-box](https://github.com/SagerNet/sing-box)，绑定位于 `experimental/libbox`。当前基线是 [`v1.15.0-alpha.18`](https://github.com/SagerNet/sing-box/tree/v1.15.0-alpha.18/experimental/libbox)，Go 为 `go1.27.4`；实际版本由 [version.properties](version.properties) 的 `CORE_VERSION_NAME` 和 `GO_VERSION` 决定，核心分支须以 `v${CORE_VERSION_NAME}` 为基础。应用版本独立维护，见 [app.md](app.md#应用版本与应用内更新)。
+上游为 [SagerNet/sing-box](https://github.com/SagerNet/sing-box)，绑定位于 `experimental/libbox`。当前基线是 [`v1.15.0-beta.1`](https://github.com/SagerNet/sing-box/tree/v1.15.0-beta.1/experimental/libbox)，Go 为 `go1.27.5`；实际版本由 [version.properties](version.properties) 的 `CORE_VERSION_NAME` 和 `GO_VERSION` 决定，核心分支须以 `v${CORE_VERSION_NAME}` 为基础。应用版本独立维护，见 [app.md](app.md#应用版本与应用内更新)。
 
-核心是上游的 fork [giturass/sing-box](https://github.com/giturass/sing-box/tree/b-box) 的 `b-box` 分支，以 git 子模块引入到 [core/](.gitmodules)；本仓库不存储 AAR。该分支在上游标签之上按提交保存构建改动、XHTTP/VLESS Encryption、WARP MASQUE、HTTP 调试、抓取引擎、路由适配及所有 `ui_*.go` 和相应测试，源码位于核心内的实际位置。sing-tun、sing-vmess、Goja 和 regexp2 的修改副本提交在 [.b-box/](https://github.com/giturass/sing-box/tree/b-box/.b-box)，由 `go.mod` 的本地 `replace` 引用，对应依赖补丁保存在 `.b-box/patches/`。CI 通过 [setup-core](.github/actions/setup-core/action.yml) 检出子模块，核对它基于 `v${CORE_VERSION_NAME}` 上游标签且工作树干净，运行 [verify.py](https://github.com/giturass/sing-box/blob/b-box/.b-box/verify.py) 核对四个依赖副本，并准备版本文件指定的 Go；CI 不应用补丁，也不整理依赖。本地 `replace` 使副本不再受 `go.sum` 校验，因此该脚本在已跟踪文件的临时副本上反向应用补丁、去除 B-box 新增文件，要求结果与固定版本的 Go 模块哈希（`h1`）一致。修改核心时先向 fork 的 `b-box` 分支提交并推送，再在本仓库更新子模块指针。Android 构建由 [build-libbox](.github/actions/build-libbox/action.yml) 生成标准 `libbox.aar`。仅有上游原版 AAR 不足以编译当前 B-box，因为它没有下面的 UI 扩展绑定，也不包含本仓库的路由和自动重定向兼容补丁。
+核心是上游的 fork [giturass/sing-box](https://github.com/giturass/sing-box/tree/b-box) 的 `b-box` 分支，以 git 子模块引入到 [core/](.gitmodules)；本仓库不存储 AAR。该分支在上游标签之上按提交保存构建改动、XHTTP/VLESS Encryption、WARP 注册绑定、HTTP 调试、抓取引擎、路由适配及所有 `ui_*.go` 和相应测试，源码位于核心内的实际位置。sing-tun、sing-vmess、Goja 和 regexp2 的修改副本提交在 [.b-box/](https://github.com/giturass/sing-box/tree/b-box/.b-box)，由 `go.mod` 的本地 `replace` 引用，对应依赖补丁保存在 `.b-box/patches/`。CI 通过 [setup-core](.github/actions/setup-core/action.yml) 检出子模块，核对它基于 `v${CORE_VERSION_NAME}` 上游标签且工作树干净，运行 [verify.py](https://github.com/giturass/sing-box/blob/b-box/.b-box/verify.py) 核对四个依赖副本，并准备版本文件指定的 Go；CI 不应用补丁，也不整理依赖。本地 `replace` 使副本不再受 `go.sum` 校验，因此该脚本在已跟踪文件的临时副本上反向应用补丁、去除 B-box 新增文件，要求结果与固定版本的 Go 模块哈希（`h1`）一致。修改核心时先向 fork 的 `b-box` 分支提交并推送，再在本仓库更新子模块指针。Android 构建由 [build-libbox](.github/actions/build-libbox/action.yml) 生成标准 `libbox.aar`。仅有上游原版 AAR 不足以编译当前 B-box，因为它没有下面的 UI 扩展绑定，也不包含本仓库的路由和自动重定向兼容补丁。
 
-此标签的[上游改动](https://github.com/SagerNet/sing-box/releases/tag/v1.15.0-alpha.18)统一 HTTP/2 客户端连接管理、在 `PlatformInterface` 新增 `UnderAppStore()`、拆分规则集进程元数据为 owner/path、改进 Linux 进程扫描并发上限、QUIC/TLS 嗅探与入站 TLS 校验，并更新 `sing-tun`、`sing-quic` 与 `sing-usbip`。Go 继续使用 `go1.27.4`，构建入口和 legacy 排除不变；sing-tun 本地副本已按新模块版本重建，sing-vmess、Goja、regexp2 的固定版本不变。B-box 的全部 UI 扩展、XHTTP/VLESS Encryption、WARP、路由生命周期和原生模块继续保留。
+此标签的[上游改动](https://github.com/SagerNet/sing-box/releases/tag/v1.15.0-beta.1)将 Go 更新至 `go1.27.5`、新增 IKEv2 端点及 DNS 支持（标准构建标签同步加入 `with_ikev2`）、在原生 `masque-client` 端点中新增 `protocol`、`http2_connect_mode`、`capsule_include_context_id` 和静态 `address` 选项、修复 HTTP/3 超时阻塞回退、将 HTTP/2 客户端和服务端切换至标准库 `net/http`，并统一证书提供者解析与 OpenVPN/OpenConnect 会话处理。`sing-tun`、`sing-vmess`、Goja 与 regexp2 的固定版本不变。随着上游原生 `masque-client` 支持静态地址、自定义 `protocol`、HTTP/2 `plain` CONNECT 与无 Context ID 胶囊，B-box 自建的 `type: "masque"` 出站及 `WARPTransport` 已移除（不做兼容迁移），WARP 注册直接生成上游原生 `masque-client` 与 `wireguard` 端点。B-box 的全部 UI 扩展、XHTTP/VLESS Encryption、路由生命周期和原生模块继续保留。
 
 上游 `AutoRedirectHandler` 将逐流 `JudgeFlow` 回调改为 `JudgeFlowFileDescriptor`，核心通过 Unix socketpair 传输判断请求；对应 Android FD 桥接及 Binder 事务兼容见 [应用文档](app.md#配置服务应用与备份)。`TunOptions.GetDNSMode` 返回实际默认模式。TUN 的 `auto_redirect_tproxy_mark` 选项已由上游移除；`route-options` / DNS `route-options` 拒绝未知字段，数字 `fallback_delay` 保持兼容并报告弃用，应使用 duration 字符串。配置保存仍按当前 `CheckConfig` 的结果决定，不能静默改写用户配置。
 
@@ -18,7 +18,7 @@
 | Android 自动重定向兼容 | [sing-tun-android-ingress.patch](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/sing-tun-android-ingress.patch) | 兼容 ingress discard BPF map 的 4/8 字节 value，保留接口归属检查和原值恢复 |
 | XHTTP 与 VLESS Encryption | [核心源码](https://github.com/giturass/sing-box/tree/b-box/transport/v2rayxhttp)、[xhttp/](https://github.com/giturass/sing-box/tree/b-box/.b-box/xhttp) | 在当前核心基线上移植固定来源的 XHTTP 传输与 VLESS 加密，标准 AAR 启用 `with_xhttp` |
 | Vision 指针兼容 | [sing-vmess-vision-pointer.patch](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/sing-vmess-vision-pointer.patch) | 固定 sing-vmess 副本的 TLS/Encryption 注册保留 Go 指针来源，缓冲字段经布局核对后用 `unsafe.Add` 访问，兼容 race/checkptr |
-| Cloudflare WARP 注册与 MASQUE | [出站实现](https://github.com/giturass/sing-box/blob/b-box/protocol/masque/b_box_outbound.go)、[masque/](https://github.com/giturass/sing-box/tree/b-box/transport/masque)、[ui_warp.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp.go) | MASQUE/WireGuard 设备注册、原生 WireGuard 端点、`masque` 出站、ECDSA 认证、公钥固定、HTTP/3 datagram 与 HTTP/2 capsule 及传输回退 |
+| Cloudflare WARP 注册 | [ui_warp.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp.go) | MASQUE/WireGuard 设备注册，分别生成上游原生 `masque-client` 与 `wireguard` 端点 |
 | 运行时内存绑定 | [ui_dashboard.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_dashboard.go) | 读取 Go 运行时内存和 goroutine 数，提供释放内存操作 |
 | HTTP/WebDAV 与下载绑定 | [ui_http.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_http.go)、[ui_download.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_download.go) | 返回 HTTP 状态码与完整响应，通过 `UIHTTPTask` 传播 Android 取消；APK 直接流式写入私有暂存文件并返回大小/摘要与进度 |
 | 订阅下载绑定 | [ui_profile.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_profile.go) | 可取消的完整订阅下载，失败响应不读取正文 |
@@ -60,7 +60,7 @@
 
 [ui_nodes_subscription_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_subscription_test.go) 和 [ui_nodes_subscription_utls_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_subscription_utls_test.go) 覆盖配置设置保留、分享 URI/Base64/sing-box/Clash/SIP008/wg-quick、严格拒绝无效更新及 Plain/Base64 中的未知 URI 协议、Clash 协议字段结构检查、Plain/Base64/Clash 混合 KCP 的明确跳过报告及修复后清空报告、被跳过节点的 detour 不改绑保留或同批同名节点、VMess 拒绝名称来自内层 JSON、46 条脱敏混合链接（包含 7 条 XHTTP）全部导入的完整核心校验、组循环清理与合法 detour 成员保留、本地/来源重名及 detour、重复更新、双来源更新隔离、来源移除转本地、WireGuard/MASQUE 端点及元数据不改变端点格式。脱敏混合样例含 REALITY，使用 `with_xhttp,with_utls` 在统一工作流的发货核心协议步骤运行，通用来源报告用例也在无该标签的基础检查运行。测试源码及静态检查不代表真实订阅网络已经验收。
 
-`GetUIDefaultConfig` 提供无账号的合法 sing-box 模板：proxy 默认包含 auto，auto 在未添加节点时使用 direct。模板显式使用 `certificate.store: "mozilla"`，以当前固定核心内置的可信 CA 校验 HTTPS，避免旧 Android 系统证书库无法验证当前公共证书链；仍检查链、域名及有效期。机制与可信库范围见同版本的 [官方证书配置](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/docs/configuration/certificate/index.md)。配置可显式选择 `system` / `chrome` / `none` 或增加自有 PEM 证书；没有改变这些原生选项的语义。已有文件的保留规则见 [应用配置流程](app.md#配置服务应用与备份)。
+`GetUIDefaultConfig` 提供无账号的合法 sing-box 模板：proxy 默认包含 auto，auto 在未添加节点时使用 direct。模板显式使用 `certificate.store: "mozilla"`，以当前固定核心内置的可信 CA 校验 HTTPS，避免旧 Android 系统证书库无法验证当前公共证书链；仍检查链、域名及有效期。机制与可信库范围见同版本的 [官方证书配置](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/docs/configuration/certificate/index.md)。配置可显式选择 `system` / `chrome` / `none` 或增加自有 PEM 证书；没有改变这些原生选项的语义。已有文件的保留规则见 [应用配置流程](app.md#配置服务应用与备份)。
 
 `AddUIConfigNodes` / `ApplyUISubscriptionNodes` 的 `defaultProfile=true` 在添加、导入或刷新节点时，只要受内置默认模板管理的 auto/urltest 组中存在合法代理成员，就移除所有指向 direct 出站的兜底成员，保留代理成员顺序；已有 direct 与代理混合成员、没有新增节点的重复导入同样清理。按实际出站类型识别 direct，direct 出站本身及 DNS/路由引用保留；没有合法代理成员时保留兜底，既有代理可通过其他合法分组拨号但不能形成回到 auto 的循环。读取配置和启动服务不执行此清理。`RemoveUIConfigNodes` 使用同一模板判定，在删除最后一个节点时恢复配置中已有 direct。其他组、非模板本地配置及已有远端配置保留明确声明的 direct 成员，缺少合法成员时仍拒绝删除；证书设置和其他根级配置保留。默认配置的显示及配置卡片布局由 [Flutter 配置页](flclash.md#导航与交互约定) 维护。
 
@@ -76,7 +76,7 @@
 
 ### VMess 外部节点的 auto 加密
 
-行为参考 [MiChongs/sing-box 修复提交 `22c9be74053d383baa831ccd7ea11c3a65bb2c29`](https://github.com/MiChongs/sing-box/commit/22c9be74053d383baa831ccd7ea11c3a65bb2c29) 的 [VMess 订阅加密解析](https://github.com/MiChongs/sing-box/blob/22c9be74053d383baa831ccd7ea11c3a65bb2c29/provider/parser/vmess.go)。当前官方核心的 [VMess 出站](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/protocol/vmess/outbound.go) 在启用 TLS 时将 `security: "auto"` 改为 `zero`，与外部节点来源所表达的自动 AEAD 加密不同。
+行为参考 [MiChongs/sing-box 修复提交 `22c9be74053d383baa831ccd7ea11c3a65bb2c29`](https://github.com/MiChongs/sing-box/commit/22c9be74053d383baa831ccd7ea11c3a65bb2c29) 的 [VMess 订阅加密解析](https://github.com/MiChongs/sing-box/blob/22c9be74053d383baa831ccd7ea11c3a65bb2c29/provider/parser/vmess.go)。当前官方核心的 [VMess 出站](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/protocol/vmess/outbound.go) 在启用 TLS 时将 `security: "auto"` 改为 `zero`，与外部节点来源所表达的自动 AEAD 加密不同。
 
 [uiNodeVMessNode](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_scheme.go) 在 Clash `cipher`、VMess Base64 JSON 的 `scy` 及 VMess URI 的 `encryption` 为 `auto` 或缺省时，按当前固定 [sing-vmess 的 `AutoSecurityType`](https://github.com/SagerNet/sing-vmess/blob/f97239c0f17eb5f86b032be7631c423fd543227b/protocol.go#L137) 写入明确的 `aes-128-gcm` 或 `chacha20-poly1305`，有无 TLS 使用同一规则。显式 `none`、`zero` 和其他受支持 cipher 保留；原生 sing-box JSON 的 `security` 不经过此转换，继续使用核心原有语义。已有节点通过重新导入或刷新对应订阅来源获得修复，不批量改写已有配置。
 
@@ -88,13 +88,13 @@
 
 `SelectUIConfigGroup(config, group, tag)` 检查完整配置、手动组及成员后，以单次 bbolt 事务只写入核心的 `selected` 缓存。路径与 libbox 服务一致，使用工作目录及 `experimental.cache_file.path`，命名空间沿用 `cache_id` 的 `0x00 + ID` bucket；不修改其他组、DNS、规则集等缓存，不清空或重建损坏文件。读取只打开已有文件，缺少文件时使用配置默认选择；锁定或损坏报错。两项绑定仅供本机停服路径调用，Android 在配置及启动快照锁内确认状态及修订，见 [应用说明](app.md#配置服务应用与备份)。
 
-当前上游 [`box.go`](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/box.go) 在提供平台日志写入器时总是启用缓存，Android daemon 的启动路径提供该写入器，因此未声明或关闭 `cache_file.enabled` 也需使用同一缓存。上游 [`selector.go`](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/protocol/group/selector.go) 启动时先读取缓存再读取 default；停服选择直接保存该缓存，启动无需改写配置或补发选择命令。
+当前上游 [`box.go`](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/box.go) 在提供平台日志写入器时总是启用缓存，Android daemon 的启动路径提供该写入器，因此未声明或关闭 `cache_file.enabled` 也需使用同一缓存。上游 [`selector.go`](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/protocol/group/selector.go) 启动时先读取缓存再读取 default；停服选择直接保存该缓存，启动无需改写配置或补发选择命令。
 
 [ui_groups_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_groups_test.go) 覆盖分组成员、未命名节点的实际标签、重复出站/端点标签拒绝、默认及缓存选择、缓存路径/命名空间隔离、自动组和失效成员拒绝、缓存锁定/损坏保留，以及启动 selector 读取停服选择。启动夹具按测试进程的 UID/GID 配置文件管理上下文，对应 Android 的 libbox `Setup`，不修改生产属主设置。统一工作流的 `TestUI` 入口安装并运行这些扩展；实际运行结果见 [应用验证记录](app.md#当前验证记录)。
 
 ### XHTTP 与 VLESS Encryption
 
-协议源码移植自 [MiChongs/sing-box](https://github.com/MiChongs/sing-box/tree/f88982450a13a818f680de884663fa914798e84a) 的固定提交 `f88982450a13a818f680de884663fa914798e84a`，该分支以 reF1nd/sing-box 为基础，协议行为参考 [Xray-core v26.9.30](https://github.com/XTLS/Xray-core/tree/b26a91de4f3294e26a0ad0a970b81a386a41f789)。B-box 核心继续以官方 `v1.15.0-alpha.18` 为基础，只加入相关 option、传输、加密及 TLS 适配，不使用参考分支的 Provider 或其他协议扩展。[来源清单](https://github.com/giturass/sing-box/blob/b-box/.b-box/xhttp/manifest.json) 记录移植时的原始和本地文件哈希；源码和集成改动在核心分支的 [XHTTP 实现](https://github.com/giturass/sing-box/tree/b-box/transport/v2rayxhttp) 中，标准 Android AAR 启用 `with_xhttp`，HTTP/3 另使用现有 `with_quic`。没有新增 gomobile 导出接口。
+协议源码移植自 [MiChongs/sing-box](https://github.com/MiChongs/sing-box/tree/f88982450a13a818f680de884663fa914798e84a) 的固定提交 `f88982450a13a818f680de884663fa914798e84a`，该分支以 reF1nd/sing-box 为基础，协议行为参考 [Xray-core v26.9.30](https://github.com/XTLS/Xray-core/tree/b26a91de4f3294e26a0ad0a970b81a386a41f789)。B-box 核心继续以官方 `v1.15.0-beta.1` 为基础，只加入相关 option、传输、加密及 TLS 适配，不使用参考分支的 Provider 或其他协议扩展。[来源清单](https://github.com/giturass/sing-box/blob/b-box/.b-box/xhttp/manifest.json) 记录移植时的原始和本地文件哈希；源码和集成改动在核心分支的 [XHTTP 实现](https://github.com/giturass/sing-box/tree/b-box/transport/v2rayxhttp) 中，标准 Android AAR 启用 `with_xhttp`，HTTP/3 另使用现有 `with_quic`。没有新增 gomobile 导出接口。
 
 `transport.type` 为 `xhttp`，与 VLESS、VMess、Trojan 等已有 V2Ray 传输层协议配合使用；同时提供入站和出站。支持 HTTP/1.1、HTTP/2、HTTP/3，模式为 `auto`、`packet-up`、`stream-up`、`stream-one`。明文默认 HTTP/1.1，REALITY 使用 HTTP/2，TLS 的 ALPN 仅为 `h3` 时使用 HTTP/3，仅为 `http/1.1` 时使用 HTTP/1.1，其余使用 HTTP/2。`auto` 在 REALITY 下选择 `stream-one`（上下行分离时为 `stream-up`），其他情况选择 `packet-up`。
 
@@ -122,23 +122,23 @@ VLESS 出站新增 `encryption`，入站新增 `decryption`，空值或 `none` �
 
 [XHTTP 传输测试](https://github.com/giturass/sing-box/tree/b-box/transport/v2rayxhttp) 覆盖各模式、真实 HTTP/1.1/2/3 传输、上下行分离、连接复用、取消/关闭/期限、混淆及证书拒绝；[加密测试](https://github.com/giturass/sing-box/blob/b-box/protocol/vless/encryption/encryption_test.go) 覆盖认证/握手、0-RTT、票据过期、重放和 Vision。节点解析、实际 Android AAR 的配置及来源回归由统一测试工作流运行。这些回归及源码来源不代替与外部 Xray 服务的互通或 ARM64 实机验收，实际运行结果见 [应用验证记录](app.md#当前验证记录)。
 
-HTTP/1.1 stream-up 的 POST 结束后，隧道读取可能遇到 Go 的 [http.ErrBodyReadAfterClose](https://github.com/golang/go/blob/go1.27.4/src/net/http/transfer.go#L845)。XHTTP 用 `errors.Is` 将该标准错误及其包装链归类为正常关闭，保留原始错误与消息；同文案普通错误不匹配。分类回归覆盖直接/包装值和同文案反例，现有各 HTTP 版本的 E2E 关闭断言保持原语义。
+HTTP/1.1 stream-up 的 POST 结束后，隧道读取可能遇到 Go 的 [http.ErrBodyReadAfterClose](https://github.com/golang/go/blob/go1.27.5/src/net/http/transfer.go#L845)。XHTTP 用 `errors.Is` 将该标准错误及其包装链归类为正常关闭，保留原始错误与消息；同文案普通错误不匹配。分类回归覆盖直接/包装值和同文案反例，现有各 HTTP 版本的 E2E 关闭断言保持原语义。
 
 移植保留 MiChongs/sing-box 的 GPL-3.0-or-later 许可及 Xray-core 的 MPL-2.0 来源；原始许可随应用打包并通过许可证页展示：[MiChongs/sing-box](flutter/assets/licenses/michongs-sing-box-LICENSE)、[Xray-core](flutter/assets/licenses/xray-core-LICENSE)。
 
 ### Cloudflare WARP MASQUE
 
-B-box 的 WARP 注册支持选择 MASQUE 或 WireGuard：MASQUE 保存为 `outbounds` 中的 `type: "masque"`，WireGuard 使用上游原生 `endpoints` 中的 `type: "wireguard"`。新增 MASQUE 出站复用当前上游 MASQUE 的 IP 栈、TCP/UDP/ICMP、路由、代理组和网络切换生命周期。上游 `masque-client` / `masque-server` 继续使用标准 CONNECT-IP。WARP MASQUE 使用自己的 `cf-connect-ip` 握手和注册时分配的地址；只将普通 MASQUE 端点改为 WARP 服务器并不能完成认证。
+B-box 的 WARP 注册支持选择 MASQUE 或 WireGuard，均直接使用上游原生端点并保存在 `endpoints` 中：MASQUE 使用 `type: "masque-client"`，WireGuard 使用 `type: "wireguard"`。自 `v1.15.0-beta.1` 起，上游原生 `masque-client` 端点已支持 `protocol`、`http2_connect_mode`、`capsule_include_context_id` 与静态 `address`，配合原生 TLS 的 `client_certificate`、`client_key` 与 `certificate_public_key_sha256` 即可直接对接 Cloudflare WARP；B-box 先前自建的 `type: "masque"` 出站及 `WARPTransport` 已移除，不做旧配置兼容迁移。
 
-注册与传输核对 Throne 固定提交 [`48273be2870fd2c81059628ff2cc439ac711808e`](https://github.com/throneproj/Throne/tree/48273be2870fd2c81059628ff2cc439ac711808e) 的 [注册流程](https://github.com/throneproj/Throne/blob/48273be2870fd2c81059628ff2cc439ac711808e/core/internal/warp/register.go)、[API 请求](https://github.com/throneproj/Throne/blob/48273be2870fd2c81059628ff2cc439ac711808e/core/internal/warp/api.go)、[WireGuard 配置](https://github.com/throneproj/Throne/blob/48273be2870fd2c81059628ff2cc439ac711808e/src/configs/outbounds/wireguard.cpp)、[MASQUE 配置](https://github.com/throneproj/Throne/blob/48273be2870fd2c81059628ff2cc439ac711808e/src/configs/outbounds/masque.cpp)，以及其 `core/go.mod` 固定的 [throneproj/sing-box `183cf759ed909d9200d2baccab233f3221d034b1`](https://github.com/throneproj/sing-box/tree/183cf759ed909d9200d2baccab233f3221d034b1/transport/warpmasque)。传输范围同时参考 [Cloudflare 官方网络要求](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/firewall/#masque)。B-box 独立实现所需行为，继续使用官方核心及其已有 TLS、QUIC、HTTP/2、WireGuard 和 IP 栈，不替换整个核心或引入 Throne 的运行时依赖；既有 MASQUE 节点仍保存在 `outbounds`。
+注册流程核对 Throne 固定提交 [`48273be2870fd2c81059628ff2cc439ac711808e`](https://github.com/throneproj/Throne/tree/48273be2870fd2c81059628ff2cc439ac711808e) 的 [注册流程](https://github.com/throneproj/Throne/blob/48273be2870fd2c81059628ff2cc439ac711808e/core/internal/warp/register.go)与 [API 请求](https://github.com/throneproj/Throne/blob/48273be2870fd2c81059628ff2cc439ac711808e/core/internal/warp/api.go)。B-box 仅保留核心注册绑定 [ui_warp.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp.go)，隧道传输、IP 栈、HTTP/3→HTTP/2 回退、重连及生命周期完全使用上游原生 `masque-client` 与 `wireguard` 端点。
 
-[ui_warp.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp.go) 的 `NewUIWARPRegistrationTask` 用于本机停服时的设备网络；运行中的 `CommandServer.NewUIWARPRegistrationTask` 使用当前服务路由及既有取消/退出等待边界，不在路由失败后回退直连。两个注册绑定只返回可追加的单节点 JSON，不返回 token、设备 ID 或许可证；同一任务只能调用其中一个绑定一次。任务总时限为 45 秒，响应上限各为 1 MiB，`Close` 取消在途请求，禁止重定向及自动重试非幂等注册。API 错误不包含响应正文或凭据。完整成功响应在取消边界仍返回节点，供 Android 保留待保存项；配置提交继续由调用方复核取消、会话、所选配置与修订。
+[ui_warp.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp.go) 的 `NewUIWARPRegistrationTask` 用于本机停服时的设备网络；运行中的 `CommandServer.NewUIWARPRegistrationTask` 使用当前服务路由及既有取消/退出等待边界，不在路由失败后回退直连。两个注册绑定只返回可追加的单端点 JSON，不返回 token、设备 ID 或许可证；同一任务只能调用其中一个绑定一次。任务总时限为 45 秒，响应上限各为 1 MiB，`Close` 取消在途请求，禁止重定向及自动重试非幂等注册。API 错误不包含响应正文或凭据。完整成功响应在取消边界仍返回节点，供 Android 保留待保存项；配置提交继续由调用方复核取消、会话、所选配置与修订。
 
-`Register(name, httpVersion)` 保留 MASQUE 兼容绑定：先向 `https://api.cloudflareclient.com/v0a4471/reg` POST Curve25519/WireGuard 注册，再以返回的 Bearer token PATCH 同一设备为 P-256/secp256r1 MASQUE。`RegisterWireGuard(name)` 只执行初始 POST，直接保留同次注册的 Curve25519 私钥和 WireGuard 响应，不再 PATCH 为 MASQUE。
+`Register(name, httpVersion)` 先向 `https://api.cloudflareclient.com/v0a4471/reg` POST Curve25519/WireGuard 注册，再以返回的 Bearer token PATCH 同一设备为 P-256/secp256r1 MASQUE，并为已注册私钥签发自签名客户端证书及计算对端公钥 SPKI SHA-256，生成上游原生 `masque-client` 端点 JSON。`RegisterWireGuard(name)` 只执行初始 POST，直接保留同次注册的 Curve25519 私钥和 WireGuard 响应，不再 PATCH 为 MASQUE。
 
 #### WireGuard 注册端点
 
-WireGuard 输出结构核对当前核心 [`v1.15.0-alpha.18` 的选项](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/option/wireguard.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/docs/configuration/endpoint/wireguard.md)。`AddUIConfigNodes` 将注册结果追加到当前所选配置的 `endpoints`，标记为本地节点，并加入可用的 selector/urltest；配置的 DNS、路由、入站、既有端点及分组选择保持原值。接口地址至少一种地址族有效，peer 公钥必须是 Base64 编码的非零 32 字节公钥，`client_id` 必须解码为三个字节；无效响应拒绝生成节点。
+WireGuard 输出结构核对当前核心 [`v1.15.0-beta.1` 的选项](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/option/wireguard.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/docs/configuration/endpoint/wireguard.md)。`AddUIConfigNodes` 将注册结果追加到当前所选配置的 `endpoints`，标记为本地节点，并加入可用的 selector/urltest；配置的 DNS、路由、入站、既有端点及分组选择保持原值。接口地址至少一种地址族有效，peer 公钥必须是 Base64 编码的非零 32 字节公钥，`client_id` 必须解码为三个字节；无效响应拒绝生成节点。
 
 | 字段 | 注册结果 |
 | --- | --- |
@@ -151,35 +151,24 @@ WireGuard 输出结构核对当前核心 [`v1.15.0-alpha.18` 的选项](https://
 | `peers[0].reserved` | 注册节点将 `config.client_id` Base64 解码为三个 JSON 整数字节，保留 `0`–`255` 的值；标准核心格式化可将字节序列规范化为 Base64 字符串，两种表示均按同一字节值解码 |
 | `mtu` | `1280`，不申请系统 WireGuard 接口 |
 
-#### MASQUE 出站
+#### MASQUE 注册端点
 
-注册节点使用 Throne 的 `162.159.198.2:443`：注册接口返回的 `.1` 在 TCP 上是普通 CDN 边缘，不能用于 HTTP/2 MASQUE。注册后的地址、客户端私钥和对端公钥来自同一次账号注册；写入目标与修订、服务应用和失败重试由 [Android 注册流程](app.md#配置服务应用与备份) 维护。
+MASQUE 输出结构核对当前核心 [`v1.15.0-beta.1` 的 `masque-client` 选项](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/option/masque.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/docs/configuration/endpoint/masque-client.md)。注册节点使用 `162.159.198.2:443`（注册接口返回的 `.1` 在 TCP 上是普通 CDN 边缘，不能用于 HTTP/2 MASQUE），写入目标与修订、服务应用和失败重试由 [Android 注册流程](app.md#配置服务应用与备份) 维护。
 
-| 字段 | 作用 |
+| 字段 | 注册结果 |
 | --- | --- |
-| `server` / `server_port` | 当前网络可用的 WARP MASQUE 服务地址，端口默认 `443`；IPv6 地址不加方括号 |
-| `private_key` | 已注册 MASQUE 设备的 ECDSA P-256 私钥；支持 PEM、Base64 DER，SEC1 或 PKCS#8 |
-| `peer_public_key` | 同一注册结果中的服务端 ECDSA P-256 公钥；支持 PEM 或 Base64 DER SubjectPublicKeyInfo |
-| `address` | 同一注册结果的隧道地址，IPv4 使用 `/32`、IPv6 使用 `/128`；每种地址族最多一个，至少一个 |
-| `tls` | 使用当前核心的 TLS 选项，须启用；省略整个 `tls` 时默认 SNI 为 `consumer-masque.cloudflareclient.com`，显式 `tls` 沿用核心的 SNI 规则。自定义 SNI 或 `insecure` 仍校验注册公钥；客户端证书/密钥由 `private_key` 派生，拒绝 REALITY、外部客户端证书和与 `peer_public_key` 冲突的证书/固定公钥设置 |
-| `http_version` | `0`（默认）或 `3` 优先 QUIC/HTTP/3（UDP），失败后回退 TLS/HTTP/2（TCP）；`2` 仅使用 HTTP/2 |
-| `disable_version_fallback` | 禁止传输回退，默认关闭；无 QUIC 的构建在允许回退时使用 HTTP/2 |
-| `version` / `server_name` | 兼容先前 B-box 配置；显式 `version` 固定原传输，`server_name` 映射到 TLS SNI，与新字段冲突时拒绝 |
-| `mtu` | IP 栈 MTU，默认 `1280`，有效范围 `1280`–`65535` |
-| HTTP/2 / QUIC 字段 | 复用当前核心的 `HTTP2Options` / `QUICOptions`；HTTP/3 默认初始包大小 `1242`，启用 datagram |
-| 通用拨号字段 | 使用 sing-box 原生 `detour`、`bind_interface`、`domain_resolver` 等，沿用 Android socket 保护 |
+| `type` / `tag` | `masque-client` 与用户输入的节点名称 |
+| `server` / `server_port` | `162.159.198.2` / `443` |
+| `protocol` / `path` | `cf-connect-ip` 与 `/` |
+| `headers` | `Host: cloudflareaccess.com`、`Cf-Connect-Proto: cf-connect-ip`、`Pq-Enabled: false` |
+| `version` / `disable_version_fallback` | `0` 或 `3` 优先 HTTP/3 并允许回退 HTTP/2；`2` 固定 HTTP/2 并启用 `disable_version_fallback: true` 防止回退到 HTTP/1.1 |
+| `http2_connect_mode` / `capsule_include_context_id` | `plain` 与 `false` |
+| `address` / `mtu` / `on_demand` | 账号分配的 `/32`、`/128` 静态隧道地址、`1280` 与 `true` |
+| `tls` | `enabled: true`、`server_name: "consumer-masque.cloudflareclient.com"`、`certificate_public_key_sha256`（对端 P-256 SPKI 的 Base64 SHA-256）、以及由已注册 ECDSA P-256 私钥生成的 `client_certificate` 与 `client_key` PEM 行数组 |
 
-可直接通过 [工具页 WARP 注册](flclash.md#配置页与内核差异) 生成节点；已有账号也可填写 [warp-masque.json](examples/warp-masque.json) 后导入。示例的 `2001:db8::2/128` 是文档地址，须替换为注册结果；没有 IPv6 隧道地址时删除该项。usque 配置的 `private_key` 对应这里的 `private_key`，`endpoint_pub_key` 对应 `peer_public_key`，`ipv4` / `ipv6` 加上主机前缀长度后填入 `address`。HTTP/3 和 HTTP/2 使用同一组 MASQUE 设备凭据；WireGuard 的 Curve25519 私钥和 peer key 不能用于这个出站。
+可直接通过 [工具页 WARP 注册](flclash.md#配置页与内核差异) 生成端点；已有账号也可填写 [warp-masque.json](examples/warp-masque.json) 后导入。示例的 `2001:db8::2/128` 是文档地址，须替换为注册结果；没有 IPv6 隧道地址时删除该项。
 
-每次 TLS 握手使用已注册的私钥签发临时客户端证书；证书更新不替换注册私钥。服务端证书以注册公钥固定校验，缺少公钥、密钥格式错误、重复地址族和失败的 CONNECT 都返回错误。HTTP/3 使用核心受保护的非连接 UDP socket，保留 detour、DNS 和 QUIC 的原生 UDP 能力；发送 WARP 旧 datagram setting，在服务端未声明 extended CONNECT 时仍完成 `cf-connect-ip`：quic-go 0.66 的请求流在发送 extended CONNECT 前也检查对端设置，[b_box_warp_http3.go](https://github.com/giturass/sing-box/blob/b-box/transport/masque/b_box_warp_http3.go) 确认 datagram 设置后将这条隧道独占连接收到的设置标为已启用。握手后读取并丢弃有界控制 capsule，datagram 容量为 QUIC packet number 预留四字节。HTTP/2 接受 `h2` 或空 ALPN，使用普通 CONNECT 和 WARP 专用头，capsule 内直接传 IP 数据，不添加 HTTP/3 的 context ID。允许回退时 HTTP/3 握手最多等待五秒再尝试 HTTP/2，成功传输用于后续重连；握手期限不会取消已建立的隧道。
-
-注册地址在认证完成后配置给 IP 栈，拨号等待就绪，不等待 WARP 不发送的 `ADDRESS_ASSIGN`；普通 MASQUE 仍保留地址请求/分配。取消握手、停服和网络切换会关闭旧 TCP/QUIC 连接，已成功打开的隧道不被握手期限结束取消；重连沿用上游的退避与服务生命周期。网络切换取消会话时立即撤销其就绪状态，此后的拨号等待新隧道认证完成，不把首批报文写入已取消的旧隧道；上游客户端在重连循环回收旧会话前仍报告就绪，该修正由同一补丁维护，标准 MASQUE 端点同样生效。
-
-`masque` 出站由出站注册表创建，IP 栈在初始化阶段建立，重连循环在启动后阶段开始。上游自 `v1.15.0-alpha.14` 起将带端点标记的出站交给端点管理器：出站管理器只为它转发 Start 阶段，端点管理器只驱动自己注册表创建的端点。[b_box_outbound.go](https://github.com/giturass/sing-box/blob/b-box/protocol/masque/b_box_outbound.go) 因此返回隐藏该标记的包装，使出站管理器继续驱动全部启动阶段；路由、流量判定和网络切换接口仍由被包装的客户端提供。
-
-选项、出站和传输在核心分支的 [MASQUE 实现](https://github.com/giturass/sing-box/tree/b-box/transport/masque) 中，注册扩展与其他 `ui_*.go` 同在核心子模块，使统一测试、Android smoke 和 ARM64 Release 使用同一实现；正式 libbox 构建已有 `with_quic`。
-
-[注册回归](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp_test.go) 使用本地 API 替身检查 MASQUE 两阶段与 WireGuard 单阶段注册、已注册私钥对应关系、地址和 reserved 字节、API peer 地址及缺省地址、WireGuard 端点追加/代理组/本地标记/重复保存、完整配置校验、错误状态/非法响应、响应上限、重定向拒绝、关闭取消及完整响应在取消边界的保留；[传输回归](https://github.com/giturass/sing-box/blob/b-box/transport/masque/b_box_warp_test.go) 与 [HTTP/3 回归](https://github.com/giturass/sing-box/blob/b-box/transport/masque/b_box_warp_http3_test.go) 检查握手、公钥固定、空 ALPN、传输回退、报文、失败/取消与重连，以及网络重置后拨号等待替换隧道；[ui_masque_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_masque_test.go) 检查配置/格式化及真实 IP 栈经 selector 传输 UDP 和网络重置。Android 配置绑定与节点持久化回归由 [应用文档](app.md#android-仪器测试) 维护。实际运行记录维护在 [app.md](app.md#当前验证记录)；本地模拟服务不代表 Cloudflare 真实网络或注册流程已经验收。
+[注册回归](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp_test.go) 使用本地 API 替身检查 MASQUE 两阶段与 WireGuard 单阶段注册、客户端证书/私钥与已注册公钥对应关系、对端公钥 SHA-256 固定、地址和 reserved 字节、API peer 地址及缺省地址、原生端点追加/代理组/本地标记/重复保存、完整配置校验、错误状态/非法响应、响应上限、重定向拒绝、关闭取消及完整响应在取消边界的保留；[ui_masque_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_masque_test.go) 检查原生 `masque-client` WARP 配置/格式化、退役旧 `type: "masque"` 出站拒绝、VPN 示例，以及真实 IP 栈经 selector 与 HTTP/2 plain CONNECT 传输 UDP。Android 配置绑定与节点持久化回归由 [应用文档](app.md#android-仪器测试) 维护。实际运行记录维护在 [app.md](app.md#当前验证记录)；本地模拟服务不代表 Cloudflare 真实网络或注册流程已经验收。
 
 ### 运行时内存
 
@@ -244,7 +233,7 @@ HTTP/3 入站和上游 UDP 由独立生命周期管理；停服先尝试发送 Q
 
 [proxy.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/proxy.go) 也录制当前录制条件允许的本地错误响应：请求处理的 413/502、上游连接或响应处理的 502，以及 authority 校验的 400/421 和 nested CONNECT 的 501。保存实际写出的状态、显式响应头、客户端 HTTP 协议及响应写入器接受的字节，并沿用每方向正文保留上限；HEAD 保存空正文。短写、写入失败或取消不标记正文完整，脚本 abort 不合成响应；服务已停止时返回的 503 不重建录制记录。
 
-每条请求/响应记录保留独立 `id`，详情查询、正文文件和导出继续使用它。路由入口从 sing-box [trafficcontrol.Tracker](https://github.com/SagerNet/sing-box/blob/d23e153a336c860df9c918ee823b22ce1f94bc38/common/trafficcontrol/tracker.go) 读取原始客户端连接的 UUID，写入可选的 `metadata.connectionId`，与 libbox 连接列表的 ID 一致；读取会穿过嗅探缓存等连接包装。同一连接的 HTTP/1.1 请求、HTTP/2/3 流和 TCP/WebSocket 消息共享此关联，HTTPS 与 TLS/TCP 记录也保留它，跨目标改写不替换为新出站连接的 ID。
+每条请求/响应记录保留独立 `id`，详情查询、正文文件和导出继续使用它。路由入口从 sing-box [trafficcontrol.Tracker](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/common/trafficcontrol/tracker.go) 读取原始客户端连接的 UUID，写入可选的 `metadata.connectionId`，与 libbox 连接列表的 ID 一致；读取会穿过嗅探缓存等连接包装。同一连接的 HTTP/1.1 请求、HTTP/2/3 流和 TCP/WebSocket 消息共享此关联，HTTPS 与 TLS/TCP 记录也保留它，跨目标改写不替换为新出站连接的 ID。
 
 没有跟踪器的流、跟踪前的 QUIC 域名观察和旧记录可缺省该字段；旧 `captureId` 不作为连接 ID。关联以字符串随记录保存，连接关闭或从连接历史淘汰不删除请求记录，请求记录保留到明确清空；启停抓包接口不接收连接 ID。
 
@@ -433,7 +422,7 @@ HTTP/1 请求处理错误立即终止后续正文读取并关闭连接，避免�
 
 [body_budget.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/body_budget.go) 按实际正文缓冲长度记账，生产环境不设全局容量配额，不再按配置上限倍数预留。脚本主动请求先检查累计次数、取消与服务可用性，再解析选项；目标校验通过后才访问 body getter 或 JSON 序列化。字符串按 Goja UTF-16 精确计算 UTF-8 字节数，TypedArray 按子视图长度检查用户限额，并在分配自己的正文副本前登记；异步 worker 将所有权交给 VM 回调，结束或取消后释放。JSON 序列化本身发生在 VM 内，统计不涵盖任意 JS/gojq 分配、缓冲容量或进程 RSS，也不是实机容量测量。结果及响应回放保持登记直到正文关闭，`bodyBudgetLimit=0` 表示没有全局配额。
 
-保留的数值边界来自格式或表示范围：端口和 gRPC 长度字段、DNS 标签/域名长度、Go 整数与 duration 范围，以及 [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html#section-6.5.2) 的 HTTP/2 SETTINGS/帧长度字段。HTTP zstd 保留 [RFC 9659 §3](https://www.rfc-editor.org/rfc/rfc9659.html#section-3) 要求的 8 MiB 最大窗口，采用流式解码；这不限制完整正文长度。`crypto/tls` 的 ClientHello 解析边界由固定 Go 版本决定，见 [Go 1.27.4 源码](https://github.com/golang/go/blob/go1.27.4/src/crypto/tls/conn.go)。Surge iOS/macOS 的容量值不作为 Android 容量依据。
+保留的数值边界来自格式或表示范围：端口和 gRPC 长度字段、DNS 标签/域名长度、Go 整数与 duration 范围，以及 [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html#section-6.5.2) 的 HTTP/2 SETTINGS/帧长度字段。HTTP zstd 保留 [RFC 9659 §3](https://www.rfc-editor.org/rfc/rfc9659.html#section-3) 要求的 8 MiB 最大窗口，采用流式解码；这不限制完整正文长度。`crypto/tls` 的 ClientHello 解析边界由固定 Go 版本决定，见 [Go 1.27.5 源码](https://github.com/golang/go/blob/go1.27.5/src/crypto/tls/conn.go)。Surge iOS/macOS 的容量值不作为 Android 容量依据。
 
 未改变 origin 的请求沿用原出站、解析结果和网络选项；跨 origin 重新进入同一核心，保留入站、来源和应用归属，清除旧目的地/规则缓存并防止递归处理，无直连回退。记录保留原 URL 和命中说明，路由字段表示原连接。
 
@@ -673,17 +662,12 @@ HTTP 调试的 MITM 域名判断由 [mitm_hosts.go](https://github.com/giturass/
 - [ui_dns_lookup_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_dns_lookup_test.go)：覆盖运行中本地实例的 DNS 传输列表、预定义 DNS 规则命中、本地模拟 UDP DNS 服务器的 A/TXT/PTR（含 IPv4 自动反向）查询、缓存命中与 `disableCache` 绕过、清空缓存生效及异常校验。
 - [ui_endpoint_probe_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_endpoint_probe_test.go)：覆盖运行中本地实例经指定出站或路由规则的 TCP/HTTP/严格与不安全 TLS/HTTPS 探测、证书详情与 SHA-256 指纹、路由拒绝阶段及停服/非法参数校验。
 - [ui_lan_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_lan_test.go)：监听地址、开关保留原生配置、创建/停用 mixed 入站、新监听冲突与校验。
-- [ui_masque_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_masque_test.go)：WARP 配置校验/格式化、非法账号拒绝、VPN 示例，以及真实 IP 栈经 HTTP/2 出站传输 UDP 和网络重置；步骤 3 另在 `with_quic` 构建中运行。
-- [ui_warp_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp_test.go)：MASQUE POST/PATCH 与 WireGuard 单 POST、P-256 DER/Curve25519 私钥和分配地址、peer 地址选择及 client_id reserved 数值、原生端点追加/代理组/本地标记/重复保存、完整配置校验、非法响应和错误状态、响应上限、拒绝重定向、任务单次调用及关闭/完成边界取消；步骤 3 另以 `with_quic,with_wireguard` 和 race 运行。无 `with_wireguard` 的基础检查仍验证注册请求及端点选项解码，追加/完整配置子测试在包含 WireGuard 的核心中运行。
+- [ui_masque_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_masque_test.go)：上游原生 `masque-client` WARP 配置校验/格式化、退役 `type: "masque"` 出站拒绝、VPN 示例，以及真实 IP 栈经 HTTP/2 plain CONNECT 端点传输 UDP；步骤 3 另在 `with_quic` 构建中运行。
+- [ui_warp_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp_test.go)：MASQUE POST/PATCH 与 WireGuard 单 POST、P-256 客户端证书/私钥与对端公钥 SHA-256 固定、Curve25519 私钥和分配地址、peer 地址选择及 client_id reserved 数值、原生端点追加/代理组/本地标记/重复保存、完整配置校验、非法响应和错误状态、响应上限、拒绝重定向、任务单次调用及关闭/完成边界取消；步骤 3 另以 `with_quic,with_wireguard` 和 race 运行。无 `with_wireguard` / `with_quic` 的基础检查仍验证注册请求及端点选项解码，完整配置子测试在包含对应标签的核心中运行。
 - [ui_capture_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_test.go) 与 [ui_capture_signer_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_signer_test.go)：本地抓包设置、schema 和退役字段迁移；平台签名接口的摘要、算法及返回签名校验。[ui_capture_inject.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_inject.go) 增加绑定到当前处理引擎的单次注入任务，实际 Android 绑定与取消覆盖由 [应用仪器测试](app.md#android-仪器测试) 维护。
 - [replay_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/replay_test.go) 与 [ui_capture_replay_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_replay_test.go)：重放与独立请求构造（`Store.Compose` / `UICaptureReplayTask.Compose`）按记录或自定义字段发送并生成带 `Replay`/`Composer` 来源备注的新记录、改 URL 自动更新旧 Host、清理自定义 `Connection` 逐跳头与旧正文校验头、继承 MITM 证书校验策略、失败发送保留记录、拒绝无法复现或非法请求；任务单次使用、关闭取消，以及停服等待在途路由退出。[breakpoint_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/breakpoint_test.go)：设置校验（含正则与响应状态码过滤）、请求与响应的暂停及修改（含显式 `Host` 改写）、请求本地模拟响应（`respond`）、全部放行（`ReleaseBreakpoints`）、中止、关闭断点时放行、引擎结束及录制启停切换终止等待、超限/206/SSE 流式正文原样转发、慢响应正文无死锁立即消费已缓冲字节，以及来源丢失通知。[throttle_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/throttle_test.go) 与 [ui_capture_throttle_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_throttle_test.go)：弱网模拟配置校验/主机通配过滤、`Upstream()` 解包、方向切换延迟与下行令牌桶限速、停用立即唤醒在途休眠以及状态 JSON 字段。
 - [ui_processing_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_processing_test.go)：改写 schema 校验与格式化、退役选项不激活新规则、一元 gRPC 与 reject 动作往返、迁移保留范围和端口缺省、脚本能力 schema，以及 Surge 字段格式化时不加载资源。[ui_processing_match_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_processing_match_test.go) 检查复合条件的完整配置校验、格式化往返、递归 schema 与非法节点/阶段拒绝。
 - [ui_processing_tasks_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_processing_tasks_test.go)：事件/Generic 的完整校验、格式化与 schema，禁用任务和原数组下标保留，真实服务下脚本/出口探测/记录并行准入及记录串行化，排队或持有重载/停服写锁时立即拒绝、旧处理和下标隔离，手动结果/日志与取消等待，以及默认接口回调的缺网、恢复、DNS 更新、显式绑定接口选择/状态变化、无关接口隔离、取消与监听器移除及旧生命周期隔离。
-
-**WARP MASQUE 传输（`./transport/masque`，步骤 3）**
-
-- [warp_test.go](https://github.com/giturass/sing-box/blob/b-box/transport/masque/b_box_warp_test.go)：HTTP/2 握手、数据报与重连，调用方取消和网络重置下的停滞握手，错误对端公钥与 HTTP 失败，私钥/公钥格式校验，静态账号地址与客户端生命周期，网络重置后撤销就绪并等待替换隧道，以及标准 MASQUE 地址协商不受 WARP 方言影响。
-- [warp_http3_test.go](https://github.com/giturass/sing-box/blob/b-box/transport/masque/b_box_warp_http3_test.go)：未声明 Extended CONNECT 设置的 HTTP/3 握手、停滞握手取消和不可用对端拒绝。
 
 **sing-tun 与路由接入（步骤 1 和步骤 5）**
 

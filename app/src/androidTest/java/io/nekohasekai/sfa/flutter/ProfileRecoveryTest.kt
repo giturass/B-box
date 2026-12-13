@@ -1039,8 +1039,8 @@ class ProfileRecoveryTest {
             assertEquals(1, registrations)
             assertEquals(listOf(false, true, false), applications)
             assertEquals(Status.Started, activity.serviceStatus.value)
-            val stored = configurationNodes(profiles.read(id)).single { it.optString("type") == "masque" }
-            assertEquals(JSONObject(node).getString("private_key"), stored.getString("private_key"))
+            val stored = configurationNodes(profiles.read(id)).single { it.optString("type") == "masque-client" }
+            assertEquals(warpTestClientKey(JSONObject(node)), warpTestClientKey(stored))
             assertNull(warp.snapshot()["pending"])
         } finally { warp.close() }
     }

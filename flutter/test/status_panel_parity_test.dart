@@ -172,6 +172,13 @@ void main() {
         expect(tester.widget<Text>(find.text(scenario.ip)).overflow, TextOverflow.ellipsis);
         expect(find.byTooltip('出站 IP详情'), findsOneWidget);
       }
+      final chipRect = tester.getRect(find.byKey(const ValueKey('status-running-chip')));
+      final orgRect = tester.getRect(find.byKey(const ValueKey('status-organization-cell')));
+      expect(
+        chipRect.left,
+        closeTo(orgRect.left, 0.01),
+        reason: 'Status running pill leading edge must align with Organization column (${scenario.name})',
+      );
       final actual = await _capture(tester, boundary, '${scenario.name}-bbox');
       expect(actual.width, scenario.width.toInt());
       expect(actual.height, lessThan(320), reason: 'Dashboard cards use their natural content height');

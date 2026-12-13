@@ -1,11 +1,13 @@
 // Frozen FlClash v0.9.6-pre.3+1 presentation oracle (GPL-3.0) with B-box's
-// non-circular clover Twemoji country flag adaptation.
+// non-circular clover Twemoji country flag and status-pill/Organization column
+// alignment adaptations.
 // Extracted from current_outbound.dart, card.dart, style.dart and layout.dart.
 // Provider reads and actions are replaced by fixtures; rendering is retained.
 // Keep independent of B-box's adapted dashboard components.
 
 import 'dart:math' as math;
 import 'package:b_box_ui/widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:prism_ui/shapes/shapes.dart';
 
 const _ipMask = '*****';
@@ -101,44 +103,110 @@ class FlClashStatusCard extends StatelessWidget {
               spacing: metrics.gap,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DashboardCardHeader(
-                        glyph: AppGlyphs.status,
-                        title: appLocalizations.status,
-                        leading: [
-                          DashboardChip(
-                            label: chipLabel,
-                            tone: chipTone,
-                            dot: isStart,
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: metrics.ipTop),
-                      _ExitRow(
-                        info: ipInfo,
-                        failed: failed,
-                        loading: loading,
-                        checking: phase == ProbePhase.probing || qualityLoading,
-                        onRefresh: () => _refresh(ipInfo?.ip),
-                        quality: quality,
-                        active: isStart,
-                        metrics: metrics,
-                        large: !density.isDesktop,
-                      ),
-                      if (density.isDesktop)
-                        const Spacer()
-                      else
-                        const SizedBox(height: 16),
-                      _Cells(
-                        quality: quality,
-                        loading: loading,
-                        active: isStart && !suspended,
-                        gap: metrics.cellGap,
-                      ),
-                    ],
-                  ),
+                  child: density.isDesktop
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            DashboardCardHeader(
+                              glyph: AppGlyphs.status,
+                              title: appLocalizations.status,
+                              leading: [
+                                DashboardChip(
+                                  label: chipLabel,
+                                  tone: chipTone,
+                                  dot: isStart,
+                                ),
+                              ],
+                            ),
+                            SizedBox(height: metrics.ipTop),
+                            _ExitRow(
+                              info: ipInfo,
+                              failed: failed,
+                              loading: loading,
+                              checking: phase == ProbePhase.probing || qualityLoading,
+                              onRefresh: () => _refresh(ipInfo?.ip),
+                              quality: quality,
+                              active: isStart,
+                              metrics: metrics,
+                              large: false,
+                            ),
+                            const Spacer(),
+                            _Cells(
+                              quality: quality,
+                              loading: loading,
+                              active: isStart && !suspended,
+                              gap: metrics.cellGap,
+                            ),
+                          ],
+                        )
+                      : _ReferenceStatusColumn(
+                          headerHeight: 26 * DashboardDensityScope.scaleOf(context),
+                          headerGap: 8,
+                          middleTop: metrics.ipTop,
+                          cellsTop: 16,
+                          cellGap: metrics.cellGap,
+                          textDirection: Directionality.of(context),
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                GlyphIcon(
+                                  AppGlyphs.status,
+                                  size: DashboardCardHeader.glyphSize,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                                Flexible(
+                                  child: Text(
+                                    appLocalizations.status,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: DashboardText.mobileCardTitle(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: DashboardChip(
+                                label: chipLabel,
+                                tone: chipTone,
+                                dot: isStart,
+                              ),
+                            ),
+                            _ExitRow(
+                              info: ipInfo,
+                              failed: failed,
+                              loading: loading,
+                              checking: phase == ProbePhase.probing || qualityLoading,
+                              onRefresh: () => _refresh(ipInfo?.ip),
+                              quality: quality,
+                              active: isStart,
+                              metrics: metrics,
+                              large: true,
+                            ),
+                            _Cell(
+                              label: appLocalizations.runTime,
+                              value: isStart && !suspended
+                                  ? const _RunTimeValue()
+                                  : const _Placeholder(),
+                            ),
+                            _Cell(
+                              label: appLocalizations.ipOrganization,
+                              value: switch (quality) {
+                                IpQuality(organization: final name?) when name.isNotEmpty =>
+                                  _CellText(name),
+                                IpQuality(asn: final asn?) => _CellText('AS$asn'),
+                                _ when loading => SkeletonText(
+                                  width: 96,
+                                  style: _cellStyle(context),
+                                ),
+                                _ => const _Placeholder(),
+                              },
+                            ),
+                          ],
+                        ),
                 ),
                 SizedBox(
                   width: metrics.buttonSlot,
@@ -158,6 +226,191 @@ class FlClashStatusCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ReferenceStatusColumn extends MultiChildRenderObjectWidget {
+  const _ReferenceStatusColumn({
+    required this.headerHeight,
+    required this.headerGap,
+    required this.middleTop,
+    required this.cellsTop,
+    required this.cellGap,
+    required this.textDirection,
+    required super.children,
+  });
+
+  final double headerHeight, headerGap, middleTop, cellsTop, cellGap;
+  final TextDirection textDirection;
+
+  @override
+  _RenderReferenceStatusColumn createRenderObject(BuildContext context) =>
+      _RenderReferenceStatusColumn(
+        headerHeight: headerHeight,
+        headerGap: headerGap,
+        middleTop: middleTop,
+        cellsTop: cellsTop,
+        cellGap: cellGap,
+        textDirection: textDirection,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderReferenceStatusColumn renderObject,
+  ) {
+    renderObject
+      ..headerHeight = headerHeight
+      ..headerGap = headerGap
+      ..middleTop = middleTop
+      ..cellsTop = cellsTop
+      ..cellGap = cellGap
+      ..textDirection = textDirection;
+  }
+}
+
+class _ReferenceStatusColumnParentData
+    extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderReferenceStatusColumn extends RenderBox
+    with
+        ContainerRenderObjectMixin<
+          RenderBox,
+          _ReferenceStatusColumnParentData
+        >,
+        RenderBoxContainerDefaultsMixin<
+          RenderBox,
+          _ReferenceStatusColumnParentData
+        > {
+  _RenderReferenceStatusColumn({
+    required double headerHeight,
+    required double headerGap,
+    required double middleTop,
+    required double cellsTop,
+    required double cellGap,
+    required TextDirection textDirection,
+  }) : _headerHeight = headerHeight,
+       _headerGap = headerGap,
+       _middleTop = middleTop,
+       _cellsTop = cellsTop,
+       _cellGap = cellGap,
+       _textDirection = textDirection;
+
+  double _headerHeight, _headerGap, _middleTop, _cellsTop, _cellGap;
+  TextDirection _textDirection;
+
+  set headerHeight(double value) {
+    if (_headerHeight == value) return;
+    _headerHeight = value;
+    markNeedsLayout();
+  }
+
+  set headerGap(double value) {
+    if (_headerGap == value) return;
+    _headerGap = value;
+    markNeedsLayout();
+  }
+
+  set middleTop(double value) {
+    if (_middleTop == value) return;
+    _middleTop = value;
+    markNeedsLayout();
+  }
+
+  set cellsTop(double value) {
+    if (_cellsTop == value) return;
+    _cellsTop = value;
+    markNeedsLayout();
+  }
+
+  set cellGap(double value) {
+    if (_cellGap == value) return;
+    _cellGap = value;
+    markNeedsLayout();
+  }
+
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _ReferenceStatusColumnParentData) {
+      child.parentData = _ReferenceStatusColumnParentData();
+    }
+  }
+
+  double _xFor(double maxWidth, double start, double childWidth) =>
+      _textDirection == TextDirection.rtl ? maxWidth - start - childWidth : start;
+
+  @override
+  void performLayout() {
+    final maxWidth = constraints.maxWidth;
+    final headerLeft = firstChild!;
+    final headerChip = childAfter(headerLeft)!;
+    final middle = childAfter(headerChip)!;
+    final runtimeCell = childAfter(middle)!;
+    final organizationCell = childAfter(runtimeCell)!;
+
+    runtimeCell.layout(
+      BoxConstraints(maxWidth: math.max(0, maxWidth - _cellGap)),
+      parentUsesSize: true,
+    );
+    headerLeft.layout(
+      BoxConstraints(maxWidth: math.max(0, maxWidth - _headerGap)),
+      parentUsesSize: true,
+    );
+
+    final col2Start = math.min(
+      maxWidth,
+      math.max(runtimeCell.size.width + _cellGap, headerLeft.size.width + _headerGap),
+    );
+    final col2MaxWidth = math.max(0.0, maxWidth - col2Start);
+
+    headerChip.layout(
+      BoxConstraints(maxWidth: col2MaxWidth, maxHeight: _headerHeight),
+      parentUsesSize: true,
+    );
+    middle.layout(BoxConstraints.tightFor(width: maxWidth), parentUsesSize: true);
+    organizationCell.layout(
+      BoxConstraints(maxWidth: col2MaxWidth),
+      parentUsesSize: true,
+    );
+
+    (headerLeft.parentData! as _ReferenceStatusColumnParentData).offset = Offset(
+      _xFor(maxWidth, 0, headerLeft.size.width),
+      (_headerHeight - headerLeft.size.height) / 2,
+    );
+    (headerChip.parentData! as _ReferenceStatusColumnParentData).offset = Offset(
+      _xFor(maxWidth, col2Start, headerChip.size.width),
+      (_headerHeight - headerChip.size.height) / 2,
+    );
+
+    final middleY = _headerHeight + _middleTop;
+    (middle.parentData! as _ReferenceStatusColumnParentData).offset = Offset(0, middleY);
+
+    final cellsY = middleY + middle.size.height + _cellsTop;
+    final cellsHeight = math.max(runtimeCell.size.height, organizationCell.size.height);
+    (runtimeCell.parentData! as _ReferenceStatusColumnParentData).offset = Offset(
+      _xFor(maxWidth, 0, runtimeCell.size.width),
+      cellsY + (cellsHeight - runtimeCell.size.height) / 2,
+    );
+    (organizationCell.parentData! as _ReferenceStatusColumnParentData).offset = Offset(
+      _xFor(maxWidth, col2Start, organizationCell.size.width),
+      cellsY + (cellsHeight - organizationCell.size.height) / 2,
+    );
+
+    size = constraints.constrain(Size(maxWidth, cellsY + cellsHeight));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }
 
 class _OutboundMetrics {

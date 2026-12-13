@@ -251,13 +251,14 @@ internal class BoxWarpProfiles(
             ProfileDefaultTemplate.usesAutoGroup(profile, content))
         val type = registered.getString("type")
         val section = when (type) {
-            "wireguard" -> "endpoints"
-            "masque" -> "outbounds"
+            "wireguard", "masque-client" -> "endpoints"
             else -> error("Unsupported registered WARP node")
         }
+        val expectedCredential = warpNodeCredential(registered)
+        check(expectedCredential.isNotEmpty()) { "Unsupported registered WARP node" }
         val nodes = JSONObject(Libbox.formatConfig(update.config).value).optJSONArray(section) ?: JSONArray()
         val tag = (0 until nodes.length()).asSequence().map { nodes.getJSONObject(it) }.firstOrNull {
-            it.optString("type") == type && it.optString("private_key") == registered.getString("private_key")
+            it.optString("type") == type && warpNodeCredential(it) == expectedCredential
         }?.getString("tag") ?: error("Registered WARP node was not added")
         ProfileContent.replaceLocked(profile, update.config, expectedRevision = target.revision,
             beforeCommit = {
@@ -267,5 +268,18 @@ internal class BoxWarpProfiles(
             },
             beforeSave = { requireSession(target.session); stable() }, applySelected = applySelected)
         mapOf("profileId" to target.profileId, "tag" to tag, "added" to update.added, "skipped" to update.skipped)
+    }
+
+    private fun warpNodeCredential(node: JSONObject): String = when (node.optString("type")) {
+        "wireguard" -> node.optString("private_key")
+        "masque-client" -> {
+            val tls = node.optJSONObject("tls") ?: return ""
+            when (val key = tls.opt("client_key")) {
+                is JSONArray -> (0 until key.length()).joinToString("\n") { key.optString(it) }
+                is String -> key
+                else -> ""
+            }
+        }
+        else -> ""
     }
 }

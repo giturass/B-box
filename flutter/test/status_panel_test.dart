@@ -619,4 +619,16 @@ void main() {
     expect(find.text('198.51.100.2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (locale, status) in [('zh', 'Started'), ('zh', 'Stopped'), ('en', 'Started'), ('en', 'Stopped')]) {
+    testWidgets('status pill left edge aligns with Organization column: $locale $status', (tester) async {
+      final dashboard = _Dashboard()..status = status..autoQuality = true;
+      await dashboard.mount(tester, locale: locale);
+      await tester.pumpAndSettle();
+      final chipRect = tester.getRect(find.byKey(const ValueKey('status-running-chip')));
+      final orgRect = tester.getRect(find.byKey(const ValueKey('status-organization-cell')));
+      expect(chipRect.left, closeTo(orgRect.left, 0.01));
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

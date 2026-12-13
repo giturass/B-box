@@ -23,6 +23,7 @@ const _zh = <String, String>{
   'Node name': '节点名称',
   'WARP protocol': 'WARP 协议',
   'MASQUE transport': 'MASQUE 传输',
+  'MASQUE is saved as an endpoint in the current configuration.': 'MASQUE 将保存到当前配置的端点中。',
   'WireGuard is saved as an endpoint in the current configuration.': 'WireGuard 将保存到当前配置的端点中。',
   'Select a profile before registering WARP': '请先选择配置，再注册 WARP',
   'Disconnect remote session to register WARP': '请断开远程会话，再注册 WARP',

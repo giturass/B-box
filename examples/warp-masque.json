@@ -18,18 +18,32 @@
       "strict_route": true
     }
   ],
-  "outbounds": [
+  "endpoints": [
     {
-      "type": "masque",
+      "type": "masque-client",
       "tag": "warp",
       "server": "162.159.198.2",
       "server_port": 443,
-      "private_key": "REPLACE_WITH_MASQUE_PRIVATE_KEY",
-      "peer_public_key": "REPLACE_WITH_MASQUE_PEER_PUBLIC_KEY",
+      "protocol": "cf-connect-ip",
+      "path": "/",
+      "headers": {
+        "Host": "cloudflareaccess.com",
+        "Cf-Connect-Proto": "cf-connect-ip",
+        "Pq-Enabled": "false"
+      },
+      "version": 3,
+      "http2_connect_mode": "plain",
+      "capsule_include_context_id": false,
       "address": ["172.16.0.2/32", "2001:db8::2/128"],
-      "http_version": 3,
-      "tls": {"enabled": true, "server_name": "consumer-masque.cloudflareclient.com"},
-      "mtu": 1280
+      "mtu": 1280,
+      "on_demand": true,
+      "tls": {
+        "enabled": true,
+        "server_name": "consumer-masque.cloudflareclient.com",
+        "certificate_public_key_sha256": ["REPLACE_WITH_PEER_PUBLIC_KEY_SHA256_BASE64"],
+        "client_certificate": ["REPLACE_WITH_CLIENT_CERTIFICATE_PEM"],
+        "client_key": ["REPLACE_WITH_CLIENT_PRIVATE_KEY_PEM"]
+      }
     }
   ],
   "route": {

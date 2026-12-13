@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:prism_ui/shapes/shapes.dart';
 import '../widgets.dart';
@@ -362,174 +363,165 @@ class _StatusPanelState extends State<StatusPanel> with WidgetsBindingObserver {
             padding: EdgeInsetsDirectional.fromSTEB(20, 18, buttonEnd, 18),
             child: Row(spacing: 10, children: [
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  SizedBox(
-                    height: 26 * scale,
-                    child: Row(spacing: 8, children: [
-                      GlyphIcon(AppGlyphs.status, size: 18, color: color.onSurfaceVariant),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) => Row(spacing: 8, children: [
-                            Flexible(
-                              child: Text(
-                                context.tr('Status'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyle.subheadline.of(context, emphasized: true),
-                              ),
-                            ),
-                            ConstrainedBox(
-                              constraints: BoxConstraints(maxWidth: math.max(0, constraints.maxWidth - 8)),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: AlignmentDirectional.centerStart,
-                                child: DashboardChip(
-                                  label: context.tr(status),
-                                  tone: box.running ? DashboardChipTone.ok : DashboardChipTone.idle,
-                                  dot: box.running,
-                                ),
-                              ),
-                            ),
-                          ]),
+                child: _StatusCardColumn(
+                  headerHeight: 26 * scale,
+                  headerGap: 8,
+                  middleTop: 12,
+                  cellsTop: 16,
+                  cellGap: 24,
+                  textDirection: Directionality.of(context),
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 8,
+                      children: [
+                        GlyphIcon(AppGlyphs.status, size: 18, color: color.onSurfaceVariant),
+                        Flexible(
+                          child: Text(
+                            context.tr('Status'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.subheadline.of(context, emphasized: true),
+                          ),
                         ),
-                      ),
-                    ]),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(spacing: 12, children: [
-                    _CountryBadge(
-                      country: info?['country'] as String?,
-                      active: box.running,
-                      checking: ipLoading || _qualityChecking,
-                      onRefresh: !box.transitioning && !box.remote && !_checking && !_qualityChecking ? _retry : null,
+                      ],
                     ),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        SizedBox(
-                          height: AppTextStyle.title2.leading * scale,
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: ip != null
-                                ? Tooltip(
-                                    message: context.tr('Outbound IP details'),
-                                    triggerMode: TooltipTriggerMode.manual,
-                                    child: FocusRing(
-                                      shape: AppShape.xs,
-                                      standsOff: true,
-                                      child: PressRegion(
-                                        onTap: () => openForm(
-                                          context,
-                                          EgressDetails(
-                                            info: info!,
-                                            updates: _detailsRevision,
-                                            snapshot: () => _snapshotFor(info),
-                                            onRefresh: !box.transitioning && !box.remote ? _retryQuality : null,
-                                          ),
-                                        ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: DashboardChip(
+                        key: const ValueKey('status-running-chip'),
+                        label: context.tr(status),
+                        tone: box.running ? DashboardChipTone.ok : DashboardChipTone.idle,
+                        dot: box.running,
+                      ),
+                    ),
+                    Row(spacing: 12, children: [
+                      _CountryBadge(
+                        country: info?['country'] as String?,
+                        active: box.running,
+                        checking: ipLoading || _qualityChecking,
+                        onRefresh: !box.transitioning && !box.remote && !_checking && !_qualityChecking ? _retry : null,
+                      ),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          SizedBox(
+                            height: AppTextStyle.title2.leading * scale,
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: ip != null
+                                  ? Tooltip(
+                                      message: context.tr('Outbound IP details'),
+                                      triggerMode: TooltipTriggerMode.manual,
+                                      child: FocusRing(
                                         shape: AppShape.xs,
-                                        overlay: PressRegion.focusOverlay,
-                                        child: _IpText(ip: ip, style: ipStyle),
+                                        standsOff: true,
+                                        child: PressRegion(
+                                          onTap: () => openForm(
+                                            context,
+                                            EgressDetails(
+                                              info: info!,
+                                              updates: _detailsRevision,
+                                              snapshot: () => _snapshotFor(info),
+                                              onRefresh: !box.transitioning && !box.remote ? _retryQuality : null,
+                                            ),
+                                          ),
+                                          shape: AppShape.xs,
+                                          overlay: PressRegion.focusOverlay,
+                                          child: _IpText(ip: ip, style: ipStyle),
+                                        ),
+                                      ),
+                                    )
+                                  : ipLoading
+                                  ? SkeletonText(width: 140, style: ipStyle)
+                                  : Text(
+                                      _error == null ? '—' : context.tr('Check failed'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: ipStyle.copyWith(color: _error == null ? foreground : color.error),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            height: 28,
+                            child: _error != null && ip == null
+                                ? Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Tooltip(
+                                      message: _error!,
+                                      triggerMode: TooltipTriggerMode.tap,
+                                      child: Text(
+                                        context.tr('Tap icon to retry'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: _statusLabelStyle(context),
                                       ),
                                     ),
                                   )
-                                : ipLoading
-                                ? SkeletonText(width: 140, style: ipStyle)
-                                : Text(
-                                    _error == null ? '—' : context.tr('Check failed'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: ipStyle.copyWith(color: _error == null ? foreground : color.error),
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        SizedBox(
-                          height: 28,
-                          child: _error != null && ip == null
-                              ? Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Tooltip(
-                                    message: _error!,
-                                    triggerMode: TooltipTriggerMode.tap,
-                                    child: Text(
-                                      context.tr('Tap icon to retry'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: _statusLabelStyle(context),
-                                    ),
-                                  ),
-                                )
-                              : Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
+                                : Align(
                                     alignment: AlignmentDirectional.centerStart,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      spacing: 6,
-                                      children: [
-                                        if (loading) ...[
-                                          const SkeletonPill(width: 48, height: 28),
-                                          const SkeletonPill(width: 48, height: 28),
-                                        ] else if (quality != null) ...[
-                                          Semantics(
-                                            label: context.tr(quality.type.label),
-                                            excludeSemantics: true,
-                                            child: DashboardChip(
-                                              label: context.tr(quality.type.shortLabel),
-                                              large: true,
-                                            ),
-                                          ),
-                                          if (quality.level case final level?)
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: AlignmentDirectional.centerStart,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        spacing: 6,
+                                        children: [
+                                          if (loading) ...[
+                                            const SkeletonPill(width: 48, height: 28),
+                                            const SkeletonPill(width: 48, height: 28),
+                                          ] else if (quality != null) ...[
                                             Semantics(
-                                              label: '${context.tr('Quality')} ${context.tr(level.label)}',
+                                              label: context.tr(quality.type.label),
                                               excludeSemantics: true,
                                               child: DashboardChip(
-                                                label: '${context.tr('Quality')} ${context.tr(level.label)}',
-                                                tone: level.chipTone,
+                                                label: context.tr(quality.type.shortLabel),
                                                 large: true,
                                               ),
                                             ),
-                                        ] else
-                                          Tooltip(
-                                            message: _qualityError == null ? '' : context.tr('IP quality unavailable'),
-                                            triggerMode: TooltipTriggerMode.tap,
-                                            child: DashboardChip(
-                                              label: context.tr('Unknown type'),
-                                              large: true,
+                                            if (quality.level case final level?)
+                                              Semantics(
+                                                label: '${context.tr('Quality')} ${context.tr(level.label)}',
+                                                excludeSemantics: true,
+                                                child: DashboardChip(
+                                                  label: '${context.tr('Quality')} ${context.tr(level.label)}',
+                                                  tone: level.chipTone,
+                                                  large: true,
+                                                ),
+                                              ),
+                                          ] else
+                                            Tooltip(
+                                              message: _qualityError == null ? '' : context.tr('IP quality unavailable'),
+                                              triggerMode: TooltipTriggerMode.tap,
+                                              child: DashboardChip(
+                                                label: context.tr('Unknown type'),
+                                                large: true,
+                                              ),
                                             ),
-                                          ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                        ),
-                      ]),
-                    ),
-                  ]),
-                  const SizedBox(height: 16),
-                  LayoutBuilder(
-                    builder: (context, constraints) => Row(spacing: 24, children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: math.max(0, constraints.maxWidth - 24)),
-                        child: _StatusCell(
-                          label: 'Run time',
-                          child: _RuntimeValue(startedAt: box.running ? (box.dashboard['startedAt'] as num?)?.toInt() : null),
-                        ),
-                      ),
-                      Flexible(
-                        child: _StatusCell(
-                          label: 'Organization',
-                          child: organization != null
-                              ? Text(organization, maxLines: 1, overflow: TextOverflow.ellipsis, style: _statusCellStyle(context))
-                              : loading
-                              ? SkeletonText(width: 96, style: _statusCellStyle(context))
-                              : Text('—', maxLines: 1, style: _statusCellStyle(context)),
-                        ),
+                          ),
+                        ]),
                       ),
                     ]),
-                  ),
-                ]),
+                    _StatusCell(
+                      label: 'Run time',
+                      child: _RuntimeValue(startedAt: box.running ? (box.dashboard['startedAt'] as num?)?.toInt() : null),
+                    ),
+                    _StatusCell(
+                      key: const ValueKey('status-organization-cell'),
+                      label: 'Organization',
+                      child: organization != null
+                          ? Text(organization, maxLines: 1, overflow: TextOverflow.ellipsis, style: _statusCellStyle(context))
+                          : loading
+                          ? SkeletonText(width: 96, style: _statusCellStyle(context))
+                          : Text('—', maxLines: 1, style: _statusCellStyle(context)),
+                    ),
+                  ],
+                ),
               ),
               SizedBox(
                 width: buttonSize,
@@ -678,8 +670,193 @@ class _CountryBadgeState extends State<_CountryBadge> with SingleTickerProviderS
 TextStyle _statusLabelStyle(BuildContext context) => AppTextStyle.caption1.of(context).toTabular.copyWith(color: context.colorScheme.onSurfaceVariant);
 TextStyle _statusCellStyle(BuildContext context) => AppTextStyle.subheadline.of(context, emphasized: true).toTabular;
 
+/// Aligns the status pill's leading edge with the Organization column below.
+class _StatusCardColumn extends MultiChildRenderObjectWidget {
+  const _StatusCardColumn({
+    required this.headerHeight,
+    required this.headerGap,
+    required this.middleTop,
+    required this.cellsTop,
+    required this.cellGap,
+    required this.textDirection,
+    required super.children,
+  });
+
+  final double headerHeight, headerGap, middleTop, cellsTop, cellGap;
+  final TextDirection textDirection;
+
+  @override
+  _RenderStatusCardColumn createRenderObject(BuildContext context) => _RenderStatusCardColumn(
+    headerHeight: headerHeight,
+    headerGap: headerGap,
+    middleTop: middleTop,
+    cellsTop: cellsTop,
+    cellGap: cellGap,
+    textDirection: textDirection,
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderStatusCardColumn renderObject) {
+    renderObject
+      ..headerHeight = headerHeight
+      ..headerGap = headerGap
+      ..middleTop = middleTop
+      ..cellsTop = cellsTop
+      ..cellGap = cellGap
+      ..textDirection = textDirection;
+  }
+}
+
+class _StatusCardColumnParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderStatusCardColumn extends RenderBox
+    with ContainerRenderObjectMixin<RenderBox, _StatusCardColumnParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _StatusCardColumnParentData> {
+  _RenderStatusCardColumn({
+    required double headerHeight,
+    required double headerGap,
+    required double middleTop,
+    required double cellsTop,
+    required double cellGap,
+    required TextDirection textDirection,
+  }) : _headerHeight = headerHeight,
+       _headerGap = headerGap,
+       _middleTop = middleTop,
+       _cellsTop = cellsTop,
+       _cellGap = cellGap,
+       _textDirection = textDirection;
+
+  double _headerHeight, _headerGap, _middleTop, _cellsTop, _cellGap;
+  TextDirection _textDirection;
+
+  set headerHeight(double value) {
+    if (_headerHeight == value) return;
+    _headerHeight = value;
+    markNeedsLayout();
+  }
+
+  set headerGap(double value) {
+    if (_headerGap == value) return;
+    _headerGap = value;
+    markNeedsLayout();
+  }
+
+  set middleTop(double value) {
+    if (_middleTop == value) return;
+    _middleTop = value;
+    markNeedsLayout();
+  }
+
+  set cellsTop(double value) {
+    if (_cellsTop == value) return;
+    _cellsTop = value;
+    markNeedsLayout();
+  }
+
+  set cellGap(double value) {
+    if (_cellGap == value) return;
+    _cellGap = value;
+    markNeedsLayout();
+  }
+
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _StatusCardColumnParentData) {
+      child.parentData = _StatusCardColumnParentData();
+    }
+  }
+
+  double _xFor(double maxWidth, double start, double childWidth) =>
+      _textDirection == TextDirection.rtl ? maxWidth - start - childWidth : start;
+
+  double _intrinsicHeight(double width, bool max) {
+    final headerLeft = firstChild!;
+    final headerChip = childAfter(headerLeft)!;
+    final middle = childAfter(headerChip)!;
+    final runtimeCell = childAfter(middle)!;
+    final organizationCell = childAfter(runtimeCell)!;
+    final middleHeight = max ? middle.getMaxIntrinsicHeight(width) : middle.getMinIntrinsicHeight(width);
+    final runtimeMax = math.max(0.0, width - _cellGap);
+    final headerMax = math.max(0.0, width - _headerGap);
+    final runtimeWidth = runtimeCell.getMaxIntrinsicWidth(double.infinity).clamp(0.0, runtimeMax);
+    final headerWidth = headerLeft.getMaxIntrinsicWidth(double.infinity).clamp(0.0, headerMax);
+    final col2Start = math.min(width, math.max(runtimeWidth + _cellGap, headerWidth + _headerGap));
+    final col2MaxWidth = math.max(0.0, width - col2Start);
+    final runtimeHeight = max ? runtimeCell.getMaxIntrinsicHeight(runtimeMax) : runtimeCell.getMinIntrinsicHeight(runtimeMax);
+    final orgHeight = max ? organizationCell.getMaxIntrinsicHeight(col2MaxWidth) : organizationCell.getMinIntrinsicHeight(col2MaxWidth);
+    return _headerHeight + _middleTop + middleHeight + _cellsTop + math.max(runtimeHeight, orgHeight);
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _intrinsicHeight(width, false);
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _intrinsicHeight(width, true);
+
+  @override
+  void performLayout() {
+    final maxWidth = constraints.maxWidth;
+    final headerLeft = firstChild!;
+    final headerChip = childAfter(headerLeft)!;
+    final middle = childAfter(headerChip)!;
+    final runtimeCell = childAfter(middle)!;
+    final organizationCell = childAfter(runtimeCell)!;
+
+    runtimeCell.layout(BoxConstraints(maxWidth: math.max(0, maxWidth - _cellGap)), parentUsesSize: true);
+    headerLeft.layout(BoxConstraints(maxWidth: math.max(0, maxWidth - _headerGap)), parentUsesSize: true);
+
+    final col2Start = math.min(
+      maxWidth,
+      math.max(runtimeCell.size.width + _cellGap, headerLeft.size.width + _headerGap),
+    );
+    final col2MaxWidth = math.max(0.0, maxWidth - col2Start);
+
+    headerChip.layout(BoxConstraints(maxWidth: col2MaxWidth, maxHeight: _headerHeight), parentUsesSize: true);
+    middle.layout(BoxConstraints.tightFor(width: maxWidth), parentUsesSize: true);
+    organizationCell.layout(BoxConstraints(maxWidth: col2MaxWidth), parentUsesSize: true);
+
+    (headerLeft.parentData! as _StatusCardColumnParentData).offset = Offset(
+      _xFor(maxWidth, 0, headerLeft.size.width),
+      (_headerHeight - headerLeft.size.height) / 2,
+    );
+    (headerChip.parentData! as _StatusCardColumnParentData).offset = Offset(
+      _xFor(maxWidth, col2Start, headerChip.size.width),
+      (_headerHeight - headerChip.size.height) / 2,
+    );
+
+    final middleY = _headerHeight + _middleTop;
+    (middle.parentData! as _StatusCardColumnParentData).offset = Offset(0, middleY);
+
+    final cellsY = middleY + middle.size.height + _cellsTop;
+    final cellsHeight = math.max(runtimeCell.size.height, organizationCell.size.height);
+    (runtimeCell.parentData! as _StatusCardColumnParentData).offset = Offset(
+      _xFor(maxWidth, 0, runtimeCell.size.width),
+      cellsY + (cellsHeight - runtimeCell.size.height) / 2,
+    );
+    (organizationCell.parentData! as _StatusCardColumnParentData).offset = Offset(
+      _xFor(maxWidth, col2Start, organizationCell.size.width),
+      cellsY + (cellsHeight - organizationCell.size.height) / 2,
+    );
+
+    size = constraints.constrain(Size(maxWidth, cellsY + cellsHeight));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
+}
+
 class _StatusCell extends StatelessWidget {
-  const _StatusCell({required this.label, required this.child});
+  const _StatusCell({super.key, required this.label, required this.child});
   final String label;
   final Widget child;
   @override

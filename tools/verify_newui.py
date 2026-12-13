@@ -94,7 +94,10 @@ for retired in ("flutter/lib/pages/capture_rules.dart", "core/option/httpdebug.g
                 "flutter/lib/pages/privilege.dart", "third_party/libxposed-api",
                 "app/src/main/java/io/nekohasekai/sfa/xposed",
                 "app/src/main/java/io/github/libxposed", "app/src/main/aidl/io/github/libxposed",
-                "app/src/main/resources/META-INF/xposed", "app/src/main/assets/xposed_init"):
+                "app/src/main/resources/META-INF/xposed", "app/src/main/assets/xposed_init",
+                "core/option/b_box_masque.go", "core/protocol/masque/b_box_outbound.go",
+                "core/transport/masque/b_box_warp.go", "core/transport/masque/b_box_warp_http2.go",
+                "core/transport/masque/b_box_warp_http3.go", "core/transport/masque/b_box_warp_http3_stub.go"):
     path = ROOT / retired
     if path.is_file() or path.is_dir() and any(item.is_file() for item in path.rglob("*")):
         errors.append(f"{retired}: retired implementation remains")
