@@ -1120,18 +1120,6 @@ const _zh = <String, String>{
   "Clean": "未检出",
   "{hits} of {reporters} sources": "{hits}/{reporters} 个数据源命中",
   "Detection results are for reference only.": "检测结果仅供参考。",
-  "Connection path": "连接链路",
-  "Timeline": "时间线",
-  "Process": "进程",
-  "Default route": "默认路由",
-  "Proxy group": "代理组",
-  "Proxy node": "代理节点",
-  "Delay": "延迟",
-  "Now": "现在",
-  "Send request": "发送请求",
-  "Receive response": "接收响应",
-  "Started": "开始",
-  "In progress": "进行中",
 };
 
 extension BoxLocalization on BuildContext {

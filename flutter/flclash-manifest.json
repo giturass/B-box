@@ -155,21 +155,6 @@
       ],
       "changes": "Arc score dial (IpScoreDial), score deduction breakdown (IpScoreBreakdown) and IpQualityLevelView semantic colors/labels adapted to B-box localization and Prism typography."
     },
-    "lib/components/connection_rail.dart": {
-      "source": "lib/features/connection/tracker_timeline.dart",
-      "sourceSHA256": "1aa1104beb2fb9d3c3a649526fb4f1b5ff6c8302d6c7dc9861b02dd149d0eee9",
-      "supportingSources": [
-        {
-          "source": "lib/features/connection/tracker_detail_parts.dart",
-          "sourceSHA256": "b4e6a63357d1dbde3801635c1581f824407bc7365210175f41aad8859cdac041"
-        },
-        {
-          "source": "lib/features/connection/mitm_timing.dart",
-          "sourceSHA256": "9beeca6f43f5dd76c76cc8c31735c7d5937b20f6dd5d7fde324915f2d08717b2"
-        }
-      ],
-      "changes": "Continuous vertical rail (ConnectionRailRow, _RailPainter), connection path and lifecycle timeline sections adapted to sing-box/libbox fields and local httpdebug capture timings. Reverses sing-box's leaf-first chain into forwarding order (forwardConnectionChain), enriches proxy hops from current session proxyGroups, and omits Mihomo-only fields (process UID, DNS/dialer timestamps, remote MITM capture) while keeping local/remote session isolation."
-    },
     "lib/components/memory_panel.dart": {
       "source": "lib/views/dashboard/widgets/memory_info.dart",
       "sourceSHA256": "9326b60deb08477e5dada9d59c1d97d80d33b058ef74b010ff4b29824978ff6b",

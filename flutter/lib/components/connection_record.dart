@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import '../widgets.dart';
-import 'connection_rail.dart';
 import 'record.dart';
 
 class ConnectionRecord extends StatelessWidget {
@@ -104,7 +103,7 @@ Map<String, dynamic> connectionValues(Json c) {
     'Connection ID': c['id'],
     'Destination': c['displayDestination'] ?? c['destination'], 'Source': c['source'], 'Network': c['network'],
     'Protocol': c['protocol'], 'Inbound': c['inbound'], 'Outbound': c['outbound'],
-    'Rule matched': c['rule'], 'Chain': forwardConnectionChain(c).join(' → '),
+    'Rule matched': c['rule'], 'Chain': (c['chain'] as List? ?? []).join(' → '),
     'Created': localDate(c['createdAt']),
     if ((c['closedAt'] as num? ?? 0) > 0) 'Closed': localDate(c['closedAt']),
     'Upload': bytes(c['uploadTotal'] as num? ?? 0), 'Download': bytes(c['downloadTotal'] as num? ?? 0),
@@ -129,8 +128,6 @@ class ConnectionInfo extends StatelessWidget {
     spacing: 12,
     children: [
       _hero(context),
-      ConnectionPathSection(connection: connection),
-      ConnectionTimeline(connection: connection, present: present),
       _details(context),
     ],
   );
@@ -227,11 +224,18 @@ class ConnectionInfo extends StatelessWidget {
     final packages = json(c['process'])['packages'] as List? ?? const [];
     final displayDestination = c['displayDestination']?.toString() ?? '';
     final rawDestination = c['destination']?.toString() ?? '';
+    final chain = (c['chain'] as List? ?? const []).map((item) => item.toString()).where((item) => item.isNotEmpty).toList();
+    final outbound = c['outbound']?.toString() ?? '';
+    final rule = c['rule']?.toString() ?? '';
     final inbound = c['inbound']?.toString() ?? '';
     final source = c['source']?.toString() ?? '';
     final id = c['id']?.toString() ?? '';
     final closed = (c['closedAt'] as num? ?? 0) > 0;
     final rows = <Widget>[
+      if (outbound.isNotEmpty) DetailRow.text(title: context.tr('Outbound'), value: outbound),
+      if (rule.isNotEmpty) DetailRow.text(title: context.tr('Rule matched'), value: rule),
+      if (chain.length > 1 || (chain.length == 1 && chain.first != outbound))
+        DetailRow.text(title: context.tr('Chain'), value: chain.join(' → ')),
       if (inbound.isNotEmpty) DetailRow.text(title: context.tr('Inbound'), value: inbound),
       if (source.isNotEmpty) DetailRow.text(title: context.tr('Source'), value: source, monospace: true),
       if (rawDestination.isNotEmpty && rawDestination != displayDestination && displayDestination.isNotEmpty)
