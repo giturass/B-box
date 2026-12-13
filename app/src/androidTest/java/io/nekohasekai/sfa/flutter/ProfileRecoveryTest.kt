@@ -1039,7 +1039,7 @@ class ProfileRecoveryTest {
             assertEquals(1, registrations)
             assertEquals(listOf(false, true, false), applications)
             assertEquals(Status.Started, activity.serviceStatus.value)
-            val stored = configurationNodes(profiles.read(id)).single { it.optString("type") == "masque-client" }
+            val stored = configurationEndpoints(profiles.read(id)).single { it.optString("type") == "masque-client" }
             assertEquals(warpTestClientKey(JSONObject(node)), warpTestClientKey(stored))
             assertNull(warp.snapshot()["pending"])
         } finally { warp.close() }
@@ -3038,6 +3038,11 @@ class ProfileRecoveryTest {
 
     private fun configurationNodes(content: String): List<JSONObject> {
         val nodes = configuration(content).optJSONArray("outbounds") ?: return emptyList()
+        return (0 until nodes.length()).map { nodes.getJSONObject(it) }
+    }
+
+    private fun configurationEndpoints(content: String): List<JSONObject> {
+        val nodes = configuration(content).optJSONArray("endpoints") ?: return emptyList()
         return (0 until nodes.length()).map { nodes.getJSONObject(it) }
     }
 

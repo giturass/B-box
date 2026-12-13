@@ -14,6 +14,12 @@ import org.junit.runner.RunWith
 class WarpMasqueConfigTest {
     private fun account(): JSONObject = JSONObject(warpRegistrationTestAccount()).put("tag", "warp")
 
+    private fun stringList(obj: JSONObject, key: String): List<String> = when (val value = obj.opt(key)) {
+        is JSONArray -> (0 until value.length()).map { value.getString(it) }
+        is String -> listOf(value)
+        else -> emptyList()
+    }
+
     private fun configuration(account: JSONObject): String = JSONObject()
         .put("endpoints", JSONArray().put(account))
         .put("outbounds", JSONArray().put(JSONObject().put("type", "selector").put("tag", "proxy").put("outbounds", JSONArray().put("warp"))))
@@ -35,12 +41,12 @@ class WarpMasqueConfigTest {
             assertFalse(endpoint.getBoolean("capsule_include_context_id"))
             assertEquals(version, endpoint.optInt("version"))
             assertEquals(version == 2, endpoint.optBoolean("disable_version_fallback"))
-            assertEquals(account.getJSONArray("address").toString(), endpoint.getJSONArray("address").toString())
+            assertEquals(stringList(account, "address"), stringList(endpoint, "address"))
             val tls = endpoint.getJSONObject("tls")
             assertEquals("consumer-masque.cloudflareclient.com", tls.getString("server_name"))
             assertEquals(
-                account.getJSONObject("tls").getJSONArray("certificate_public_key_sha256").toString(),
-                tls.getJSONArray("certificate_public_key_sha256").toString(),
+                stringList(account.getJSONObject("tls"), "certificate_public_key_sha256"),
+                stringList(tls, "certificate_public_key_sha256"),
             )
             assertEquals(warpTestClientKey(account), warpTestClientKey(endpoint))
         }
