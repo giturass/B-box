@@ -99,15 +99,24 @@ class ConnectionRecord extends StatelessWidget {
 
 Map<String, dynamic> connectionValues(Json c) {
   final packages = json(c['process'])['packages'] as List? ?? const [];
+  final chain = (c['chain'] as List? ?? const [])
+      .map((item) => item.toString())
+      .where((item) => item.isNotEmpty)
+      .toList();
   return {
-    'Connection ID': c['id'],
-    'Destination': c['displayDestination'] ?? c['destination'], 'Source': c['source'], 'Network': c['network'],
-    'Protocol': c['protocol'], 'Inbound': c['inbound'], 'Outbound': c['outbound'],
-    'Rule matched': c['rule'], 'Chain': (c['chain'] as List? ?? []).join(' → '),
+    'Inbound': c['inbound'],
+    'Outbound': c['outbound'],
+    'Rule matched': c['rule'],
+    if (chain.isNotEmpty) 'Chain': chain.join(' → '),
+    'Source': c['source'],
+    'Destination': c['displayDestination'] ?? c['destination'],
     'Created': localDate(c['createdAt']),
     if ((c['closedAt'] as num? ?? 0) > 0) 'Closed': localDate(c['closedAt']),
-    'Upload': bytes(c['uploadTotal'] as num? ?? 0), 'Download': bytes(c['downloadTotal'] as num? ?? 0),
     'App': packages.isEmpty ? null : packages.join(', '),
+    'Network': c['network'],
+    'Protocol': c['protocol'],
+    'Upload': bytes(c['uploadTotal'] as num? ?? 0),
+    'Download': bytes(c['downloadTotal'] as num? ?? 0),
   };
 }
 
@@ -125,10 +134,9 @@ class ConnectionInfo extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 12,
     children: [
       _hero(context),
-      _details(context),
+      ..._detailSections(context),
     ],
   );
 
@@ -219,39 +227,49 @@ class ConnectionInfo extends StatelessWidget {
     );
   }
 
-  Widget _details(BuildContext context) {
+  List<Widget> _detailSections(BuildContext context) {
     final c = connection;
     final packages = json(c['process'])['packages'] as List? ?? const [];
     final displayDestination = c['displayDestination']?.toString() ?? '';
     final rawDestination = c['destination']?.toString() ?? '';
+    final destination = displayDestination.isNotEmpty ? displayDestination : rawDestination;
     final chain = (c['chain'] as List? ?? const []).map((item) => item.toString()).where((item) => item.isNotEmpty).toList();
+    final inbound = c['inbound']?.toString() ?? '';
     final outbound = c['outbound']?.toString() ?? '';
     final rule = c['rule']?.toString() ?? '';
-    final inbound = c['inbound']?.toString() ?? '';
     final source = c['source']?.toString() ?? '';
-    final id = c['id']?.toString() ?? '';
     final closed = (c['closedAt'] as num? ?? 0) > 0;
-    final rows = <Widget>[
+
+    final routing = <Widget>[
+      if (inbound.isNotEmpty) DetailRow.text(title: context.tr('Inbound'), value: inbound),
       if (outbound.isNotEmpty) DetailRow.text(title: context.tr('Outbound'), value: outbound),
       if (rule.isNotEmpty) DetailRow.text(title: context.tr('Rule matched'), value: rule),
-      if (chain.length > 1 || (chain.length == 1 && chain.first != outbound))
-        DetailRow.text(title: context.tr('Chain'), value: chain.join(' → ')),
-      if (inbound.isNotEmpty) DetailRow.text(title: context.tr('Inbound'), value: inbound),
+      if (chain.isNotEmpty) DetailRow.text(title: context.tr('Chain'), value: chain.join(' → ')),
+    ];
+    final endpoints = <Widget>[
       if (source.isNotEmpty) DetailRow.text(title: context.tr('Source'), value: source, monospace: true),
-      if (rawDestination.isNotEmpty && rawDestination != displayDestination && displayDestination.isNotEmpty)
+      if (destination.isNotEmpty) DetailRow.text(title: context.tr('Destination'), value: destination, monospace: true),
+      if (rawDestination.isNotEmpty && displayDestination.isNotEmpty && rawDestination != displayDestination)
         DetailRow.text(title: context.tr('Resolved destination'), value: rawDestination, monospace: true),
+    ];
+    final metadata = <Widget>[
       if ((c['createdAt'] as num? ?? 0) > 0) DetailRow.text(title: context.tr('Created'), value: localDate(c['createdAt'])),
       if (closed) DetailRow.text(title: context.tr('Closed'), value: localDate(c['closedAt'])),
       if (packages.isNotEmpty) DetailRow.text(title: context.tr('App'), value: packages.join(', '), stacked: true),
-      if (id.isNotEmpty) DetailRow.text(title: context.tr('Connection ID'), value: id, stacked: true, monospace: true),
     ];
-    if (rows.isEmpty) {
-      rows.add(DetailRow.text(title: context.tr('Destination'), value: displayDestination.isNotEmpty ? displayDestination : rawDestination.isNotEmpty ? rawDestination : '—', monospace: true));
+
+    final sections = <List<Widget>>[
+      if (routing.isNotEmpty) routing,
+      if (endpoints.isNotEmpty) endpoints,
+      if (metadata.isNotEmpty) metadata,
+    ];
+    if (sections.isEmpty) {
+      sections.add([
+        DetailRow.text(title: context.tr('Destination'), value: '—', monospace: true),
+      ]);
     }
-    return generateSection(
-      title: context.tr('Connection'),
-      items: rows,
-      footer: present ? null : context.tr('Last observed connection information. Captured requests are retained separately.'),
-    );
+    return [
+      for (final items in sections) generateSection(items: items),
+    ];
   }
 }

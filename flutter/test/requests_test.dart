@@ -1800,7 +1800,9 @@ void main() {
     final active = <String, dynamic>{
       'id': 'conn-active', 'network': 'tcp', 'protocol': 'tls',
       'displayDestination': 'cdn.example.test:443', 'destination': '203.0.113.10:443',
-      'inbound': 'tun-in', 'outbound': 'proxy-a', 'source': '10.0.0.2:50000',
+      'inbound': 'tun-in', 'outbound': 'proxy-a', 'rule': 'domain_suffix=example.test',
+      'chain': ['proxy-group', 'proxy-a'], 'source': '10.0.0.2:50000',
+      'process': {'packages': ['com.example.app']},
       'createdAt': 1700000000000, 'upload': 512, 'download': 0, 'uploadTotal': 2048, 'downloadTotal': 4096,
     };
     final closed = <String, dynamic>{
@@ -1832,6 +1834,25 @@ void main() {
 
     await showDetailItem(tester, find.text('Resolved destination'));
     expect(find.text('203.0.113.10:443'), findsOneWidget);
+    expect(find.text('Connection ID'), findsNothing);
+    expect(find.text('conn-active'), findsNothing);
+
+    final orderedTitles = <String>[
+      'Inbound',
+      'Outbound',
+      'Rule matched',
+      'Chain',
+      'Source',
+      'Destination',
+      'Created',
+      'App',
+    ];
+    final detailTitles = tester
+        .widgetList<DetailRow>(find.byType(DetailRow))
+        .map((row) => row.title)
+        .where(orderedTitles.contains)
+        .toList();
+    expect(detailTitles, orderedTitles);
     expect(tester.takeException(), isNull);
   });
 
