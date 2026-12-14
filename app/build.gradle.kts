@@ -217,7 +217,7 @@ dependencies {
     androidTestImplementation("androidx.work:work-testing:2.11.2")
 
     // Terminal emulator
-    val libghosttyVersion = "0.1.0-SNAPSHOT"
+    val libghosttyVersion = "0.1.0-alpha02"
     implementation("io.github.sagernet:libghostty-android:$libghosttyVersion")
     implementation("io.github.sagernet:libghostty-android-extras:$libghosttyVersion")
 }
