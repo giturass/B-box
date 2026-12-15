@@ -99,6 +99,12 @@ class TerminalRendererFixture : Service() {
         private var interrupted = false
         override fun getApplicationContext(): Context = this
 
+        override fun registerComponentCallbacks(callback: android.content.ComponentCallbacks) =
+            baseContext.applicationContext.registerComponentCallbacks(callback)
+
+        override fun unregisterComponentCallbacks(callback: android.content.ComponentCallbacks) =
+            baseContext.applicationContext.unregisterComponentCallbacks(callback)
+
         override fun bindService(service: Intent, connection: ServiceConnection, flags: Int): Boolean {
             val wrapped = object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName, binder: IBinder) {
