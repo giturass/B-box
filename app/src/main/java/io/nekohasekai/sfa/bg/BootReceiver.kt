@@ -15,7 +15,11 @@ class BootReceiver : BroadcastReceiver() {
     @OptIn(DelicateCoroutinesApi::class)
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.intent.action.QUICKBOOT_POWERON",
+            "com.htc.intent.action.QUICKBOOT_POWERON",
+            -> {
             }
 
             else -> return
@@ -23,6 +27,7 @@ class BootReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         GlobalScope.launch(Dispatchers.IO) {
             try {
+                Settings.dataStore.initialize()
                 if (Settings.startedByUser) {
                     CrashReportManager.refresh()
                     if (CrashReportManager.unreadCount.value > 0) {
@@ -33,6 +38,8 @@ class BootReceiver : BroadcastReceiver() {
                         BoxService.start().join()
                     }
                 }
+            } catch (error: Exception) {
+                Log.e("BootReceiver", "Unable to start service on boot", error)
             } finally {
                 try {
                     Settings.dataStore.flush()

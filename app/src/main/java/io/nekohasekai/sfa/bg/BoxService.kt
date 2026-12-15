@@ -419,6 +419,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
 
         startupJob = GlobalScope.launch(Dispatchers.IO) {
             Settings.startedByUser = true
+            runCatching { Settings.dataStore.flush() }.onFailure { Log.e(TAG, "Unable to persist started state", it) }
             try {
                 Application.application.setupLibbox()
                 startCommandServer()

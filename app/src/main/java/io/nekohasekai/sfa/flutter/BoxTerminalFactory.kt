@@ -55,7 +55,7 @@ private class TerminalSurface(context: Context, id: Int, args: Any?, messenger: 
 
     init {
         view.extraKeysState = modifiers
-        view.showImeOnTap = !preview
+        view.readOnly = preview
         view.uiHandler = object : GhosttyUiHandler {
             override fun confirmUnsafePaste(context: Context, paste: () -> Unit) {
                 request("unsafePaste", null) { if (it == true) paste() }
@@ -63,8 +63,16 @@ private class TerminalSurface(context: Context, id: Int, args: Any?, messenger: 
             override fun requestClipboardRead(context: Context, respond: (Boolean) -> Unit) {
                 request("clipboardRead", null) { respond(it == true) }
             }
-            override fun showLinkMenu(context: Context, url: String, openLink: () -> Unit, copyUrl: () -> Unit) {
-                request("link", url) { when (it) { "open" -> openLink(); "copy" -> copyUrl() } }
+            override fun openUrl(context: Context, url: String) {
+                request("link", url) {
+                    when (it) {
+                        "open" -> super.openUrl(context, url)
+                        "copy" -> {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("url", url))
+                        }
+                    }
+                }
             }
         }
         view.listener = object : GhosttyTerminalView.Listener {

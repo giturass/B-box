@@ -803,20 +803,27 @@ class _Capture {
         .map((item) => item.toString())
         .where((item) => item.isNotEmpty)
         .join(', ');
+    final chain = (metadata['chain'] as List? ?? const [])
+        .map((item) => item.toString())
+        .where((item) => item.isNotEmpty)
+        .toList();
     final result = <String, dynamic>{};
     void put(String key, dynamic value) {
       if (value == null) return;
       if (value is String && value.trim().isEmpty) return;
       result[key] = value;
     }
-    if (streamMessage) put('Direction', _directionLabel(direction));
-    if (websocket) put('Message type', metadata['opcode'] == 2 ? 'Binary message' : 'Text message');
+    put('Inbound', metadata['inbound']);
     put(original != null ? 'Original outbound' : 'Outbound', metadata['outbound']);
     put(original != null ? 'Original rule matched' : 'Rule matched', metadata['rule']);
-    put('App', packages);
+    if (chain.isNotEmpty) put('Chain', chain.join(' → '));
     put('Source', metadata['source']);
     put('Destination', metadata['destination']);
-    put('Connection ID', connectionId);
+    if (startedAt != null && startedAt! > 0) put('Created', localDate(startedAt));
+    if ((detail?['closedAt'] as num? ?? 0) > 0) put('Closed', localDate(detail?['closedAt']));
+    put('App', packages);
+    if (streamMessage) put('Direction', _directionLabel(direction));
+    if (websocket) put('Message type', metadata['opcode'] == 2 ? 'Binary message' : 'Text message');
     put('Stream ID', streamId);
     put('Parent record ID', parentId);
     put('UID', metadata['uid']);
@@ -831,12 +838,12 @@ class _Capture {
 
 class _RequestDetailPageState extends State<RequestDetailPage> {
   // The summary rows whose values may be too long to share a line with the title.
-  static const _stackedRows = ['URL', 'Original URL', 'Connection ID', 'Stream ID', 'Parent record ID', 'App', 'Error', 'Note'];
-  static const _monospaceRows = ['Connection ID', 'Stream ID', 'Parent record ID', 'Source', 'Destination', 'UID', 'PID', 'Socket FD', 'Socket inode'];
+  static const _stackedRows = ['URL', 'Original URL', 'Stream ID', 'Parent record ID', 'App', 'Error', 'Note'];
+  static const _monospaceRows = ['Stream ID', 'Parent record ID', 'Source', 'Destination', 'UID', 'PID', 'Socket FD', 'Socket inode'];
   static const _copyBodyLimit = 256 * 1024;
 
   final _scrollController = ScrollController();
-  String _part = 'Response';
+  String _part = 'Overview';
   bool _busy = false;
   int _copySequence = 0;
   int? _session;
@@ -1686,13 +1693,17 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       if (error != null) ErrorState(error, retry: refresh),
       if (!loaded && error == null) const Center(child: ActivityIndicator()),
       if (loaded) ...[
-        _captureHero(capture),
+        if (_part == 'Overview' || capture.domainOnly || capture.streamMessage || capture.rawTCP ||
+            _part == 'Connection' || _part == 'TLS' || _part == 'Messages')
+          _captureHero(capture),
         ...(_part == 'Connection'
           ? _connectionPart(capture, connection, present)
           : _part == 'TLS' && capture.tlsInspection != null
             ? _tlsPart(capture.tlsInspection!)
           : _part == 'Messages' && capture.streamParent
             ? _messagesPart(box, capture, connection)
+          : !capture.domainOnly && !capture.streamMessage && !capture.rawTCP && _part == 'Overview'
+            ? _overviewPart(capture)
             : _messagePart(box, capture)),
       ],
     ]);
@@ -1857,6 +1868,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         ('Response', context.tr('Server → Client'), null),
         if (capture.streamParent) ('Messages', context.tr('Messages'), null),
       ] else ...[
+        ('Overview', context.tr('Overview'), null),
         ('Request', context.tr('Request'), null),
         ('Response', context.tr('Response'), null),
         if (!capture.stream) ('Cookies', context.tr('Cookies'), cookieCount > 0 ? '$cookieCount' : null),
@@ -1875,7 +1887,9 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
                     ? 'Message'
                     : capture.domainOnly
                         ? 'Response'
-                        : _part;
+                        : capture.rawTCP && _part == 'Overview'
+                            ? 'Response'
+                            : _part;
     Widget segmentTab(String part, String label, String? badge, bool selected) => Semantics(
       selected: selected,
       button: true,
@@ -2128,8 +2142,69 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ),
   ];
 
+  List<Widget> _overviewPart(_Capture capture) {
+    final colors = context.colorScheme;
+    final metadataRows = capture.detailMetadata;
+    final routingKeys = const ['Inbound', 'Outbound', 'Original outbound', 'Rule matched', 'Original rule matched', 'Chain'];
+    final endpointKeys = const ['Source', 'Destination'];
+    final timeAppKeys = const ['Created', 'Closed', 'App'];
+
+    Widget buildRow(String key) => DetailRow.text(
+      title: context.tr(key),
+      value: _summaryValue(key, metadataRows[key]),
+      stacked: _stackedRows.contains(key),
+      monospace: _monospaceRows.contains(key),
+    );
+
+    final routing = [for (final k in routingKeys) if (metadataRows.containsKey(k)) buildRow(k)];
+    final endpoints = [for (final k in endpointKeys) if (metadataRows.containsKey(k)) buildRow(k)];
+    final timeApp = [for (final k in timeAppKeys) if (metadataRows.containsKey(k)) buildRow(k)];
+    final known = {...routingKeys, ...endpointKeys, ...timeAppKeys};
+    final extra = [for (final k in metadataRows.keys) if (!known.contains(k)) buildRow(k)];
+
+    final links = <Widget>[
+      if (capture.streamParent) ListItem(
+        key: const ValueKey('view-stream-messages'),
+        leading: GlyphIcon(AppGlyphs.logs, size: 18, color: colors.primary),
+        title: Text(context.tr('View messages')),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => _selectPart('Messages'),
+      ),
+      if (capture.parentId.isNotEmpty) ListItem(
+        leading: GlyphIcon(AppGlyphs.link, size: 18, color: colors.primary),
+        title: Text(context.tr(capture.websocket ? 'View WebSocket handshake' : 'View TCP stream')),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => openPage(context, RequestDetailPage(id: capture.parentId)),
+      ),
+      if (capture.tlsInspection != null) ListItem(
+        key: const ValueKey('view-tls-details'),
+        leading: GlyphIcon(AppGlyphs.lock, size: 18, color: colors.primary),
+        title: Text(context.tr('View TLS & certificate')),
+        subtitle: capture.tlsInspection!.summaryBadge.isEmpty ? null : Text(capture.tlsInspection!.summaryBadge),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => _selectPart('TLS'),
+      ),
+      if (capture.connectionId.isNotEmpty) ListItem(
+        key: const ValueKey('view-connection-details'),
+        leading: GlyphIcon(AppGlyphs.requests, size: 18, color: colors.primary),
+        title: Text(context.tr('View connection')),
+        trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+        onTap: () => _selectPart('Connection'),
+      ),
+    ];
+
+    return [
+      if (!capture.stream) _timingSection(capture),
+      if (routing.isNotEmpty) generateSection(items: routing),
+      if (endpoints.isNotEmpty) generateSection(items: endpoints),
+      if (timeApp.isNotEmpty) generateSection(items: timeApp),
+      if (extra.isNotEmpty) generateSection(items: extra),
+      if (links.isNotEmpty) generateSection(items: links),
+    ];
+  }
+
   List<Widget> _messagePart(BoxController box, _Capture capture) {
-    final response = capture.streamMessage ? capture.direction == 'server' : _part == 'Response';
+    final response = capture.streamMessage ? capture.direction == 'server' : _part != 'Request';
     final message = capture.message(response: response);
     final colors = context.colorScheme;
     final topQuickLinks = <Widget>[
@@ -2174,7 +2249,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
         monospace: _monospaceRows.contains(row.key),
       ),
     ];
-    final showSummary = _part != 'Cookies' && (response || capture.domainOnly || capture.streamMessage);
+    final showSummary = capture.domainOnly || capture.streamMessage || (capture.rawTCP && response);
     final showHttpOverview = !capture.domainOnly && !capture.stream && _part != 'Cookies';
     return [
       if (showSummary && summaryItems.isNotEmpty) Padding(
@@ -2184,15 +2259,11 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
       if (capture.domainOnly)
         Padding(padding: const EdgeInsets.all(12), child: Text(context.tr('No HTTP message was captured for this connection')))
       else if (_part == 'Cookies') ...[
-        Padding(padding: const EdgeInsets.only(top: 8), child: _cookiesOverview(capture)),
+        _cookiesOverview(capture),
         _cookies(capture.request, false),
         _cookies(capture.message(response: true), true),
       ] else ...[
-        if (showHttpOverview) Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: _messageOverview(capture, message, response),
-        ),
-        if (!capture.stream && response) _timingSection(capture),
+        if (showHttpOverview) _messageOverview(capture, message, response),
         if (!capture.stream && !response) _queryParams(capture.request),
         if (!capture.stream) _headers(message, response),
         if (!capture.stream) _jwtSection(message, capture.preview(response: response), response),
@@ -2200,7 +2271,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
           captureId: widget.id, direction: response ? 'response' : 'request'),
         if (!capture.stream && rows(message['trailers']).isNotEmpty) _trailers(message),
       ],
-      if (tailLinks.isNotEmpty) Padding(
+      if ((capture.domainOnly || capture.streamMessage || capture.rawTCP) && tailLinks.isNotEmpty) Padding(
         padding: const EdgeInsets.only(top: 12),
         child: generateGroup(tailLinks),
       ),

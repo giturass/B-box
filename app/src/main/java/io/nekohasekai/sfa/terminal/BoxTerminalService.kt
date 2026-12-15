@@ -183,7 +183,7 @@ open class BoxTerminalService : Service() {
             if (columns < 1 || rows < 1 || widthPixels < 0 || heightPixels < 0) return
             scope.launch {
                 managed.withSurface(this@Surface) {
-                    managed.terminalSession.resize(columns, rows, widthPixels / columns, heightPixels / rows)
+                    managed.terminalSession.transport?.sendResize(columns, rows, widthPixels, heightPixels)
                 }
             }
         }

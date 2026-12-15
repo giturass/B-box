@@ -1743,21 +1743,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(copied.last, 'https://api.test/v1/orders?page=2');
 
-    await showDetailItem(tester, find.text('Original outbound'));
-    expect(find.text('Original outbound'), findsOneWidget);
-    expect(find.text('Original rule matched'), findsOneWidget);
-    expect(find.text('App'), findsNothing);
-    expect(find.text('Source'), findsNothing);
-    await showDetailItem(tester, find.byKey(const ValueKey('detail-message-overview-response')));
-    expect(find.text('HTTP/2.0 201 Created'), findsOneWidget);
-    expect(tester.getTopLeft(tabs).dy, tabsTopBeforeScroll,
-      reason: 'Top tabs must remain pinned while the detail list scrolls.');
-
     Future<void> tapTab(String part) async {
       await dismissCopyFeedback(tester);
       await tester.tap(find.byKey(ValueKey('detail-part-$part')));
       await tester.pumpAndSettle();
     }
+
+    await showDetailItem(tester, find.text('Original outbound'));
+    expect(find.text('Original outbound'), findsOneWidget);
+    expect(find.text('Original rule matched'), findsOneWidget);
+    expect(find.text('Connection ID'), findsNothing);
+    expect(find.text('App'), findsNothing);
+    expect(find.text('Source'), findsNothing);
+    expect(tester.getTopLeft(tabs).dy, tabsTopBeforeScroll,
+      reason: 'Top tabs must remain pinned while the detail list scrolls.');
+
+    await tapTab('Response');
+    await showDetailItem(tester, find.byKey(const ValueKey('detail-message-overview-response')));
+    expect(find.text('HTTP/2.0 201 Created'), findsOneWidget);
 
     await tapTab('Request');
     await showDetailItem(tester, find.byKey(const ValueKey('detail-message-overview-request')));

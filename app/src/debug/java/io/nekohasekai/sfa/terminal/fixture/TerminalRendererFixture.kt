@@ -42,7 +42,7 @@ class TerminalRendererFixture : Service() {
 
         override fun sendInput(data: ParcelFileDescriptor) {
             val bytes = IpcPayload.read(IpcPayload.retain(data)) ?: error("Missing terminal fixture input")
-            main { checkNotNull(attachment).session.sendRawInput(bytes) }
+            main { checkNotNull(attachment).session.transport?.sendInput(bytes) }
         }
 
         override fun transcript(): String = main { checkNotNull(attachment).session.transcriptText().orEmpty() }
