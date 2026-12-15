@@ -102,6 +102,7 @@ jobs:
             platform-tools
             ndk;28.2.13676358
           log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
       - name: Analyze Flutter
         working-directory: flutter
         run: flutter analyze --no-fatal-infos
