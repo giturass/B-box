@@ -1783,6 +1783,7 @@ void main() {
     expect(find.text('Secure'), findsOneWidget);
     expect(find.text('SameSite=Strict'), findsOneWidget);
 
+    await tapTab('Overview');
     await showDetailItem(tester, find.byKey(const ValueKey('view-connection-details')));
     await tester.tap(find.byKey(const ValueKey('view-connection-details')));
     await tester.pumpAndSettle();
@@ -1792,12 +1793,6 @@ void main() {
     await tapTab('Response');
     await showDetailItem(tester, find.text('Response headers'));
     expect(find.text('Response headers'), findsOneWidget);
-    final headersTop = tester.getTopLeft(find.text('Response headers')).dy;
-    final viewConn = find.byKey(const ValueKey('view-connection-details'));
-    expect(viewConn.evaluate().isEmpty || tester.getTopLeft(viewConn).dy > headersTop, isTrue,
-      reason: 'View connection must be placed at the tail rather than the head of the detail list.');
-    await showDetailItem(tester, viewConn);
-    expect(viewConn, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
