@@ -63,6 +63,7 @@ object PowerReportManager {
     }
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
+        if (!::workingDir.isInitialized) return@withContext
         val reports = scanReports()
         _reports.value = reports
         _unreadCount.value = reports.count { !it.isRead }
@@ -147,7 +148,9 @@ object PowerReportManager {
     }
 
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        File(workingDir, POWER_REPORTS_DIR_NAME).deleteRecursively()
+        if (::workingDir.isInitialized) {
+            File(workingDir, POWER_REPORTS_DIR_NAME).deleteRecursively()
+        }
         _reports.value = emptyList()
         _unreadCount.value = 0
     }

@@ -58,6 +58,7 @@ object OOMReportManager {
     }
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
+        if (!::workingDir.isInitialized) return@withContext
         val reports = scanReports()
         _reports.value = reports
         _unreadCount.value = reports.count { !it.isRead }
@@ -133,7 +134,9 @@ object OOMReportManager {
     }
 
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        File(workingDir, OOM_REPORTS_DIR_NAME).deleteRecursively()
+        if (::workingDir.isInitialized) {
+            File(workingDir, OOM_REPORTS_DIR_NAME).deleteRecursively()
+        }
         _reports.value = emptyList()
         _unreadCount.value = 0
     }

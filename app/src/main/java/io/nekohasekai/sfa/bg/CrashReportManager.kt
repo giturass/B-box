@@ -93,6 +93,7 @@ object CrashReportManager {
     }
 
     private fun writePendingJvmCrashReport(thread: Thread, throwable: Throwable) {
+        if (!::workingDir.isInitialized) return
         try {
             val writer = StringWriter()
             throwable.printStackTrace(PrintWriter(writer))
@@ -117,6 +118,7 @@ object CrashReportManager {
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
         synchronized(archiveAccess) {
+            if (!::workingDir.isInitialized || !::baseDir.isInitialized) return@withContext
             archivePendingUiJvmCrashReports()
             val reports = scanCrashReports()
             _reports.value = reports
@@ -224,7 +226,9 @@ object CrashReportManager {
     }
 
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        File(workingDir, CRASH_REPORTS_DIR_NAME).deleteRecursively()
+        if (::workingDir.isInitialized) {
+            File(workingDir, CRASH_REPORTS_DIR_NAME).deleteRecursively()
+        }
         _reports.value = emptyList()
         _unreadCount.value = 0
     }

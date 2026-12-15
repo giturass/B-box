@@ -32,6 +32,7 @@ import io.nekohasekai.sfa.flutter.UiProcessLifecycle
 import io.nekohasekai.sfa.flutter.ipc.BoxUiService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,7 +43,8 @@ import io.nekohasekai.sfa.Application as BoxApplication
 
 class Application : Application() {
     private val setupAccess = Mutex()
-    private var workingDir: File? = null
+    private val workingDirAccess = Any()
+    @Volatile private var workingDir: File? = null
     private var setupCompleted = false
 
     override fun attachBaseContext(base: Context?) {
@@ -101,18 +103,25 @@ class Application : Application() {
 
     private fun installWorkingDir(): File? {
         workingDir?.let { return it }
-        val dir = getExternalFilesDir(null) ?: return null
-        dir.mkdirs()
-        CrashReportManager.install(dir, filesDir)
-        OOMReportManager.install(dir)
-        PowerReportManager.install(dir)
-        workingDir = dir
-        return dir
+        synchronized(workingDirAccess) {
+            workingDir?.let { return it }
+            val dir = getExternalFilesDir(null) ?: return null
+            dir.mkdirs()
+            CrashReportManager.install(dir, filesDir)
+            OOMReportManager.install(dir)
+            PowerReportManager.install(dir)
+            workingDir = dir
+            return dir
+        }
     }
 
     suspend fun setupLibbox() = setupAccess.withLock {
         if (setupCompleted) return@withLock
-        val dir = installWorkingDir() ?: error("android: external storage unavailable")
+        val dir = awaitExternalStorageDir(
+            maxAttempts = WORKING_DIR_WAIT_ATTEMPTS,
+            retryDelayMillis = WORKING_DIR_WAIT_INTERVAL_MS,
+            resolve = ::installWorkingDir,
+        ) ?: error("android: external storage unavailable")
         Libbox.setup(createSetupOptions(filesDir, dir, cacheDir))
         setupCompleted = true
     }
@@ -145,6 +154,8 @@ class Application : Application() {
     }
 
     companion object {
+        private const val WORKING_DIR_WAIT_ATTEMPTS = 20
+        private const val WORKING_DIR_WAIT_INTERVAL_MS = 250L
         lateinit var application: BoxApplication
         val notification by lazy { application.getSystemService<NotificationManager>()!! }
         val connectivity by lazy { application.getSystemService<ConnectivityManager>()!! }
@@ -153,4 +164,19 @@ class Application : Application() {
         val notificationManager by lazy { application.getSystemService<NotificationManager>()!! }
         val wifiManager by lazy { application.getSystemService<WifiManager>()!! }
     }
+}
+
+internal suspend fun awaitExternalStorageDir(
+    maxAttempts: Int,
+    retryDelayMillis: Long,
+    resolve: () -> File?,
+): File? {
+    require(maxAttempts > 0) { "maxAttempts must be positive" }
+    repeat(maxAttempts) { attempt ->
+        resolve()?.let { return it }
+        if (attempt + 1 < maxAttempts) {
+            delay(retryDelayMillis)
+        }
+    }
+    return null
 }

@@ -36,6 +36,7 @@ import io.nekohasekai.sfa.database.ProfileManager
 import io.nekohasekai.sfa.database.Settings
 import io.nekohasekai.sfa.flutter.MitmCertificate
 import io.nekohasekai.sfa.ktx.hasPermission
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -76,15 +77,34 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         private val _dashboardConfig = MutableStateFlow<DashboardConfig?>(null)
         internal val dashboardConfig = _dashboardConfig.asStateFlow()
         private const val TAG = "BoxService"
+        private const val EXTRA_PRESERVE_STARTED_STATE = "preserve_started_state"
+        private const val EXTRA_BOOT_AUTO_START = "boot_auto_start"
 
-        @OptIn(DelicateCoroutinesApi::class)
-        fun start() = GlobalScope.launch(Dispatchers.Main.immediate) {
+        internal suspend fun startNow(fromBoot: Boolean = false) {
             Settings.dataStore.initialize()
             withContext(Dispatchers.IO) {
                 Settings.rebuildServiceMode()
             }
-            val intent = Intent(Application.application, Settings.serviceClass())
-            ContextCompat.startForegroundService(Application.application, intent)
+            withContext(Dispatchers.Main.immediate) {
+                if (currentStatus != Status.Stopped) return@withContext
+                val serviceClass = Settings.serviceClass()
+                Log.i(TAG, "Starting ${serviceClass.simpleName}")
+                val intent = Intent(Application.application, serviceClass).apply {
+                    if (fromBoot) putExtra(EXTRA_BOOT_AUTO_START, true)
+                }
+                ContextCompat.startForegroundService(Application.application, intent)
+            }
+        }
+
+        @OptIn(DelicateCoroutinesApi::class)
+        fun start() = GlobalScope.launch(Dispatchers.Main.immediate) {
+            try {
+                startNow()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "Unable to start service", error)
+            }
         }
 
         fun stop() {
@@ -92,6 +112,14 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 Intent(Action.SERVICE_CLOSE).setPackage(
                     Application.application.packageName,
                 ),
+            )
+        }
+
+        internal fun stopPreservingStartedState() {
+            Application.application.sendBroadcast(
+                Intent(Action.SERVICE_CLOSE)
+                    .setPackage(Application.application.packageName)
+                    .putExtra(EXTRA_PRESERVE_STARTED_STATE, true),
             )
         }
     }
@@ -125,7 +153,9 @@ class BoxService(private val service: Service, private val platformInterface: Pl
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
                     Action.SERVICE_CLOSE -> {
-                        stopService()
+                        stopService(
+                            preserveStartedState = intent.getBooleanExtra(EXTRA_PRESERVE_STARTED_STATE, false),
+                        )
                     }
 
                     PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
@@ -152,6 +182,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     private var lastProfileName = ""
     private var startupJob: Job? = null
     @Volatile private var stopRequested = false
+    @Volatile private var bootAutoStart = false
     @Volatile private var serviceGeneration = 0L
     private val profileApplications = AtomicInteger()
 
@@ -203,7 +234,10 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 if (stopRequested || generation != serviceGeneration) return@withContext
                 notification.show(lastProfileName, R.string.status_started)
                 notification.start()
-                if (!stopRequested) updateStatus(Status.Started)
+                if (!stopRequested) {
+                    bootAutoStart = false
+                    updateStatus(Status.Started)
+                }
             }
         } catch (e: Exception) {
             stopAndAlert(generation, Alert.StartService, e.message, e)
@@ -332,10 +366,11 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     // Main-thread entry shared by explicit stops and startup/reload errors.
     // Only this job may tear down the current instance. In particular, an RPC
     // failure can wake the UI's recovery while error handling is still running.
-    private fun stopService(alert: Pair<Alert, String?>? = null) {
+    private fun stopService(alert: Pair<Alert, String?>? = null, preserveStartedState: Boolean = false) {
         if (stopRequested) return
         if (status.value != Status.Started && status.value != Status.Starting) return
         stopRequested = true
+        bootAutoStart = false
         updateStatus(Status.Stopping)
         if (receiverRegistered) {
             service.unregisterReceiver(receiver)
@@ -354,10 +389,12 @@ class BoxService(private val service: Service, private val platformInterface: Pl
                 closeService()
                 runCatching { commandServer.close() }
             }
-            Libbox.discardPowerReportDraft()
-            PowerReportManager.refresh()
-            Settings.startedByUser = false
-            runCatching { Settings.dataStore.flush() }.onFailure { Log.e(TAG, "Unable to persist stopped state", it) }
+            runCatching { Libbox.discardPowerReportDraft() }
+            runCatching { PowerReportManager.refresh() }
+            if (!preserveStartedState) {
+                Settings.startedByUser = false
+                runCatching { Settings.dataStore.flush() }.onFailure { Log.e(TAG, "Unable to persist stopped state", it) }
+            }
             withContext(Dispatchers.Main) {
                 alert?.let { (type, message) ->
                     binder.broadcast { callback -> callback.onServiceAlert(type.ordinal, message) }
@@ -388,18 +425,23 @@ class BoxService(private val service: Service, private val platformInterface: Pl
             if (generation == serviceGeneration) {
                 // UI alerts are transient. Preserve startup/reload failures
                 // in the Android log, including the gomobile exception.
-                if (cause != null) Log.e(TAG, "Service $type failed", cause)
-                stopService(type to message)
+                if (cause != null) {
+                    Log.e(TAG, "Service $type failed", cause)
+                } else {
+                    Log.e(TAG, "Service $type failed: ${message.orEmpty()}")
+                }
+                stopService(type to message, preserveStartedState = bootAutoStart)
             }
         }
     }
 
     @OptIn(DelicateCoroutinesApi::class)
     @Suppress("SameReturnValue")
-    internal fun onStartCommand(): Int {
+    internal fun onStartCommand(intent: Intent? = null): Int {
         if (status.value != Status.Stopped) return Service.START_NOT_STICKY
         val generation = ++serviceGeneration
         stopRequested = false
+        bootAutoStart = intent?.getBooleanExtra(EXTRA_BOOT_AUTO_START, false) == true
         activeService = this
         updateStatus(Status.Starting)
         notification.show(lastProfileName, R.string.status_starting)
@@ -418,6 +460,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         }
 
         startupJob = GlobalScope.launch(Dispatchers.IO) {
+            Settings.dataStore.initialize()
             Settings.startedByUser = true
             runCatching { Settings.dataStore.flush() }.onFailure { Log.e(TAG, "Unable to persist started state", it) }
             try {

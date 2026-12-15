@@ -1,7 +1,6 @@
 package io.nekohasekai.sfa.bg
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.DeadObjectException
@@ -29,7 +28,6 @@ import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
 import io.nekohasekai.sfa.Application
-import io.nekohasekai.sfa.constant.Action
 import io.nekohasekai.sfa.ktx.toList
 import io.nekohasekai.sfa.ktx.toStringIterator
 import io.nekohasekai.sfa.vendor.PackageQueryManager
@@ -383,9 +381,7 @@ interface PlatformInterfaceWrapper : PlatformInterface {
 
         override fun binderDied() {
             Log.e("PlatformInterface", "auto-redirect root service died, stopping service")
-            Application.application.sendBroadcast(
-                Intent(Action.SERVICE_CLOSE).setPackage(Application.application.packageName),
-            )
+            BoxService.stopPreservingStartedState()
         }
 
         override fun close() {
