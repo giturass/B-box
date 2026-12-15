@@ -728,6 +728,7 @@ void main() {
       'response': {'status': 101, 'bodyComplete': true, 'headers': [{'name': 'Upgrade', 'value': 'websocket'}]},
     } : null;
     await open(tester, const RequestDetailPage(id: 'ws-handshake'));
+    await chooseMessage(tester, 'Response');
     await showDetailItem(tester, find.text('Response headers'));
     expect(find.text('Response headers'), findsOneWidget);
     await tester.tap(detailToolbarMenu());
@@ -1025,10 +1026,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(copied.last, 'https://example.test/path');
     expect(find.text('Copied'), findsOneWidget);
-    await showDetailItem(tester, find.text(connectionId));
-    await tester.tap(find.text(connectionId));
-    await tester.pumpAndSettle();
-    expect(copied.last, connectionId);
+    expect(find.text('Connection ID'), findsNothing);
+    expect(find.text(connectionId), findsNothing);
     expect(find.byTooltip('Export cURL').hitTestable(), findsOneWidget,
       reason: 'Copy feedback must not obscure toolbar actions.');
     await tester.tap(find.byTooltip('Export cURL'));
@@ -1153,6 +1152,7 @@ void main() {
       return null;
     };
     await open(tester, const RequestDetailPage(id: 'inline'));
+    await chooseMessage(tester, 'Response');
     await showDetailItem(tester, find.byKey(const ValueKey('captured-body-text')));
     final detail = find.byType(RequestDetailPage);
     final body = find.descendant(of: detail, matching: find.byType(CapturedBody));
@@ -1228,6 +1228,7 @@ void main() {
       return null;
     };
     await open(tester, const RequestDetailPage(id: 'paged'));
+    await chooseMessage(tester, 'Response');
     await showDetailItem(tester, find.byKey(const ValueKey('captured-body-text')));
     String body() => tester.widget<SelectableText>(find.byKey(const ValueKey('captured-body-text'))).data!;
     Future<void> copyCurrentPage() async {
@@ -1452,6 +1453,8 @@ void main() {
       expect(scaffold.iconActions.last.onPressed, isNull, reason: 'A truncated request must not be offered as replayable cURL.');
       expect(tester.takeException(), isNull);
       await capture(tester, '$label-details');
+      await tester.tap(find.byKey(const ValueKey('detail-part-Response')));
+      await tester.pumpAndSettle();
       await showDetailItem(tester, find.text('Response headers'));
       await capture(tester, '$label-headers');
       await showDetailItem(tester, find.text('Body'));

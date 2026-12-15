@@ -61,6 +61,7 @@ class TerminalProcessIpcTest {
     @Test fun killingAnUnresponsiveUiCommitsPendingRepliesOnceAndReattachesTheSameBackend() = withBackend { backend ->
         val query = "\u001b[c".toByteArray()
         feed(backend, query)
+        await { backend.inputSize() > 0 }
         val expected = IpcPayload.read(backend.takeInput())!!
         assertTrue("The native terminal must answer a device attributes query", expected.isNotEmpty())
         feed(backend, "后台保留\r\n".toByteArray())
@@ -82,6 +83,7 @@ class TerminalProcessIpcTest {
 
             feed(backend, "UI死亡后的输出😀\r\n".toByteArray())
             feed(backend, query)
+            await { backend.inputSize() == expected.size }
             assertArrayEquals(expected, IpcPayload.read(backend.takeInput()))
             val rebound = bindRenderer()
             replacement = rebound
@@ -98,6 +100,7 @@ class TerminalProcessIpcTest {
     @Test fun aReplyDeadlineKeepsAnUnresponsiveUiAttachedAndDoesNotRepeatALateAcknowledgement() = withBackend { backend ->
         val query = "\u001b[c".toByteArray()
         feed(backend, query)
+        await { backend.inputSize() > 0 }
         val expected = IpcPayload.read(backend.takeInput())!!
         assertTrue(expected.isNotEmpty())
         val renderer = bindRenderer()
@@ -142,6 +145,7 @@ class TerminalProcessIpcTest {
     @Test fun aFullUnacknowledgedQueueClosesItsPipesWithoutBlockingTheBackendOrLosingReplies() = withBackend { backend ->
         val query = "\u001b[c".toByteArray()
         feed(backend, query)
+        await { backend.inputSize() > 0 }
         val expected = IpcPayload.read(backend.takeInput())!!
         assertTrue(expected.isNotEmpty())
         val renderer = bindRenderer()
@@ -166,6 +170,7 @@ class TerminalProcessIpcTest {
             assertFalse(backend.hasSurface())
             assertFalse(backend.transportClosed())
             val replies = ByteArrayOutputStream().apply { repeat(65) { write(expected) } }.toByteArray()
+            await { backend.inputSize() == replies.size }
             assertArrayEquals(replies, IpcPayload.read(backend.takeInput()))
             assertTrue(backend.screen().isNotEmpty())
         } finally {

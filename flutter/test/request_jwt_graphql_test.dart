@@ -209,7 +209,10 @@ void main() {
       openPage(tester.element(find.byType(HomePage, skipOffstage: false)), const RequestDetailPage(id: 'req-gql-1'));
       await tester.pumpAndSettle();
 
-      // Default view is Response -> JWT extracted from JSON response body
+      // Switch to Response view -> JWT extracted from JSON response body
+      await tester.tap(find.byKey(const ValueKey('detail-part-Response')));
+      await tester.pumpAndSettle();
+
       expect(find.byKey(const ValueKey('request-jwt-section')), findsOneWidget);
       expect(find.text('Body: access_token'), findsOneWidget);
       expect(find.text('RS256 · JWT'), findsOneWidget);

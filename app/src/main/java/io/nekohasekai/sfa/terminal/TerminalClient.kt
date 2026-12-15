@@ -246,10 +246,8 @@ internal class TerminalClient(context: Context, private val uiScope: CoroutineSc
                                 val data = output.readBytesFrame()
                                 withContext(Dispatchers.Main.immediate) {
                                     if (!closed.get()) {
-                                        val replies = ByteArrayOutputStream()
-                                        generatedReplies = replies
-                                        try { session.feedOutput(data) } finally { generatedReplies = null }
-                                        outgoing.trySend(InputFrame.Acknowledged(sequence, replies.toByteArray()))
+                                        session.feedReplay(data)
+                                        outgoing.trySend(InputFrame.Acknowledged(sequence, ByteArray(0)))
                                     }
                                 }
                             }
