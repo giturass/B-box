@@ -46,6 +46,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(box.preferences['pureBlack'], true);
     expect(box.preferences['tabAnimation'], 'fade');
+    await tester.scrollUntilVisible(find.text('Liquid glass'), 200, scrollable: find.descendant(
+      of: find.byType(AppearancePage), matching: find.byType(Scrollable)).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Status card style'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await events.close();

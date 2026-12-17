@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:b_box_ui/main.dart';
 import 'package:b_box_ui/widgets.dart';
 import 'package:b_box_ui/pages/configuration.dart';
+import 'package:b_box_ui/pages/profile_details.dart';
 import 'package:b_box_ui/pages/profile_editor.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -575,6 +576,196 @@ void main() {
     final updated = store.entries(const ['experimental', 'http_rewrite', 'url_rewrite']).first;
     expect(updated['match'], isA<Map>());
     expect(json(updated['match'])['all'], isA<List>());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('NTP, certificate and top-level sing-box sections save cleanly while keeping unrelated fields', (tester) async {
+    reportFlutterErrors();
+    tester.binding.platformDispatcher.localesTestValue = const [Locale('en')];
+    addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
+    const channel = MethodChannel('test.sing-box-top-level-sections');
+    final events = StreamController<dynamic>.broadcast();
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var content = jsonEncode({
+      'outbounds': [{'type': 'direct', 'tag': 'direct'}],
+      'endpoints': [{'type': 'wireguard', 'tag': 'wg-ep'}],
+      'route': {'final': 'direct'},
+    });
+    var revision = 'r1';
+    var writeCount = 0;
+    Json wire() => {'formatted': content, 'content': content, 'revision': revision, 'stats': {}};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'ready') return {
+        'version': 'test', 'coreVersion': 'test',
+        'profiles': [{'id': 7, 'name': 'Profile', 'remote': false}],
+        'preferences': {'locale': 'en'},
+        'dashboard': {'status': 'Stopped', 'selectedProfileId': 7},
+      };
+      if (call.method == 'profiles.stats') return {'groups': 0, 'outbounds': 1, 'rules': 0, 'modules': 2};
+      if (call.method == 'profiles.config') return wire();
+      if (call.method == 'profiles.write') {
+        final args = json(call.arguments);
+        expect(args['revision'], revision);
+        content = args['content'] as String;
+        revision = 'r${++writeCount + 1}';
+        return wire();
+      }
+      return null;
+    });
+    final box = BoxController(channel: channel, events: events.stream);
+    final store = ProfileConfigStore(box, {'id': 7, 'name': 'Profile'});
+    await store.load();
+    await tester.pumpWidget(BoxApp(controller: box));
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      store.dispose();
+      await events.close();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await tester.pumpAndSettle();
+
+    // ProfileDetailsPage exposes all six added sing-box sections.
+    expect(
+      ProfileConfigSection.values,
+      containsAllInOrder([
+        ProfileConfigSection.logs,
+        ProfileConfigSection.dns,
+        ProfileConfigSection.ntp,
+        ProfileConfigSection.certificate,
+        ProfileConfigSection.certificateProviders,
+        ProfileConfigSection.httpClients,
+        ProfileConfigSection.networkNamespaces,
+        ProfileConfigSection.network,
+        ProfileConfigSection.routing,
+        ProfileConfigSection.ruleSets,
+        ProfileConfigSection.services,
+        ProfileConfigSection.scripts,
+        ProfileConfigSection.modules,
+      ]),
+    );
+    openForm(tester.element(find.byType(HomePage)), const ProfileDetailsPage(profile: {'id': 7, 'name': 'Profile', 'remote': false}));
+    await tester.pumpAndSettle();
+    final detailsScroll = find.descendant(of: find.byType(ProfileDetailsPage), matching: find.byType(Scrollable)).first;
+    for (final label in ['NTP', 'Certificate', 'Certificate providers', 'HTTP clients', 'Network namespaces', 'Services', 'Modules']) {
+      await tester.scrollUntilVisible(find.text(label), 200, scrollable: detailsScroll);
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('2 items'), findsNothing);
+    tester.element(find.byType(ProfileDetailsPage)).safeNestedPop();
+    await tester.pumpAndSettle();
+
+    // NTP page: toggles, inputs, detour option, and JSON retention.
+    openPage(tester.element(find.byType(HomePage)), NtpConfigPage(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ntp-enabled')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ntp-server')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, 'time.cloudflare.com');
+    await tester.tap(find.text('Submit').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ntp-server-port')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, '1230');
+    await tester.tap(find.text('Submit').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ntp-interval')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, '15m');
+    await tester.tap(find.text('Submit').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ntp-write-to-system')));
+    await tester.pumpAndSettle();
+    final detourRow = find.byKey(const ValueKey('ntp-detour'));
+    await tester.ensureVisible(detourRow);
+    await tester.pumpAndSettle();
+    await tester.tap(detourRow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('wg-ep').hitTestable());
+    await tester.pumpAndSettle();
+    expect(store.value(const ['ntp']), {
+      'enabled': true,
+      'server': 'time.cloudflare.com',
+      'server_port': 1230,
+      'interval': '15m',
+      'write_to_system': true,
+      'detour': 'wg-ep',
+    });
+    expect(store.value(const ['route']), {'final': 'direct'});
+    Navigator.pop(tester.element(find.byType(NtpConfigPage)));
+    await tester.pumpAndSettle();
+
+    // Certificate page: store option + PEM & path editors + removal when cleared.
+    openPage(tester.element(find.byType(HomePage)), CertificateConfigPage(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('certificate-store')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mozilla').hitTestable());
+    await tester.pumpAndSettle();
+    expect(store.value(const ['certificate', 'store']), 'mozilla');
+
+    await tester.tap(find.byKey(const ValueKey('certificate-pem')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('config-lines-input')), '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(store.value(const ['certificate', 'certificate']), [
+      '-----BEGIN CERTIFICATE-----', 'MIIB', '-----END CERTIFICATE-----',
+    ]);
+
+    await tester.tap(find.byKey(const ValueKey('certificate-paths')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('config-lines-input')), ' /etc/ssl/a.pem \n\n/etc/ssl/b.pem');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(store.value(const ['certificate', 'certificate_path']), ['/etc/ssl/a.pem', '/etc/ssl/b.pem']);
+
+    await tester.tap(find.byKey(const ValueKey('certificate-dir-paths')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('config-lines-input')), '/etc/ssl/certs');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(store.value(const ['certificate', 'certificate_directory_path']), ['/etc/ssl/certs']);
+
+    // Clearing removes the optional key cleanly.
+    await tester.tap(find.byKey(const ValueKey('certificate-dir-paths')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('config-lines-input')), '   ');
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+    expect(store.value(const ['certificate', 'certificate_directory_path']), isNull);
+    Navigator.pop(tester.element(find.byType(CertificateConfigPage)));
+    await tester.pumpAndSettle();
+
+    // Top-level list sections: certificate_providers, http_clients, network_namespaces, services.
+    for (final (section, key, sample) in [
+      (ProfileConfigSection.certificateProviders, 'certificate_providers', {'type': 'acme', 'tag': 'cert-a', 'domain': ['example.com']}),
+      (ProfileConfigSection.httpClients, 'http_clients', {'tag': 'client-a', 'version': 2}),
+      (ProfileConfigSection.networkNamespaces, 'network_namespaces', {'type': 'default', 'tag': 'ns-a', 'path': '/run/netns/sing'}),
+      (ProfileConfigSection.services, 'services', {'type': 'resolved', 'tag': 'svc-a', 'listen': '127.0.0.53', 'listen_port': 53}),
+    ]) {
+      openPage(tester.element(find.byType(HomePage)), ProfileConfigurationPage(profile: const {'id': 7, 'name': 'Profile'}, section: section));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add').last);
+      await tester.pumpAndSettle();
+      final field = find.descendant(of: find.byType(ConfigValueEditor), matching: find.byType(TextField));
+      await tester.enterText(field, jsonEncode(sample));
+      await tester.tap(find.text('Save').last);
+      await tester.pumpAndSettle();
+      expect(json(jsonDecode(content))[key], [sample]);
+      Navigator.pop(tester.element(find.byType(ProfileConfigurationPage)));
+      await tester.pumpAndSettle();
+    }
+
+    // All previously saved top-level sections coexist intact.
+    final saved = json(jsonDecode(content));
+    expect(saved['ntp'], isA<Map>());
+    expect(saved['certificate'], isA<Map>());
+    expect(saved['certificate_providers'], hasLength(1));
+    expect(saved['http_clients'], hasLength(1));
+    expect(saved['network_namespaces'], hasLength(1));
+    expect(saved['services'], hasLength(1));
+    expect(saved['route'], {'final': 'direct'});
     expect(tester.takeException(), isNull);
   });
 }

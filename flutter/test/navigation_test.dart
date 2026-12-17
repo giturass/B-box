@@ -225,20 +225,23 @@ void main() {
       for (final label in ['Dashboard', 'Profiles']) {
         await selectTab(label);
         if (label == 'Profiles') {
-          final selectedCard = find.byWidgetPredicate((widget) => widget is ProfileCard && widget.selected);
-          expect(find.descendant(of: selectedCard, matching: find.byType(SelectionBadge)), findsOneWidget);
-          expect(find.descendant(of: find.byType(ProfileCard), matching: find.byTooltip('Edit')), findsNothing);
+          expect(find.byKey(const ValueKey('profile-selector-header')), findsOneWidget);
+          expect(find.byKey(const PageStorageKey('profile-selector-list')), findsNothing);
         }
         await capture('$label-populated');
       }
-      if (size.width < 600) {
-        await tester.drag(find.byKey(const PageStorageKey('profile-strip')), const Offset(-260, 0));
-        await tester.pumpAndSettle();
-        expect(tester.widget<PageSwitcher>(find.byType(PageSwitcher)).index, 1);
-        expect(box.selectedProfileId, 1, reason: 'Scrolling profiles must not select one.');
-        expect(find.text('Local configuration').hitTestable(), findsOneWidget);
-        await capture('Profiles-scrolled');
-      }
+      await tester.tap(find.byKey(const ValueKey('profile-selector-header')));
+      await tester.pumpAndSettle();
+      final selectedCard = find.byWidgetPredicate((widget) => widget is ProfileCard && widget.selected);
+      expect(find.descendant(of: selectedCard, matching: find.byType(SelectionBadge)), findsOneWidget);
+      expect(find.descendant(of: find.byType(ProfileCard), matching: find.byTooltip('Edit')), findsNothing);
+      expect(tester.widget<PageSwitcher>(find.byType(PageSwitcher)).index, 1);
+      expect(box.selectedProfileId, 1, reason: 'Expanding profiles must not change selection.');
+      expect(find.text('Local configuration').hitTestable(), findsOneWidget);
+      await capture('Profiles-expanded');
+      await tester.tap(find.byKey(const ValueKey('profile-selector-header')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const PageStorageKey('profile-selector-list')), findsNothing);
       await selectTab('Dashboard');
       final rootContext = tester.element(find.byType(HomePage));
       events.add({'type': 'connections', 'value': [

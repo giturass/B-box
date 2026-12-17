@@ -248,10 +248,16 @@ class ProfileConfigStore extends ChangeNotifier {
 
 enum ProfileConfigSection {
   logs('Logs', AppGlyphs.logs),
-  network('Network', AppGlyphs.key),
   dns('DNS', AppGlyphs.dns),
+  ntp('NTP', AppGlyphs.clock),
+  certificate('Certificate', AppGlyphs.certificate),
+  certificateProviders('Certificate providers', AppGlyphs.verified),
+  httpClients('HTTP clients', AppGlyphs.exchanges),
+  networkNamespaces('Network namespaces', AppGlyphs.layers),
+  network('Network', AppGlyphs.key),
   routing('Routing rules', AppGlyphs.rules),
   ruleSets('Rule sets', AppGlyphs.resources),
+  services('Services', AppGlyphs.computer),
   mitm('MITM', AppGlyphs.lock),
   httpRewrite('HTTP rewriting', AppGlyphs.code),
   scripts('Scripts', AppGlyphs.code),
@@ -294,11 +300,37 @@ class _ProfileConfigurationPageState extends State<ProfileConfigurationPage> {
         body: store.error == null ? const Center(child: ActivityIndicator.page()) : ErrorState(store.error!, retry: store.load));
       return switch (widget.section) {
         ProfileConfigSection.logs => LogConfigPage(store: store),
-        ProfileConfigSection.network => NetworkConfigPage(store: store),
         ProfileConfigSection.dns => DnsConfigPage(store: store),
+        ProfileConfigSection.ntp => NtpConfigPage(store: store),
+        ProfileConfigSection.certificate => CertificateConfigPage(store: store),
+        ProfileConfigSection.certificateProviders => ConfigListPage(
+          store: store,
+          title: 'Certificate providers',
+          path: const ['certificate_providers'],
+          initial: const {'type': 'acme', 'tag': 'new-certificate-provider', 'domain': []},
+        ),
+        ProfileConfigSection.httpClients => ConfigListPage(
+          store: store,
+          title: 'HTTP clients',
+          path: const ['http_clients'],
+          initial: const {'tag': 'new-http-client'},
+        ),
+        ProfileConfigSection.networkNamespaces => ConfigListPage(
+          store: store,
+          title: 'Network namespaces',
+          path: const ['network_namespaces'],
+          initial: const {'type': 'default', 'tag': 'new-netns', 'path': ''},
+        ),
+        ProfileConfigSection.network => NetworkConfigPage(store: store),
         ProfileConfigSection.routing => RouteConfigPage(store: store),
         ProfileConfigSection.ruleSets => ConfigListPage(store: store, title: 'Rule sets', path: const ['route', 'rule_set'],
           initial: const {'type': 'inline', 'tag': 'new-rules', 'rules': []}),
+        ProfileConfigSection.services => ConfigListPage(
+          store: store,
+          title: 'Services',
+          path: const ['services'],
+          initial: const {'type': 'resolved', 'tag': 'new-service', 'listen': '127.0.0.53', 'listen_port': 53},
+        ),
         ProfileConfigSection.mitm => MitmConfigPage(store: store),
         ProfileConfigSection.httpRewrite => HttpRewriteConfigPage(store: store),
         ProfileConfigSection.scripts => ScriptsConfigPage(store: store),
@@ -931,6 +963,284 @@ class LogConfigPage extends StatelessWidget {
         onChanged: store.saving ? null : (value) => store.set(const ['log', 'timestamp'], value)),
     ]),
   ]));
+}
+
+List<String> _configStringList(dynamic value) => switch (value) {
+  final String text when text.isNotEmpty => [text],
+  final List list => list.whereType<String>().where((item) => item.isNotEmpty).toList(),
+  _ => const [],
+};
+
+class NtpConfigPage extends StatelessWidget {
+  const NtpConfigPage({super.key, required this.store});
+  final ProfileConfigStore store;
+
+  @override Widget build(BuildContext context) => ListenableBuilder(listenable: store, builder: (context, _) {
+    final revision = store.revision;
+    final server = store.value(const ['ntp', 'server']) as String? ?? '';
+    final port = (store.value(const ['ntp', 'server_port']) as num?)?.toInt();
+    final interval = store.value(const ['ntp', 'interval']) as String? ?? '';
+    final detour = store.value(const ['ntp', 'detour']) as String? ?? '';
+    final outbounds = ['', ...store.tags(const ['outbounds']), ...store.tags(const ['endpoints'])];
+    final detourOptions = outbounds.contains(detour) ? outbounds : [detour, ...outbounds];
+    return BoxPage(title: 'NTP', loading: store.saving, children: [
+      generateSection(items: [
+        ListItem.toggle(
+          key: const ValueKey('ntp-enabled'),
+          title: Text(context.tr('Enable NTP')),
+          value: store.value(const ['ntp', 'enabled']) == true,
+          onChanged: store.saving ? null : (value) => store.set(const ['ntp', 'enabled'], value),
+        ),
+        ListItem.input(
+          key: const ValueKey('ntp-server'),
+          title: Text(context.tr('NTP server')),
+          subtitle: Text(server.isEmpty ? '—' : server),
+          dialogTitle: context.tr('NTP server'),
+          value: server,
+          keyboardType: TextInputType.url,
+          onChanged: (value) {
+            if (value == null || store.saving) return;
+            final trimmed = value.trim();
+            store.set(const ['ntp', 'server'], trimmed, remove: trimmed.isEmpty);
+          },
+        ),
+        ListItem.input(
+          key: const ValueKey('ntp-server-port'),
+          title: Text(context.tr('Server port')),
+          subtitle: Text(port != null && port > 0 ? '$port' : '123'),
+          dialogTitle: context.tr('Server port'),
+          value: port != null && port > 0 ? '$port' : '',
+          keyboardType: TextInputType.number,
+          validator: (value) {
+            final trimmed = value?.trim() ?? '';
+            if (trimmed.isEmpty) return null;
+            final number = int.tryParse(trimmed);
+            return number != null && number >= 1 && number <= 65535 ? null : context.tr('Port must be between 1 and 65535');
+          },
+          onChanged: (value) {
+            if (value == null || store.saving) return;
+            final trimmed = value.trim();
+            store.set(const ['ntp', 'server_port'], trimmed.isEmpty ? null : int.parse(trimmed), remove: trimmed.isEmpty);
+          },
+        ),
+        ListItem.input(
+          key: const ValueKey('ntp-interval'),
+          title: Text(context.tr('Sync interval')),
+          subtitle: Text(interval.isEmpty ? '30m' : interval),
+          dialogTitle: context.tr('Sync interval'),
+          value: interval,
+          onChanged: (value) {
+            if (value == null || store.saving) return;
+            final trimmed = value.trim();
+            store.set(const ['ntp', 'interval'], trimmed, remove: trimmed.isEmpty);
+          },
+        ),
+        ListItem.toggle(
+          key: const ValueKey('ntp-write-to-system'),
+          title: Text(context.tr('Write to system')),
+          value: store.value(const ['ntp', 'write_to_system']) == true,
+          onChanged: store.saving ? null : (value) => store.set(const ['ntp', 'write_to_system'], value),
+        ),
+        ListItem<String>.options(
+          key: const ValueKey('ntp-detour'),
+          title: Text(context.tr('Detour')),
+          options: detourOptions,
+          value: detour,
+          textBuilder: (value) => value.isEmpty ? context.tr('Default') : value,
+          onChanged: (value) {
+            if (!store.saving) store.set(const ['ntp', 'detour'], value, remove: value.isEmpty);
+          },
+        ),
+      ]),
+      generateSection(items: [
+        ListItem.open(
+          leading: const GlyphIcon(AppGlyphs.code),
+          title: Text(context.tr('Edit NTP options')),
+          widget: ConfigValueEditor(
+            title: 'NTP',
+            initial: store.value(const ['ntp']) ?? const {'enabled': false, 'server': 'time.apple.com', 'server_port': 123, 'interval': '30m'},
+            onSave: (value) {
+              if (value is! Map) throw const FormatException('JSON object required');
+              return store.set(const ['ntp'], value, expectedRevision: revision, rethrowFailure: true);
+            },
+          ),
+        ),
+      ]),
+    ]);
+  });
+}
+
+class CertificateConfigPage extends StatelessWidget {
+  const CertificateConfigPage({super.key, required this.store});
+  final ProfileConfigStore store;
+
+  static const _stores = ['system', 'mozilla', 'chrome', 'none'];
+
+  @override Widget build(BuildContext context) => ListenableBuilder(listenable: store, builder: (context, _) {
+    final revision = store.revision;
+    final rawStore = store.value(const ['certificate', 'store']) as String? ?? '';
+    final currentStore = rawStore.isEmpty ? 'system' : rawStore;
+    final storeOptions = _stores.contains(currentStore) ? _stores : [currentStore, ..._stores];
+    final certs = _configStringList(store.value(const ['certificate', 'certificate']));
+    final certPaths = _configStringList(store.value(const ['certificate', 'certificate_path']));
+    final certDirPaths = _configStringList(store.value(const ['certificate', 'certificate_directory_path']));
+    return BoxPage(title: 'Certificate', loading: store.saving, children: [
+      generateSection(items: [
+        ListItem<String>.options(
+          key: const ValueKey('certificate-store'),
+          title: Text(context.tr('Certificate store')),
+          options: storeOptions,
+          value: currentStore,
+          textBuilder: (value) => switch (value) {
+            'system' => context.tr('System CA'),
+            'mozilla' => 'Mozilla',
+            'chrome' => 'Chrome',
+            'none' => context.tr('None'),
+            _ => value,
+          },
+          onChanged: (value) {
+            if (!store.saving) store.set(const ['certificate', 'store'], value);
+          },
+        ),
+        ListItem.open(
+          key: const ValueKey('certificate-pem'),
+          title: Text(context.tr('Certificates')),
+          subtitle: Text(certs.isEmpty ? context.tr('None') : context.tr('Custom')),
+          widget: _ConfigLinesEditor(
+            store: store,
+            title: 'Certificates',
+            path: const ['certificate', 'certificate'],
+            trimLines: false,
+          ),
+        ),
+        ListItem.open(
+          key: const ValueKey('certificate-paths'),
+          title: Text(context.tr('Certificate paths')),
+          subtitle: Text('${certPaths.length}'),
+          widget: _ConfigLinesEditor(
+            store: store,
+            title: 'Certificate paths',
+            path: const ['certificate', 'certificate_path'],
+          ),
+        ),
+        ListItem.open(
+          key: const ValueKey('certificate-dir-paths'),
+          title: Text(context.tr('Certificate directory paths')),
+          subtitle: Text('${certDirPaths.length}'),
+          widget: _ConfigLinesEditor(
+            store: store,
+            title: 'Certificate directory paths',
+            path: const ['certificate', 'certificate_directory_path'],
+          ),
+        ),
+      ]),
+      generateSection(items: [
+        ListItem.open(
+          leading: const GlyphIcon(AppGlyphs.code),
+          title: Text(context.tr('Edit certificate options')),
+          widget: ConfigValueEditor(
+            title: 'Certificate',
+            initial: store.value(const ['certificate']) ?? const {'store': 'system'},
+            onSave: (value) {
+              if (value is! Map) throw const FormatException('JSON object required');
+              return store.set(const ['certificate'], value, expectedRevision: revision, rethrowFailure: true);
+            },
+          ),
+        ),
+      ]),
+    ]);
+  });
+}
+
+class _ConfigLinesEditor extends StatefulWidget {
+  const _ConfigLinesEditor({required this.store, required this.title, required this.path, this.trimLines = true});
+  final ProfileConfigStore store;
+  final String title;
+  final List<String> path;
+  final bool trimLines;
+  @override State<_ConfigLinesEditor> createState() => _ConfigLinesEditorState();
+}
+
+class _ConfigLinesEditorState extends State<_ConfigLinesEditor> {
+  static const _mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.5);
+  late final _controller = TextEditingController(text: _configStringList(widget.store.value(widget.path)).join('\n'));
+  late final String _revision;
+  bool _busy = false, _dirty = false;
+  String? _error;
+
+  @override void initState() {
+    super.initState();
+    _revision = widget.store.revision;
+  }
+
+  List<String> _lines() => _controller.text
+      .split(RegExp(r'\r?\n'))
+      .map((line) => widget.trimLines ? line.trim() : line)
+      .where((line) => line.trim().isNotEmpty)
+      .toList();
+
+  @override void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_busy || context.box.remote) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      final lines = _lines();
+      final saved = await widget.store.set(
+        widget.path,
+        lines,
+        remove: lines.isEmpty,
+        expectedRevision: _revision,
+        rethrowFailure: true,
+      );
+      if (saved && mounted) {
+        setState(() { _dirty = false; _busy = false; });
+        Navigator.pop(context);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = BoxController.describe(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override Widget build(BuildContext context) => BoxEditGuard(
+    dirty: _dirty,
+    busy: _busy,
+    child: FormPage(
+      title: widget.title,
+      saving: _busy,
+      error: _error,
+      onSave: _save,
+      children: [
+        Semantics(
+          label: context.tr(widget.title),
+          child: BoxField(
+            label: context.tr(widget.title),
+            borderRadius: AppRadius.md,
+            child: TextField(
+              key: const ValueKey('config-lines-input'),
+              controller: _controller,
+              minLines: 6,
+              maxLines: 14,
+              readOnly: _busy,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartDashesType: SmartDashesType.disabled,
+              smartQuotesType: SmartQuotesType.disabled,
+              keyboardType: TextInputType.multiline,
+              textAlignVertical: TextAlignVertical.top,
+              style: _mono,
+              onChanged: (_) => setState(() { _dirty = true; _error = null; }),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class ConfigListPage extends StatefulWidget {

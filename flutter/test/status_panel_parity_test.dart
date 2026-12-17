@@ -142,7 +142,6 @@ void main() {
         return null;
       });
       final box = BoxController(channel: channel, events: const Stream.empty())
-        ..preferences = {'statusCardStyle': 'classic'}
         ..dashboard = {'status': scenario.running ? 'Started' : 'Stopped', 'selectedProfileId': scenario.hasProfile ? 1 : -1,
           'startedAt': DateTime.now().millisecondsSinceEpoch - 330000}
         ..profiles = scenario.hasProfile ? [{'id': 1, 'name': 'Profile'}] : [];
@@ -206,12 +205,12 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         box.dispose();
       });
-      await tester.pumpWidget(_frame(scenario, boundary, Center(child: StartToggle(
-        size: 88, enabled: enabled, running: false, suspended: false, onTap: () {})), box));
+      await tester.pumpWidget(_frame(scenario, boundary, Center(child: BloomStartToggle(
+        size: 100, enabled: enabled, running: false, suspended: false, onTap: () {})), box));
       await tester.pumpAndSettle();
       final actual = await _capture(tester, boundary, 'stopped-$enabled-bbox');
       await tester.pumpWidget(_frame(scenario, boundary, Center(child: reference.FlClashStartToggle(
-        size: 88, enabled: enabled, running: false, suspended: false)), box));
+        size: 100, enabled: enabled, running: false, suspended: false)), box));
       await tester.pumpAndSettle();
       final expected = await _capture(tester, boundary, 'stopped-$enabled-flclash');
       try { await expectLater(actual, matchesReferenceImage(expected)); }

@@ -141,8 +141,15 @@ class _ProfilesPageState extends State<ProfilesPage> {
             Text(context.tr('Disconnect remote session to edit local profiles'), style: context.listCaptionStyle),
           ]),
         ) : profiles.isEmpty ? null : Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: _ProfileStrip(profiles: profiles, selectedId: box.selectedProfileId, itemBuilder: _card),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: _ProfileSelector(
+            key: const ValueKey('profile-selector'),
+            profiles: profiles,
+            selectedId: box.selectedProfileId,
+            updating: _updating,
+            menuBuilder: _menu,
+            itemBuilder: _card,
+          ),
         ),
       );
     }
@@ -157,44 +164,225 @@ class _ProfilesPageState extends State<ProfilesPage> {
   }
 }
 
-class _ProfileStrip extends StatefulWidget {
-  const _ProfileStrip({required this.profiles, required this.selectedId, required this.itemBuilder});
-  final List<Json> profiles;
-  final int selectedId;
-  final Widget Function(BuildContext context, Json profile) itemBuilder;
-  @override State<_ProfileStrip> createState() => _ProfileStripState();
+const _selectorHeaderInset = 10.0;
+const _selectorHeaderButtonInset = 4.0;
+
+double _selectorHeaderHeight(BuildContext context) {
+  final measure = MeasureScope.of(context);
+  return 20 + measure.textHeight(AppTextStyle.callout) + 2 + measure.textHeight(AppTextStyle.caption1) + 2;
 }
 
-class _ProfileStripState extends State<_ProfileStrip> {
+class _ProfileSelector extends StatefulWidget {
+  const _ProfileSelector({
+    super.key,
+    required this.profiles,
+    required this.selectedId,
+    required this.updating,
+    required this.menuBuilder,
+    required this.itemBuilder,
+  });
+  final List<Json> profiles;
+  final int selectedId;
+  final Set<int> updating;
+  final List<PopupMenuItem> Function(Json profile) menuBuilder;
+  final Widget Function(BuildContext context, Json profile) itemBuilder;
+  @override State<_ProfileSelector> createState() => _ProfileSelectorState();
+}
+
+class _ProfileSelectorState extends State<_ProfileSelector> with SingleTickerProviderStateMixin {
   final _scroll = ScrollController();
+  late final _controller = AnimationController(vsync: this, value: 0);
+  bool _expanded = false;
   (int, int, double)? _revealed;
-  @override void dispose() { _scroll.dispose(); super.dispose(); }
+
+  @override void initState() {
+    super.initState();
+    _controller.addStatusListener((_) { if (mounted) setState(() {}); });
+  }
+
+  @override void dispose() {
+    _controller.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    _expanded = !_expanded;
+    if (!_expanded) _revealed = null;
+    UnfoldMotion.run(_controller, open: _expanded, animate: !context.disableAnimations);
+    setState(() {});
+  }
 
   @override Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    final level = context.raisedSurfaceLevel;
+    final radius = AppCorner.xl.ap(context);
+    final headerHeight = _selectorHeaderHeight(context);
+    final selected = widget.profiles.where((p) => p['id'] == widget.selectedId).firstOrNull ?? widget.profiles.first;
+    final selectedUpdating = widget.updating.contains(selected['id']);
+    final itemHeight = profileCardHeight(context);
+    const gap = 8.0;
+    final count = widget.profiles.length;
+    final naturalHeight = count * itemHeight + (count > 1 ? (count - 1) * gap : 0.0) + _selectorHeaderInset;
+    final viewportCap = (MediaQuery.sizeOf(context).height * 0.42).clamp(itemHeight + _selectorHeaderInset, 420.0);
+    final listHeight = naturalHeight < viewportCap ? naturalHeight : viewportCap;
     final active = PageActivityScope.isActiveOf(context);
-    final spacing = (context.isMobileView ? 8.0 : 12.0).mAp(context);
-    return SizedBox(height: profileCardHeight(context), child: LayoutBuilder(builder: (context, constraints) {
-      final width = (constraints.maxWidth - 32).clamp(0.0, double.infinity).toDouble();
-      final index = widget.profiles.indexWhere((p) => p['id'] == widget.selectedId);
-      final selection = (widget.selectedId, index, width);
-      if (active && index >= 0 && _revealed != selection) {
-        _revealed = selection;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_scroll.hasClients || widget.selectedId != selection.$1) return;
-          final position = _scroll.position;
-          final start = 16 + index * (width + spacing), end = start + width;
-          if (start >= position.pixels && end <= position.pixels + position.viewportDimension) return;
-          _scroll.jumpTo(((start + end - position.viewportDimension) / 2)
-            .clamp(position.minScrollExtent, position.maxScrollExtent));
-        });
-      }
-      return ListView.separated(
-        key: const PageStorageKey('profile-strip'), controller: _scroll,
-        scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: widget.profiles.length, separatorBuilder: (_, _) => SizedBox(width: spacing),
-        itemBuilder: (context, index) => SizedBox(width: width, child: widget.itemBuilder(context, widget.profiles[index])),
-      );
-    }));
+    final index = widget.profiles.indexWhere((p) => p['id'] == widget.selectedId);
+    final selection = (widget.selectedId, index, listHeight);
+    if (active && _expanded && index >= 0 && _revealed != selection) {
+      _revealed = selection;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_expanded || !_scroll.hasClients || widget.selectedId != selection.$1) return;
+        final position = _scroll.position;
+        final start = index * (itemHeight + gap), end = start + itemHeight;
+        if (start >= position.pixels && end <= position.pixels + position.viewportDimension) return;
+        _scroll.jumpTo(((start + end - position.viewportDimension) / 2)
+          .clamp(position.minScrollExtent, position.maxScrollExtent));
+      });
+    }
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: level.colorOf(colors),
+        shape: AppShape.all(radius),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ContextMenuRegion(
+            menuItems: selectedUpdating ? null : widget.menuBuilder(selected),
+            child: SizedBox(
+              height: headerHeight,
+              child: Padding(
+                padding: const EdgeInsets.all(_selectorHeaderButtonInset),
+                child: SurfaceScope(
+                  level: SurfaceLevel.values[level.index - 1],
+                  child: Card(
+                    key: const ValueKey('profile-selector-header'),
+                    enterActionsOnRight: true,
+                    enterAnimated: false,
+                    radius: radius - _selectorHeaderButtonInset,
+                    onPressed: _toggle,
+                    child: Padding(
+                      padding: const EdgeInsets.all(_selectorHeaderInset - _selectorHeaderButtonInset),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Row(children: [
+                              LayoutBuilder(builder: (context, constraints) => Container(
+                                margin: const EdgeInsets.only(right: 12),
+                                child: AspectRatio(
+                                  aspectRatio: 1,
+                                  child: Container(
+                                    alignment: Alignment.center,
+                                    padding: EdgeInsets.all(6.ap(context)),
+                                    clipBehavior: Clip.antiAlias,
+                                    decoration: ShapeDecoration(
+                                      color: level.colorOf(colors),
+                                      shape: AppShape.all(radius - _selectorHeaderInset),
+                                    ),
+                                    child: GlyphIcon(
+                                      AppGlyphs.profiles,
+                                      size: (constraints.maxHeight - 12.ap(context)).clamp(16.0, 32.0),
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              )),
+                              Flexible(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    EmojiText(
+                                      profileDisplayName(context, selected),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyle.callout.of(context, emphasized: true),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Flexible(
+                                      child: Text(
+                                        context.tr(selected['remote'] == true ? 'Remote' : 'Local'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTextStyle.caption1.of(context, emphasized: true).toLight,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ]),
+                          ),
+                          const SizedBox(width: 8),
+                          TonalButtonTheme(
+                            size: TonalButtonSize.compact,
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              AnimatedSwitcher(
+                                duration: context.motionDuration(commonDuration),
+                                layoutBuilder: (currentChild, previousChildren) => Stack(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  children: [...previousChildren, ?currentChild],
+                                ),
+                                child: selectedUpdating
+                                  ? const ActivityIndicator(key: ValueKey('updating'), size: 18)
+                                  : ProfileUpdateTime(
+                                      key: const ValueKey('lastUpdate'),
+                                      milliseconds: (selected['updatedAt'] as num?)?.toInt(),
+                                      style: AppTextStyle.caption1.of(context, emphasized: true).toLight,
+                                    ),
+                              ),
+                              const SizedBox(width: 6),
+                              ElasticPress(
+                                child: IconButton(
+                                  key: const ValueKey('profile-selector-toggle'),
+                                  tooltip: context.tr(_expanded ? 'Show less' : 'Show more'),
+                                  onPressed: _toggle,
+                                  icon: AnimatedRotation(
+                                    turns: _expanded ? .5 : 0,
+                                    duration: context.motionDuration(const Duration(milliseconds: 200)),
+                                    curve: Curves.fastOutSlowIn,
+                                    child: const GlyphIcon(AppGlyphs.caretDown, fill: 1),
+                                  ),
+                                ),
+                              ),
+                            ]),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (!_controller.isDismissed)
+            ClipRect(
+              child: SizeTransition(
+                sizeFactor: _controller,
+                alignment: Alignment.bottomCenter,
+                child: SurfaceScope(
+                  level: level,
+                  child: SizedBox(
+                    height: listHeight,
+                    child: ListView.separated(
+                      key: const PageStorageKey('profile-selector-list'),
+                      controller: _scroll,
+                      padding: const EdgeInsets.fromLTRB(_selectorHeaderInset, 0, _selectorHeaderInset, _selectorHeaderInset),
+                      itemCount: widget.profiles.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: gap),
+                      itemBuilder: (context, index) => SizedBox(
+                        height: itemHeight,
+                        child: widget.itemBuilder(context, widget.profiles[index]),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 

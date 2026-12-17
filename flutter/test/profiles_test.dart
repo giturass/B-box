@@ -81,6 +81,13 @@ Future<void> _profiles(WidgetTester tester) async {
   expect(tester.widget<PageSwitcher>(find.byType(PageSwitcher)).index, 1);
 }
 
+Future<void> _toggleProfileSelector(WidgetTester tester) async {
+  final header = find.byKey(const ValueKey('profile-selector-header'));
+  expect(header.hitTestable(), findsOneWidget);
+  await tester.tap(header);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _revealSwitchProfile(WidgetTester tester) async {
   final tooltip = find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'Switch profile');
   final button = find.descendant(of: tooltip, matching: find.byType(IconButton));
@@ -406,6 +413,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await _mount(tester);
     await _profiles(tester);
+    await _toggleProfileSelector(tester);
     final remoteCard = find.byWidgetPredicate((w) => w is ProfileCard && w.profile['id'] == 1);
     final localCard = find.byWidgetPredicate((w) => w is ProfileCard && w.profile['id'] == 2);
     final remote = tester.widget<ProfileCard>(remoteCard);
@@ -438,6 +446,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Last updated: ${localDate(updatedAt)}'), findsOneWidget);
     await _profiles(tester);
+    expect(find.descendant(of: find.byKey(const ValueKey('profile-selector-header')), matching: find.text('Just now')), findsOneWidget);
+    await _toggleProfileSelector(tester);
     final localCard = find.byWidgetPredicate((w) => w is ProfileCard && w.profile['id'] == 2);
     expect(find.descendant(of: localCard, matching: find.text('Just now')), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -524,8 +534,12 @@ void main() {
         return null;
       });
     await _profiles(tester);
-    expect(find.text('Profile 39').hitTestable(), findsOneWidget);
-    expect(find.text('Profile 1').hitTestable(), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('profile-selector-header')), matching: find.text('Profile 39')), findsOneWidget);
+    expect(find.byKey(const PageStorageKey('profile-selector-list')), findsNothing);
+    await _toggleProfileSelector(tester);
+    final selectorList = find.byKey(const PageStorageKey('profile-selector-list'));
+    expect(find.descendant(of: selectorList, matching: find.text('Profile 39')).hitTestable(), findsOneWidget);
+    expect(find.descendant(of: selectorList, matching: find.text('Profile 1')).hitTestable(), findsNothing);
     openForm(tester.element(find.byType(HomePage)), const ProfilesPage(picker: true));
     await tester.pumpAndSettle();
     expect(find.text('Profile 1').hitTestable(), findsOneWidget);
@@ -541,7 +555,7 @@ void main() {
   });
 
   for (final layout in ['Tabs', 'List']) {
-    testWidgets('horizontal profiles keep the primary page and live $layout proxy groups', (tester) async {
+    testWidgets('collapsible vertical profile selector keeps the primary page and live $layout proxy groups', (tester) async {
       final events = StreamController<dynamic>.broadcast();
       final selections = <dynamic>[], tests = <dynamic>[];
       final preferences = <String, dynamic>{'proxyLayout': layout};
@@ -566,19 +580,23 @@ void main() {
       ]});
       await tester.pumpAndSettle();
       await _profiles(tester);
-      final strip = find.byKey(const PageStorageKey('profile-strip'));
-      expect(tester.widget<ListView>(strip).scrollDirection, Axis.horizontal);
+      final selector = find.byKey(const ValueKey('profile-selector'));
       final proxies = layout == 'List' ? find.byType(ProxyListView) : find.byType(TabBarView);
-      expect(tester.getBottomLeft(strip).dy, lessThan(tester.getTopLeft(proxies).dy));
-      await tester.drag(strip, const Offset(-280, 0));
-      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(selector).dy, lessThan(tester.getTopLeft(proxies).dy));
+      expect(find.byKey(const PageStorageKey('profile-selector-list')), findsNothing);
+      expect(find.descendant(of: find.byKey(const ValueKey('profile-selector-header')), matching: find.text('Remote A')), findsOneWidget);
+      expect(find.text('Local B'), findsNothing);
+      await _toggleProfileSelector(tester);
+      final list = find.byKey(const PageStorageKey('profile-selector-list'));
+      expect(tester.widget<ListView>(list).scrollDirection, Axis.vertical);
+      expect(tester.getBottomLeft(selector).dy, lessThan(tester.getTopLeft(proxies).dy));
       expect(tester.widget<PageSwitcher>(find.byType(PageSwitcher)).index, 1);
       expect(box.selectedProfileId, 1);
       expect(selections, isEmpty);
       expect(find.text('Local B').hitTestable(), findsOneWidget);
       expect(find.text('Live selector').hitTestable(), findsOneWidget);
       if (layout == 'List') {
-        await tester.tap(find.byTooltip('Show more'));
+        await tester.tap(find.descendant(of: find.byType(ProxyListView), matching: find.byTooltip('Show more')));
         await tester.pumpAndSettle();
       }
       // The group header tests in the list, the toolbar under the tabs.
@@ -590,6 +608,10 @@ void main() {
       expect(selections, [2]);
       expect(box.selectedProfileId, 2);
       expect(tester.widget<PageSwitcher>(find.byType(PageSwitcher)).index, 1);
+      await tester.tap(find.byKey(const ValueKey('profile-selector-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const PageStorageKey('profile-selector-list')), findsNothing);
+      expect(find.descendant(of: find.byKey(const ValueKey('profile-selector-header')), matching: find.text('Local B')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -605,9 +627,11 @@ void main() {
     });
     await _profiles(tester);
     expect(find.text('Add nodes'), findsOneWidget);
+    await _toggleProfileSelector(tester);
     expect(find.descendant(of: find.byType(ProfileCard), matching: find.byTooltip('Edit')), findsNothing);
     final selectedCard = find.byWidgetPredicate((widget) => widget is ProfileCard && widget.selected);
     expect(find.descendant(of: selectedCard, matching: find.byType(SelectionBadge)), findsOneWidget);
+    await _toggleProfileSelector(tester);
     events.add({'type': 'nodes', 'value': {
       'profileId': 2, 'profileRevision': 'other-r',
       'nodes': [{'tag': 'Other profile node', 'type': 'vless'}],
@@ -943,6 +967,7 @@ void main() {
         await tester.pumpAndSettle();
       } else {
         await _profiles(tester);
+        await _toggleProfileSelector(tester);
       }
       final defaultCard = find.byWidgetPredicate((w) => w is ProfileCard && w.profile['default'] == true);
       await Scrollable.ensureVisible(tester.element(defaultCard), alignment: .5);
@@ -966,7 +991,7 @@ void main() {
   }
 
   for (final (size, scale) in [(const Size(360, 800), 1.0), (const Size(360, 800), 1.4), (const Size(800, 1000), 1.0)]) {
-    testWidgets('profile card borders align with proxy group edges at $size scale=$scale', (tester) async {
+    testWidgets('profile selector borders align with proxy group edges at $size scale=$scale', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final events = StreamController<dynamic>.broadcast();
@@ -978,14 +1003,18 @@ void main() {
       ]});
       await tester.pumpAndSettle();
       await _profiles(tester);
-      final selectedCard = find.byWidgetPredicate((w) => w is ProfileCard && w.selected);
-      final profileBounds = tester.getRect(selectedCard);
+      final selector = find.byKey(const ValueKey('profile-selector'));
+      final profileBounds = tester.getRect(selector);
       final proxies = find.byType(ProxyNodeCard);
       final proxyBounds = proxies.evaluate().map((element) => tester.getRect(find.byWidget(element.widget)))
         .reduce((before, next) => before.expandToInclude(next));
       expect(profileBounds.left, closeTo(proxyBounds.left, .01));
       expect(profileBounds.right, closeTo(proxyBounds.right, .01));
-      expect(profileBounds.width, tester.getSize(find.byKey(const PageStorageKey('profile-strip'))).width - 32);
+      await _toggleProfileSelector(tester);
+      final expandedBounds = tester.getRect(selector);
+      expect(expandedBounds.left, closeTo(proxyBounds.left, .01));
+      expect(expandedBounds.right, closeTo(proxyBounds.right, .01));
+      expect(expandedBounds.height, greaterThan(profileBounds.height));
       expect(tester.takeException(), isNull);
     });
   }
@@ -1003,6 +1032,7 @@ void main() {
         await tester.pumpAndSettle();
       } else {
         await _profiles(tester);
+        await _toggleProfileSelector(tester);
       }
       ProfileCard card(int id) => tester.widget<ProfileCard>(
         find.byWidgetPredicate((w) => w is ProfileCard && w.profile['id'] == id));
@@ -1054,6 +1084,7 @@ void main() {
           await tester.pumpAndSettle();
         } else {
           await _profiles(tester);
+          await _toggleProfileSelector(tester);
         }
         final localCard = find.byWidgetPredicate((w) => w is ProfileCard && w.profile['id'] == 2);
         await Scrollable.ensureVisible(tester.element(localCard), alignment: .5);
@@ -1395,6 +1426,7 @@ void main() {
       return null;
     });
     await _profiles(tester);
+    await _toggleProfileSelector(tester);
     final defaultCard = tester.widget<ProfileCard>(find.byWidgetPredicate((w) => w is ProfileCard && w.profile['id'] == 3));
     expect(defaultCard.menuItems.map((item) => item.label), contains('Update'));
     await tester.tap(find.byTooltip('More').last);
