@@ -135,7 +135,9 @@ object TaildropSendManager {
             cancel(id)
             throw e
         }
-        job.start()
+        if (!job.start()) {
+            throw CancellationException("Taildrop send cancelled before the worker started")
+        }
         return id
     }
 
