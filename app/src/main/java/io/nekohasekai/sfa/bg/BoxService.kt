@@ -43,7 +43,6 @@ import io.nekohasekai.sfa.flutter.MitmCertificate
 import io.nekohasekai.sfa.ktx.hasPermission
 import kotlinx.coroutines.CancellationException
 import io.nekohasekai.sfa.utils.AppLanguage
-import io.nekohasekai.sfa.vendor.Vendor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -358,7 +357,7 @@ class BoxService(private val service: Service, private val platformInterface: Pl
     private fun overrideOptions(): OverrideOptions {
         var includePackage = emptyList<String>()
         var excludePackage = emptyList<String>()
-        if (Vendor.isPerAppProxyAvailable() && Settings.perAppProxyEnabled) {
+        if (Settings.perAppProxyEnabled) {
             val appList = Settings.getEffectivePerAppProxyList()
             if (Settings.getEffectivePerAppProxyMode() == Settings.PER_APP_PROXY_INCLUDE) {
                 includePackage = (appList + Application.application.packageName).toList()

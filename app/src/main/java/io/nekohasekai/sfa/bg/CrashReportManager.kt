@@ -66,8 +66,10 @@ object CrashReportManager {
 
     private lateinit var workingDir: File
     private lateinit var baseDir: File
+    private lateinit var reportsDir: File
     private val archiveAccess = Any()
-    private val reportScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
+    private val reportDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val reportScope = CoroutineScope(reportDispatcher)
     private var observer: FileObserver? = null
 
     private val _reports = MutableStateFlow<List<CrashReport>>(emptyList())
@@ -78,11 +80,11 @@ object CrashReportManager {
     fun install(workingDir: File, baseDir: File) {
         this.workingDir = workingDir
         this.baseDir = baseDir
+        reportsDir = File(workingDir, CRASH_REPORTS_DIR_NAME).also { it.mkdirs() }
         synchronized(archiveAccess) {
             archivePendingJvmCrashReport()
             archivePendingUiJvmCrashReports()
         }
-        val reportsDir = File(workingDir, CRASH_REPORTS_DIR_NAME).also { it.mkdirs() }
         observer?.stopWatching()
         @Suppress("DEPRECATION")
         observer = object : FileObserver(reportsDir.path, FileObserver.MOVED_TO) {
@@ -132,7 +134,7 @@ object CrashReportManager {
         }
     }
 
-    suspend fun refresh() = withContext(Dispatchers.IO) {
+    suspend fun refresh() = withContext(reportDispatcher) {
         synchronized(archiveAccess) {
             if (!::workingDir.isInitialized || !::baseDir.isInitialized) return@withContext
             archivePendingUiJvmCrashReports()
@@ -241,9 +243,9 @@ object CrashReportManager {
         _unreadCount.value = updated.count { !it.isRead }
     }
 
-    suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        if (::workingDir.isInitialized) {
-            File(workingDir, CRASH_REPORTS_DIR_NAME).deleteRecursively()
+    suspend fun deleteAll() = withContext(reportDispatcher) {
+        if (::reportsDir.isInitialized) {
+            reportsDir.listFiles()?.forEach { it.deleteRecursively() }
         }
         _reports.value = emptyList()
         _unreadCount.value = 0

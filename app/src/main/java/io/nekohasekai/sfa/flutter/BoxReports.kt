@@ -21,9 +21,18 @@ internal class BoxReports(private val activity: BoxHost) {
             reports = { CrashReportManager.reports.value },
             summary = { Summary(it.id, it.date, it.isRead) },
             files = CrashReportManager::availableFiles,
-            attachment = { Attachment(it.file, it.displayName, it.kind.name) },
+            attachment = { file ->
+                val label = when (file.kind) {
+                    CrashReportFile.Kind.METADATA -> "Metadata"
+                    CrashReportFile.Kind.GO_LOG -> "Go Crash Log"
+                    CrashReportFile.Kind.JVM_LOG -> "JVM Crash Log"
+                    CrashReportFile.Kind.CONFIG -> "Configuration"
+                    else -> file.file.name
+                }
+                Attachment(file.file, label, file.kind.name)
+            },
             content = CrashReportManager::loadFileContent,
-            markAsRead = CrashReportManager::markAsRead,
+            markAsRead = { CrashReportManager.markAsRead(it) },
             delete = CrashReportManager::delete,
             deleteAll = CrashReportManager::deleteAll,
             archive = CrashReportManager::createZipArchive,
@@ -35,7 +44,7 @@ internal class BoxReports(private val activity: BoxHost) {
             files = OOMReportManager::availableFiles,
             attachment = { Attachment(it.file, it.displayName, it.kind.name) },
             content = OOMReportManager::loadFileContent,
-            markAsRead = OOMReportManager::markAsRead,
+            markAsRead = { OOMReportManager.markAsRead(it) },
             delete = OOMReportManager::delete,
             deleteAll = OOMReportManager::deleteAll,
             archive = OOMReportManager::createZipArchive,
@@ -47,7 +56,7 @@ internal class BoxReports(private val activity: BoxHost) {
             files = PowerReportManager::availableFiles,
             attachment = { Attachment(it.file, it.displayName, it.kind.name) },
             content = PowerReportManager::loadFileContent,
-            markAsRead = PowerReportManager::markAsRead,
+            markAsRead = { PowerReportManager.markAsRead(it) },
             delete = PowerReportManager::delete,
             deleteAll = PowerReportManager::deleteAll,
             archive = PowerReportManager::createZipArchive,
@@ -87,7 +96,7 @@ internal class BoxReports(private val activity: BoxHost) {
         private val files: (R) -> List<F>,
         private val attachment: (F) -> Attachment,
         private val content: (F) -> String,
-        private val markAsRead: (R) -> Unit,
+        private val markAsRead: suspend (R) -> Unit,
         private val delete: suspend (R) -> Unit,
         private val deleteAll: suspend () -> Unit,
         private val archive: suspend (report: R, config: Boolean, logs: Boolean, encrypt: Boolean) -> File,
