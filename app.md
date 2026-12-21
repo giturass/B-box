@@ -44,7 +44,7 @@ Android 和核心统一使用 sing-ffi：Kotlin 调用包级函数，状态/配�
 
 统一 VPN 状态由 [VPNStatusViewModel.kt](app/src/main/java/io/nekohasekai/sfa/backend/tools/VPNStatusViewModel.kt) 提供，直接采用上游 `VPNEndpointStatus` / `VPNAuthChallenge`；[VPNWebViewBrowser.kt](app/src/main/java/io/nekohasekai/sfa/backend/tools/VPNWebViewBrowser.kt) 采用新版浏览器回调与 Cookie 流程（含 F5 SAML）。Flutter 使用 `tools.vpn.submit`、`tools.vpn.browser`、`tools.vpn.cancel`，每次响应复核端点类型、标签和 challenge ID；删除旧 OpenConnect/OpenVPN 分协议状态、认证和 WebView 实现，不做旧消息兼容。浏览器完成事件包含完整目标身份；请求响应头的认证使用外部登录及手工 Header/Cookie 响应，不伪称 WebView 可以读取响应头。页面字段与入口见 [界面说明](flclash.md#导航与交互约定)。
 
-Taildrop 直接采用上游拉取式 `SendTaildropFiles`，每次请求下一文件时打开该文件描述符，按拉取尺寸读取并在 EOF、失败、取消和服务结束时清理，不再向旧发送流逐块推送。文件分享、前台服务启动确认和失败恢复保留。静态 USB/IP 端点按上游只读状态隐藏共享操作，原生接口同样拒绝写操作。Ghostty 使用上游 `0.1.0-alpha03` 与共享配置解析器，删除 B-box 的重复解析器。
+Taildrop 直接采用上游拉取式 `SendTaildropFiles`，Android 打开用户选择的文件描述符后，由核心按需拉取指定大小的字节块，EOF 返回空块；会话完成、失败、取消及前台启动拒绝均清理全部文件，不再向旧发送流逐块推送。取消发生在 lazy worker 启动前时传播取消，不返回成功移交的 ID。文件分享、前台服务启动确认和失败恢复保留。静态 USB/IP 端点按上游只读状态隐藏共享操作，原生接口同样拒绝写操作。Ghostty 使用上游 `0.1.0-alpha03` 与共享配置解析器，删除 B-box 的重复解析器。
 
 ### UI 与后台进程
 
@@ -362,6 +362,12 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 统一工作流的 `root-ca` job 在独立 Linux PID/mount namespace 中运行 [test_mitm_ca.py](tools/test_mitm_ca.py)，使用 BusyBox 和导出的原始脚本，覆盖 APEX 延迟就绪、旧系统缺少 APEX、hash 冲突和原证书保留、已有二级后代/隐藏模块路径、同一 namespace 的重新挂载、准备失败、service 重试和禁用退出。该测试只在 Actions 运行，不对本机 Android 做 Root 挂载，也不代表真实 Magisk/KernelSU/APatch 安装与重启已验收。
 
 ### 当前验证记录
+
+2026-12-21 上游同步与核心更新的功能/测试源码 [`17bcc6527fb05409536c28b2bbe58b13df3439b5`](https://github.com/giturass/B-box/commit/17bcc6527fb05409536c28b2bbe58b13df3439b5)，Android 基线为 `75fba13e`，核心为 [`9978f826e2dfcc739e4109bbd936e1e0f2ee23ba`](https://github.com/giturass/sing-box/commit/9978f826e2dfcc739e4109bbd936e1e0f2ee23ba)，以 `v1.15.0-beta.4` 为发行基线并同步官方 `testing b3997a0d`。直接采用 sing-ffi、统一 VPN/F5 认证、拉取式 Taildrop、核心 Connections 和 Ghostty 共享解析器，移除旧绑定、推流接口及已被官方 Vision 覆盖的 sing-vmess 副本。取消发生在 Taildrop worker 启动前时拒绝成功移交；路由回归使用官方 TLS 分片模式类型。
+
+该源码已通过[统一测试工作流](https://github.com/giturass/B-box/actions/runs/50788098846)全部 8 个作业：[核心](https://github.com/giturass/B-box/actions/runs/50788098846/job/156731161139)、[Flutter](https://github.com/giturass/B-box/actions/runs/50788098846/job/156731161512)、[Android/JVM](https://github.com/giturass/B-box/actions/runs/50788098846/job/156731161596)、[Root CA](https://github.com/giturass/B-box/actions/runs/50788098846/job/156731161896) 及四组模拟器（[API 24](https://github.com/giturass/B-box/actions/runs/50788098846/job/156736525464)、[API 31](https://github.com/giturass/B-box/actions/runs/50788098846/job/156736525388)、[API 36 / 4 KiB](https://github.com/giturass/B-box/actions/runs/50788098846/job/156736525566)、[API 36 / 16 KiB](https://github.com/giturass/B-box/actions/runs/50788098846/job/156736525525)）。核心扩展及协议、HTTP 调试和路由 race 回归、Flutter 分析/测试/AAR、JVM、原生仪器测试及 UI smoke 均成功。同源码亦通过[独立 ARM64 Release 工作流](https://github.com/giturass/B-box/actions/runs/50789243059)全部 3 个作业，完成 sing-ffi/Flutter Release AAR、签名 APK、身份/架构/签名校验及[产物上传](https://github.com/giturass/B-box/actions/runs/50789243059/artifacts/17432824563)；`publish_release=false`，未发布 Release。
+
+本机仅执行源码约束、三个依赖副本哈希、差异、YAML/脚本语法和文档链接静态检查，未本机编译。未覆盖 ARM64 实机、真实 Root 自动重定向、真实网络下 WARP/XHTTP/MITM 与人工视觉验收。随后文档提交只记录以上源码的结果，不将此前失败工作流或历史构建作为本次验收。
 
 2026-12-12 上游同步核对补齐工作树基于 `f032f93e46b9fef524b61e9cf826fcc0e9af54b7`，补齐 SFA 上游 `36e2b21b`（`Application.onCreate` 注册 `PackageQueryManager` 监听、`ACTION_PACKAGE_REMOVED`、`play` flavor Shizuku `<queries>`、`appIcon` 走 `PackageQueryManager`）、`009bc524`（`ACCESS_LOCAL_NETWORK` 移至 `MainActivity` 首次创建）、`a96263b7`（`ShortcutActivity` 与 `shortcuts.xml` 切换快捷方式，包名适配为 `io.ericlee.bfa`），清理重复 `UpdateProfileWork.reconfigureUpdater()` 与未调用的 `TailscaleStatusViewModel.reauthenticate`，同步 `about.dart`、`flclash-manifest.json` 及文档。本机仅运行 `git diff --check`、`python3 tools/verify_newui.py`、`python3 core/.b-box/verify.py`、清单哈希和文档链接静态核对；该未提交工作树尚未运行 Actions、编译构建、JVM/模拟器测试或实机验收，下方已提交源码的通过记录不代表本次工作树已通过。
 

@@ -326,6 +326,8 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 当前验证记录
 
+2026-12-21 上游同步源码 [`17bcc6527fb05409536c28b2bbe58b13df3439b5`](https://github.com/giturass/B-box/commit/17bcc6527fb05409536c28b2bbe58b13df3439b5) 的[统一工作流](https://github.com/giturass/B-box/actions/runs/50788098846)全部通过，Flutter 分析、整套交互/布局测试及 Debug/Release AAR 成功，包括新增的 7 项统一 VPN 表单、完整目标身份、手工 Cookie/Header 响应和静态/动态 USB/IP 控件回归。四组 Android 原生及 UI smoke 同样通过；同源码的[ARM64 Release 构建](https://github.com/giturass/B-box/actions/runs/50789243059)亦成功。工具页使用新核心统一状态与认证，整体 FlClash/prism_ui 参考提交保持不变；来源清单和适配说明已同步。未覆盖 ARM64 实机、实际 VPN 登录与人工视觉验收；核心和应用验证详见 [应用记录](app.md#当前验证记录)。
+
 2026-12-12 仪表盘 IP 质量评分/展示补齐、非圆形四叶草 Twemoji 国旗徽章及连接/请求 sing-box 链路与时间线轨道的工作树基于 `e5a98d2b`（提交于 `f032f93e` 之后）。本机仅执行 `git diff --check`、`python3 tools/verify_newui.py` 与源码/文档静态核对；该工作树尚未提交推送或运行 GitHub Actions、Flutter 分析/测试、AAR 构建及实机视觉验收，下方历史运行结果不覆盖本次未提交改动。
 
 2026-12-12 上游同步核对补齐工作树基于 `f032f93e46b9fef524b61e9cf826fcc0e9af54b7`，更新 [about.dart](flutter/lib/pages/about.dart) 的 FlClash/prism_ui 版本与链接、对齐 [flclash-manifest.json](flutter/flclash-manifest.json) 的 19 项 `supportingSources` 哈希与适配说明，以及同步文档。本机仅执行 `git diff --check`、`python3 tools/verify_newui.py`、来源清单上游 SHA-256 逐项核验和文档链接检查；该工作树尚未运行 Actions、Flutter 分析/测试、AAR 构建或实机视觉验收，下方历史运行结果不覆盖未提交改动。
