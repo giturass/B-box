@@ -1,10 +1,10 @@
 package io.nekohasekai.sfa.bg
 
+import io.nekohasekai.libbox.newStandaloneCommandClient
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import androidx.core.content.ContextCompat
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.R
 import io.nekohasekai.sfa.constant.Alert
 import io.nekohasekai.sfa.constant.ServiceMode
@@ -52,7 +52,7 @@ internal class BackgroundProfileService(private val context: Context) : ServiceC
         val mode = withContext(Dispatchers.IO) { Settings.detectServiceMode() }
         if (!recover && mode == Settings.serviceMode) {
             recoveryRequired = true
-            withContext(Dispatchers.IO) { Libbox.newStandaloneCommandClient().serviceReload() }
+            withContext(Dispatchers.IO) { checkNotNull(newStandaloneCommandClient()).use { it.serviceReload() } }
             check(connection.status == Status.Started) { "The local service stopped while applying the subscription" }
         } else {
             if (mode == ServiceMode.VPN) {

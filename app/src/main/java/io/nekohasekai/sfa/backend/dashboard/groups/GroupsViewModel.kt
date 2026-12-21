@@ -1,5 +1,6 @@
 package io.nekohasekai.sfa.backend.dashboard.groups
 
+import io.nekohasekai.sfa.backend.model.mergeGroups
 import androidx.lifecycle.viewModelScope
 import io.nekohasekai.libbox.OutboundGroup
 import io.nekohasekai.sfa.backend.base.BaseViewModel
@@ -98,15 +99,10 @@ class GroupsViewModel : BaseViewModel<GroupsUiState>(), CommandClient.Handler {
         }
     }
 
-    override fun updateGroups(newGroups: MutableList<OutboundGroup>) {
+    override fun updateGroups(newGroups: List<OutboundGroup>) {
         viewModelScope.launch(Dispatchers.Default) {
             val currentGroups = uiState.value.groups
-            val currentByTag = currentGroups.associateBy { it.tag }
-            val mergedGroups = newGroups.map { goGroup ->
-                val converted = Group(goGroup)
-                val existing = currentByTag[converted.tag]
-                if (existing == converted) existing else converted
-            }
+            val mergedGroups = newGroups.mergeGroups(currentGroups)
 
             withContext(Dispatchers.Main) {
                 updateState {

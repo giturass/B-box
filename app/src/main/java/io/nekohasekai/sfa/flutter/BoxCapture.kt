@@ -1,11 +1,22 @@
 package io.nekohasekai.sfa.flutter
 
+import io.nekohasekai.libbox.stopUICapture
+import io.nekohasekai.libbox.selectUICaptureHAR
+import io.nekohasekai.libbox.readUICaptureStatus
+import io.nekohasekai.libbox.readUICapture
+import io.nekohasekai.libbox.queryUICapture
+import io.nekohasekai.libbox.openUICapture
+import io.nekohasekai.libbox.listUICapture
+import io.nekohasekai.libbox.extractUICaptureHosts
+import io.nekohasekai.libbox.exportUICaptureHARSelection
+import io.nekohasekai.libbox.exportUICaptureHAR
+import io.nekohasekai.libbox.exportUICaptureCurlFile
+import io.nekohasekai.libbox.clearUICapture
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings as AndroidSettings
 import android.security.KeyChain
 import android.util.Log
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.bg.BoxService
 import io.nekohasekai.sfa.constant.Status
 import io.nekohasekai.sfa.database.ProfileContent
@@ -47,7 +58,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
     private fun requireLocal() {
         require(!CommandTarget.isRemote) { "HTTP debugging is only available for the local service" }
     }
-    private fun status() = JSONObject(Libbox.readUICaptureStatus())
+    private fun status() = JSONObject(readUICaptureStatus())
 
     suspend fun invoke(method: String, args: Map<String, Any?>): Any? {
         // Cleanup must also work after the UI has switched to a remote session.
@@ -89,7 +100,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
             try {
                 withContext(Dispatchers.IO) {
                     requireLocal()
-                    if (!method.startsWith("capture.ca.")) Libbox.openUICapture(captures.absolutePath)
+                    if (!method.startsWith("capture.ca.")) openUICapture(captures.absolutePath)
                     when (method) {
                         "capture.ca.snapshot" -> certificate.snapshot() + mapOf(
                             "captureActive" to status().optBoolean("active"),
@@ -110,8 +121,8 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
                             settings.save(args["revision"] as? String ?: error("Missing capture settings revision"), JSONObject(value).toString())
                         }
                         "capture.start" -> start { started = true }
-                        "capture.stop" -> { Libbox.stopUICapture(); jsonObject(status()) }
-                        "capture.clear" -> { captureTasks.clearRecords { Libbox.clearUICapture() }; null }
+                        "capture.stop" -> { stopUICapture(); jsonObject(status()) }
+                        "capture.clear" -> { captureTasks.clearRecords { clearUICapture() }; null }
                         else -> error("Unknown capture operation")
                     }
                 }
@@ -119,7 +130,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
                 // Covers cancellation while returning from Dispatchers.IO as
                 // well as failures after the native session has been created.
                 if (started) withContext(NonCancellable + Dispatchers.IO) {
-                    runCatching { Libbox.stopUICapture() }.onFailure(error::addSuppressed)
+                    runCatching { stopUICapture() }.onFailure(error::addSuppressed)
                 }
                 if (method == "capture.start" && error !is CancellationException) {
                     Log.e("BoxCapture", "Capture startup failed", error)
@@ -133,22 +144,22 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         val session = CommandTarget.localSession()
         return withContext(Dispatchers.IO) {
             CommandTarget.requireLocalSession(session)
-            Libbox.openUICapture(captures.absolutePath)
+            openUICapture(captures.absolutePath)
             val result = when (method) {
                 "capture.snapshot" -> mapOf(
                     "state" to jsonObject(status()),
-                    "page" to jsonObject(JSONObject(Libbox.listUICapture(
+                    "page" to jsonObject(JSONObject(listUICapture(
                         (args["limit"] as? Number)?.toInt()?.also { require(it >= 0) { "Invalid page size" } } ?: 50,
                         (args["query"] as? String).orEmpty(),
                     ))),
                 )
                 "capture.query" -> mapOf(
                     "state" to jsonObject(status()),
-                    "page" to jsonObject(JSONObject(Libbox.queryUICapture(JSONObject(args).toString()))),
+                    "page" to jsonObject(JSONObject(queryUICapture(JSONObject(args).toString()))),
                 )
-                "capture.detail" -> jsonObject(JSONObject(Libbox.readUICapture(args["id"] as? String ?: error("Missing request ID"))))
+                "capture.detail" -> jsonObject(JSONObject(readUICapture(args["id"] as? String ?: error("Missing request ID"))))
                 "capture.domains" -> {
-                    val domains = JSONArray(Libbox.extractUICaptureHosts((args["query"] as? String).orEmpty()))
+                    val domains = JSONArray(extractUICaptureHosts((args["query"] as? String).orEmpty()))
                     List(domains.length()) { domains.getString(it) }
                 }
                 else -> error("Unknown capture read operation")
@@ -162,7 +173,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         val session = CommandTarget.localSession()
         withContext(Dispatchers.IO) {
             CommandTarget.requireLocalSession(session)
-            Libbox.openUICapture(captures.absolutePath)
+            openUICapture(captures.absolutePath)
             CommandTarget.requireLocalSession(session)
         }
         val readerId = args["readerId"] as? String ?: if (method == "capture.body") UUID.randomUUID().toString()
@@ -201,7 +212,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         val session = CommandTarget.localSession()
         withContext(Dispatchers.IO) {
             CommandTarget.requireLocalSession(session)
-            Libbox.openUICapture(captures.absolutePath)
+            openUICapture(captures.absolutePath)
             CommandTarget.requireLocalSession(session)
         }
         return jsonObject(JSONObject(replayTasks.replay(
@@ -215,7 +226,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         val session = CommandTarget.localSession()
         withContext(Dispatchers.IO) {
             CommandTarget.requireLocalSession(session)
-            Libbox.openUICapture(captures.absolutePath)
+            openUICapture(captures.absolutePath)
             CommandTarget.requireLocalSession(session)
         }
         return jsonObject(JSONObject(replayTasks.compose(
@@ -286,7 +297,7 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
                 "Local service changed; start capture again"
             }
             synchronized(MitmCertificate.accessLock) {
-                running.server.startUICapture(captures.absolutePath, value, "", null)
+                running.server.startUICapture(captures.absolutePath, value)
             }
             onStarted()
             currentCoroutineContext().ensureActive()
@@ -342,32 +353,32 @@ internal class BoxCapture(private val activity: BoxHost) : Closeable {
         val selection = if (args["format"] == "har" && args.containsKey("selection")) {
             mutex.withLock { withContext(Dispatchers.IO) {
                 requireLocal()
-                Libbox.openUICapture(captures.absolutePath)
+                openUICapture(captures.absolutePath)
                 val query = args["selection"] as? Map<*, *> ?: error("Invalid HAR query")
-                Libbox.selectUICaptureHAR(JSONObject(query).toString())
+                selectUICaptureHAR(JSONObject(query).toString())
             } }
         } else null
         val destination = activity.pickDocument(name) ?: return false
         requireLocal()
         return mutex.withLock { withContext(Dispatchers.IO) {
             requireLocal()
-            Libbox.openUICapture(captures.absolutePath)
+            openUICapture(captures.absolutePath)
             check(directory.isDirectory || directory.mkdirs()) { "Unable to create capture directory" }
             val file = File.createTempFile("export-", ".tmp", directory)
             try {
                 when {
-                    selection != null -> Libbox.exportUICaptureHARSelection(file.absolutePath, selection)
-                    args["format"] == "curl" -> Libbox.exportUICaptureCurlFile(file.absolutePath, args["id"] as? String ?: error("Missing request ID"))
+                    selection != null -> exportUICaptureHARSelection(file.absolutePath, selection)
+                    args["format"] == "curl" -> exportUICaptureCurlFile(file.absolutePath, args["id"] as? String ?: error("Missing request ID"))
                     args["format"] == "domains" -> {
-                        val domains = JSONArray(Libbox.extractUICaptureHosts((args["query"] as? String).orEmpty()))
+                        val domains = JSONArray(extractUICaptureHosts((args["query"] as? String).orEmpty()))
                         file.writeText(List(domains.length()) { domains.getString(it) }.joinToString("\n", postfix = "\n"))
                     }
                     args.containsKey("ids") -> {
                         val ids = args["ids"] as? List<*> ?: error("Missing HAR request selection")
                         require(ids.all { it is String }) { "Invalid HAR request selection" }
-                        Libbox.exportUICaptureHARSelection(file.absolutePath, JSONArray(ids).toString())
+                        exportUICaptureHARSelection(file.absolutePath, JSONArray(ids).toString())
                     }
-                    else -> Libbox.exportUICaptureHAR(file.absolutePath, (args["query"] as? String).orEmpty())
+                    else -> exportUICaptureHAR(file.absolutePath, (args["query"] as? String).orEmpty())
                 }
                 activity.contentResolver.openOutputStream(destination, "wt")?.use { output ->
                     file.inputStream().use { it.copyTo(output) }

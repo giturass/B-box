@@ -1,7 +1,9 @@
 package io.nekohasekai.sfa.flutter
 
+import io.nekohasekai.libbox.validateUICaptureThrottle
+import io.nekohasekai.libbox.validateUICaptureBreakpoints
+import io.nekohasekai.libbox.validateUICaptureConfig
 import android.util.AtomicFile
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.database.ProfileContent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -58,7 +60,7 @@ internal class CaptureSettings(private val directory: File, private val retiredK
                     // Decryption now belongs to the selected profile. Never promote old
                     // unrestricted/exclusion settings into a new active allowlist.
                     value.put("version", 3)
-                    writeCaptureFile(file, Libbox.validateUICaptureConfig(value.toString()))
+                    writeCaptureFile(file, validateUICaptureConfig(value.toString()))
                 }
             }
             migrated = true
@@ -69,14 +71,14 @@ internal class CaptureSettings(private val directory: File, private val retiredK
     fun snapshot(): Map<String, Any?> {
         val raw = raw()
         return mapOf("revision" to ProfileContent.revision(raw),
-            "config" to jsonObject(JSONObject(Libbox.validateUICaptureConfig(raw.ifEmpty { "{}" }))))
+            "config" to jsonObject(JSONObject(validateUICaptureConfig(raw.ifEmpty { "{}" }))))
     }
 
-    fun config(): String = Libbox.validateUICaptureConfig(raw().ifEmpty { "{}" })
+    fun config(): String = validateUICaptureConfig(raw().ifEmpty { "{}" })
 
     fun save(expectedRevision: String, content: String): Map<String, Any?> {
         require(ProfileContent.revision(raw()) == expectedRevision) { "Capture settings changed; reload them before saving" }
-        val validated = Libbox.validateUICaptureConfig(content)
+        val validated = validateUICaptureConfig(content)
         writeCaptureFile(file, validated)
         return snapshot()
     }
@@ -89,7 +91,7 @@ internal class CaptureSettings(private val directory: File, private val retiredK
  */
 internal class CaptureBreakpointStore(
     private val directory: File,
-    private val validate: (String) -> String = Libbox::validateUICaptureBreakpoints,
+    private val validate: (String) -> String = ::validateUICaptureBreakpoints,
     private val readFile: (File) -> String? = ::readAtomicCaptureFile,
     private val writeFile: (File, String) -> Unit = { target, content -> writeCaptureFile(AtomicFile(target), content) },
 ) {
@@ -129,7 +131,7 @@ internal class CaptureBreakpointStore(
  */
 internal class CaptureThrottleStore(
     private val directory: File,
-    private val validate: (String) -> String = Libbox::validateUICaptureThrottle,
+    private val validate: (String) -> String = ::validateUICaptureThrottle,
     private val readFile: (File) -> String? = ::readAtomicCaptureFile,
     private val writeFile: (File, String) -> Unit = { target, content -> writeCaptureFile(AtomicFile(target), content) },
 ) {

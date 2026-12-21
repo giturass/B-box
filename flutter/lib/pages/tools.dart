@@ -23,7 +23,7 @@ class ToolsPage extends StatelessWidget {
         ListItem.open(leading: const GlyphIcon(AppGlyphs.proxies), title: Text(context.tr('Remote control')), widget: const RemotePage()),
       ]),
       if (box.running) generateSection(title: context.tr('Endpoints'), items: [
-        for (final kind in ['tailscale', 'openvpn', 'openconnect', 'usbip'])
+        for (final kind in ['tailscale', 'vpn', 'usbip'])
           if (rows(box.toolState[kind]).isNotEmpty)
             ListItem.open(leading: const GlyphIcon(AppGlyphs.devices), title: Text(endpointName(kind)), widget: EndpointsPage(kind: kind)),
       ]),

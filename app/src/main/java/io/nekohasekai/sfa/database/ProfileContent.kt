@@ -1,7 +1,9 @@
 package io.nekohasekai.sfa.database
 
+import io.nekohasekai.libbox.removeUIRetiredCaptureOptions
+import io.nekohasekai.libbox.preserveUIConfigNodes
+import io.nekohasekai.libbox.checkConfig
 import android.util.AtomicFile
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.bg.BoxService
 import io.nekohasekai.sfa.constant.Status
 import kotlinx.coroutines.sync.Mutex
@@ -26,7 +28,7 @@ internal object ProfileContent {
 
     /** A profile is checked as the complete configuration the core runs. */
     fun validate(content: String) {
-        Libbox.checkConfig(ProfileFormat.stripBom(content))
+        checkConfig(ProfileFormat.stripBom(content))
     }
 
     fun requireStableService(status: Status = BoxService.currentStatus) {
@@ -56,8 +58,8 @@ internal object ProfileContent {
             require(previous != null && revision(previous) == expectedRevision) { "Configuration changed; reload it before saving" }
         }
         val normalized = ProfileFormat.stripBom(content)
-        val removed = Libbox.preserveUIConfigNodes(normalized, Libbox.removeUIRetiredCaptureOptions(normalized)).value
-        val preserved = if (preserveLocalNodes) Libbox.preserveUIConfigNodes(previous.orEmpty(), removed).value else removed
+        val removed = preserveUIConfigNodes(normalized, removeUIRetiredCaptureOptions(normalized))
+        val preserved = if (preserveLocalNodes) preserveUIConfigNodes(previous.orEmpty(), removed) else removed
         val cleaned = if (normalizeTemplateAuto) {
             ProfileDefaultTemplate.normalizeAutoGroup(preserved, profile.typed.type, profile.typed.isDefault)
         } else preserved

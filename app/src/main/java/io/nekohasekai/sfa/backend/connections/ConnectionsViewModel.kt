@@ -2,7 +2,10 @@ package io.nekohasekai.sfa.backend.connections
 
 import androidx.lifecycle.viewModelScope
 import io.nekohasekai.libbox.ConnectionEvents
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.Connections
+import io.nekohasekai.libbox.newConnections
+import io.nekohasekai.libbox.ConnectionStateAll
+import io.nekohasekai.libbox.ConnectionSortByDate
 import io.nekohasekai.sfa.backend.base.BaseViewModel
 import io.nekohasekai.sfa.backend.model.Connection
 import io.nekohasekai.sfa.constant.Status
@@ -35,7 +38,7 @@ class ConnectionsViewModel :
 
     private val _visibleCount = MutableStateFlow(0)
 
-    private val connectionsStore = ConnectionStore()
+    private var connectionsStore: Connections? = null
     private val connectionsLock = Any()
 
     override fun createInitialState() = ConnectionsUiState()
@@ -73,6 +76,10 @@ class ConnectionsViewModel :
     override fun onCleared() {
         super.onCleared()
         commandClient.disconnect()
+        synchronized(connectionsLock) {
+            connectionsStore?.close()
+            connectionsStore = null
+        }
     }
 
     private fun handleServiceStatusChange(status: Status) {
@@ -98,29 +105,20 @@ class ConnectionsViewModel :
     }
 
     private fun clearConnections() = synchronized(connectionsLock) {
-        val snapshot = connectionsStore.clear()
-        updateState { copy(allConnections = snapshot, isLoading = false) }
+        connectionsStore?.close()
+        connectionsStore = null
+        updateState { copy(allConnections = emptyMap(), isLoading = false) }
     }
 
-    // CommandClient invokes this on the native stream thread. Apply before returning
-    // so batches and disconnects cannot overtake queued conversion jobs.
+    // Apply native batches before returning so disconnects cannot overtake them.
     override fun writeConnectionEvents(events: ConnectionEvents) = synchronized(connectionsLock) {
-        val iterator = events.iterator()
-        val updates = sequence {
-            while (iterator.hasNext()) {
-                val event = iterator.next()
-                val type = when (event.type.toLong()) {
-                    Libbox.ConnectionEventNew -> ConnectionStore.Type.NEW
-                    Libbox.ConnectionEventUpdate -> ConnectionStore.Type.UPDATE
-                    Libbox.ConnectionEventClosed -> ConnectionStore.Type.CLOSED
-                    else -> continue
-                }
-                yield(ConnectionStore.Event(type, event.id,
-                    if (type == ConnectionStore.Type.UPDATE) null else event.connection?.let(Connection::from),
-                    event.uplinkDelta, event.downlinkDelta, event.closedAt))
-            }
+        val store = connectionsStore ?: checkNotNull(newConnections()).also { connectionsStore = it }
+        store.applyEvents(events)
+        val previous = currentState.allConnections
+        val snapshot = store.query(ConnectionStateAll.toInt(), ConnectionSortByDate.toInt(), "", 0).items.associate { item ->
+            val converted = Connection.from(item)
+            item.id to (previous[item.id]?.takeIf { it == converted } ?: converted)
         }
-        val snapshot = connectionsStore.apply(events.reset, updates, System.currentTimeMillis())
         updateState { copy(allConnections = snapshot, isLoading = false) }
     }
 }

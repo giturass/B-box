@@ -1,6 +1,8 @@
 package io.nekohasekai.sfa.flutter
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.newUIWARPRegistrationTask
+import io.nekohasekai.libbox.formatConfig
+import io.nekohasekai.libbox.addUIConfigNodes
 import io.nekohasekai.libbox.UIWARPRegistrationTask
 import io.nekohasekai.sfa.bg.BoxService
 import io.nekohasekai.sfa.constant.Status
@@ -158,19 +160,19 @@ private suspend fun registerWarpNode(target: WarpProfileSnapshot, name: String, 
         withContext(Dispatchers.IO) {
             owner.ensureActive()
             CommandTarget.requireLocalSession(target.session)
-            task = when (BoxService.currentStatus) {
+            task = checkNotNull(when (BoxService.currentStatus) {
                 Status.Started -> (BoxService.dashboardServer ?: error("The local service is not available")).newUIWARPRegistrationTask()
                 Status.Stopped -> {
                     check(BoxService.dashboardServer == null) { "The local service is changing" }
-                    Libbox.newUIWARPRegistrationTask()
+                    newUIWARPRegistrationTask()
                 }
                 else -> error("The local service is changing")
-            }
+            })
             // Keep the holder even if withContext cancels instead of returning it.
             owner.ensureActive()
         }
         val request = checkNotNull(task)
-        withWarpRegistrationTask(request::close, registered) {
+        withWarpRegistrationTask(request::goClose, registered) {
             when (transport) {
                 "wireguard" -> request.registerWireGuard(name)
                 "http2" -> request.register(name, 2)
@@ -179,7 +181,7 @@ private suspend fun registerWarpNode(target: WarpProfileSnapshot, name: String, 
             }
         }
     } finally {
-        task?.close()
+        task?.use { it.goClose() }
     }
     Unit
 }
@@ -247,7 +249,7 @@ internal class BoxWarpProfiles(
         stable()
         val (profile, content) = selected(target.profileId, target.revision, target.path)
         val registered = JSONObject(node)
-        val update = Libbox.addUIConfigNodes(content, JSONArray().put(registered).toString(),
+        val update = addUIConfigNodes(content, JSONArray().put(registered).toString(),
             ProfileDefaultTemplate.usesAutoGroup(profile, content))
         val type = registered.getString("type")
         val section = when (type) {
@@ -256,7 +258,7 @@ internal class BoxWarpProfiles(
         }
         val expectedCredential = warpNodeCredential(registered)
         check(expectedCredential.isNotEmpty()) { "Unsupported registered WARP node" }
-        val nodes = JSONObject(Libbox.formatConfig(update.config).value).optJSONArray(section) ?: JSONArray()
+        val nodes = JSONObject(formatConfig(update.config)).optJSONArray(section) ?: JSONArray()
         val tag = (0 until nodes.length()).asSequence().map { nodes.getJSONObject(it) }.firstOrNull {
             it.optString("type") == type && warpNodeCredential(it) == expectedCredential
         }?.getString("tag") ?: error("Registered WARP node was not added")

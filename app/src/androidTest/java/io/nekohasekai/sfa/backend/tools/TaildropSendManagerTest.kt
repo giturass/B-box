@@ -24,13 +24,24 @@ class TaildropSendManagerTest {
                 val file = File(directory, "$index.txt").apply { writeText("fixture $index") }
                 val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                 descriptors.add(descriptor.fileDescriptor)
-                opened.add(TaildropSendFile(file.name, descriptor))
+                opened.add(TaildropSendFile(file.name, descriptor.statSize, ParcelFileDescriptor.AutoCloseInputStream(descriptor)))
             }
             test(opened, descriptors)
         } finally {
             opened.forEach(TaildropSendFile::close)
             directory.deleteRecursively()
         }
+    }
+
+    @Test fun pulledChunksPreserveBytesAndEndAtEOF() = withFiles { files, descriptors ->
+        val file = files.first()
+        assertArrayEquals("fixt".toByteArray(), file.readChunk(4))
+        assertArrayEquals("ure ".toByteArray(), file.readChunk(4))
+        assertArrayEquals("0".toByteArray(), file.readChunk(4))
+        assertArrayEquals(ByteArray(0), file.readChunk(4))
+        assertTrue(descriptors.first().valid())
+        file.close()
+        assertFalse(descriptors.first().valid())
     }
 
     @Test fun rejectedForegroundStartupRemovesTheSessionAndClosesEveryFile() = withFiles { files, descriptors ->

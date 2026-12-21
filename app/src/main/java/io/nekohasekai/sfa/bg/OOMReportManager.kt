@@ -1,6 +1,5 @@
 package io.nekohasekai.sfa.bg
 
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.Application
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +12,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import io.nekohasekai.libbox.createZipArchive as libboxCreateZipArchive
 
 data class OOMReport(
     val id: String,
@@ -156,7 +156,7 @@ object OOMReportManager {
         if (!includeLog) {
             File(strippedDir, GO_LOG_FILE_NAME).delete()
         }
-        Libbox.createZipArchive(strippedDir.path, zipFile.path, useAgeEncryption)
+        libboxCreateZipArchive(strippedDir.path, zipFile.path, useAgeEncryption)
         zipFile
     }
 

@@ -1,7 +1,7 @@
 package io.nekohasekai.sfa.database
 
 import androidx.room.Room
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.hasTunInbound
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.bg.ProxyService
 import io.nekohasekai.sfa.bg.VPNService
@@ -146,6 +146,6 @@ object Settings {
         val selectedProfileId = selectedProfile
         if (selectedProfileId == -1L) return false
         val profile = ProfileManager.get(selectedProfileId) ?: return false
-        return Libbox.hasTunInbound(File(profile.typed.path).readText())
+        return hasTunInbound(File(profile.typed.path).readText())
     }
 }

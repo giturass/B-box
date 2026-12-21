@@ -49,6 +49,34 @@ class BoxScriptsTest {
         }
     }
 
+    @Test fun nativeCancellationRemainsAvailableUntilJoinReleasesTheHandle() = runBlocking {
+        val joining = CompletableDeferred<Unit>()
+        val exit = CountDownLatch(1)
+        val releases = AtomicInteger()
+        val cancels = AtomicInteger()
+        val lifecycle = LibboxTaskLifecycle(
+            AutoCloseable { releases.incrementAndGet() },
+            cancel = { cancels.incrementAndGet(); Unit },
+            wait = { joining.complete(Unit); check(exit.await(5, TimeUnit.SECONDS)) },
+        )
+        val cleanup = async(Dispatchers.IO) { lifecycle.join() }
+        try {
+            withTimeout(5_000) { joining.await() }
+            lifecycle.close()
+            assertEquals(1, cancels.get())
+            assertEquals("Handle was released before the native worker exited", 0, releases.get())
+            exit.countDown()
+            withTimeout(5_000) { cleanup.await() }
+            lifecycle.close()
+            lifecycle.join()
+            assertEquals(1, releases.get())
+            assertEquals("Late cancellation used an already released handle", 1, cancels.get())
+        } finally {
+            exit.countDown()
+            withTimeout(5_000) { cleanup.await() }
+        }
+    }
+
     @Test fun cancellationWhileWaitingForConfigurationLocksNeverCreatesATask() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

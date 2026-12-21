@@ -32,6 +32,8 @@ class CaptureInjectTasksTest {
             afterWrite()
         }
 
+        override fun cancel() = gate.countDown()
+
         override fun close() {
             closes.incrementAndGet()
             gate.countDown()
@@ -62,6 +64,8 @@ class CaptureInjectTasksTest {
             afterSend()
             return "{\"id\":\"composed\",\"status\":201}"
         }
+
+        override fun cancel() = gate.countDown()
 
         override fun close() {
             closes.incrementAndGet()
@@ -102,6 +106,30 @@ class CaptureInjectTasksTest {
             assertTrue(running.isCancelled)
             assertEquals(1, native.closes.get())
         } finally { tasks.close() }
+    }
+
+    @Test fun cancellationKeepsTheNativeHandleUntilTheBlockedCallReturns() = runBlocking {
+        val exiting = CompletableDeferred<Unit>()
+        val allowExit = CountDownLatch(1)
+        val native = Native(CountDownLatch(1), afterWrite = {
+            exiting.complete(Unit)
+            check(allowExit.await(5, TimeUnit.SECONDS)) { "Native call exit was not released" }
+        })
+        val tasks = tasks(native)
+        val running = async(Dispatchers.Default) { tasks.inject("handle", "tcp", "client", 0, "YQ==") }
+        try {
+            withTimeout(5_000) { native.entered.await() }
+            running.cancel()
+            withTimeout(5_000) { exiting.await() }
+            assertEquals("Cancellation released a handle still used by JNI", 0, native.closes.get())
+            allowExit.countDown()
+            withTimeout(5_000) { running.join() }
+            assertEquals(1, native.closes.get())
+        } finally {
+            allowExit.countDown()
+            tasks.close()
+            withTimeout(5_000) { running.join() }
+        }
     }
 
     @Test fun sessionAndUiCleanupCancelAllPendingWritesWithoutWaitingOnJni() = runBlocking {

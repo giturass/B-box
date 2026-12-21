@@ -1,7 +1,8 @@
 package io.nekohasekai.sfa.backend.dashboard
 
+import io.nekohasekai.libbox.newStandaloneCommandClient
+import io.nekohasekai.libbox.formatBytes
 import androidx.lifecycle.viewModelScope
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.sfa.backend.base.BaseViewModel
 import io.nekohasekai.sfa.constant.Status
@@ -96,17 +97,10 @@ class DashboardViewModel :
                     return@launch
                 }
 
-                val notes = Libbox.newStandaloneCommandClient().deprecatedNotes
-                if (notes.hasNext()) {
-                    val notesList = mutableListOf<DashboardUiState.DeprecatedNote>()
-                    while (notes.hasNext()) {
-                        val note = notes.next()
-                        notesList.add(
-                            DashboardUiState.DeprecatedNote(
-                                message = note.message(),
-                                migrationLink = note.migrationLink,
-                            ),
-                        )
+                val notes = checkNotNull(newStandaloneCommandClient()).use { it.getDeprecatedNotes() }
+                if (notes.isNotEmpty()) {
+                    val notesList = notes.map { note ->
+                        DashboardUiState.DeprecatedNote(note.message, note.migrationLink)
                     }
                     withContext(Dispatchers.Main) {
                         updateState {
@@ -170,7 +164,7 @@ class DashboardViewModel :
     private fun reloadStartedAt() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val startedAt = Libbox.newStandaloneCommandClient().startedAt
+                val startedAt = checkNotNull(newStandaloneCommandClient()).use { it.getStartedAt() }
                 withContext(Dispatchers.Main) {
                     updateState {
                         copy(serviceStartTime = startedAt)
@@ -184,7 +178,7 @@ class DashboardViewModel :
     private fun reloadSystemProxyStatus() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val status = Libbox.newStandaloneCommandClient().systemProxyStatus
+                val status = checkNotNull(newStandaloneCommandClient()).use { it.getSystemProxyStatus() }
                 withContext(Dispatchers.Main) {
                     updateState {
                         copy(
@@ -206,7 +200,7 @@ class DashboardViewModel :
             try {
                 updateState { copy(systemProxySwitching = true) }
                 Settings.systemProxyEnabled = enabled
-                Libbox.newStandaloneCommandClient().setSystemProxyEnabled(enabled)
+                checkNotNull(newStandaloneCommandClient()).use { it.setSystemProxyEnabled(enabled) }
                 delay(1000L)
                 withContext(Dispatchers.Main) {
                     updateState {
@@ -250,11 +244,11 @@ class DashboardViewModel :
         viewModelScope.launch(Dispatchers.Main) {
             updateState {
                 // Format the total values
-                val newUplinkTotal = Libbox.formatBytes(status.uplinkTotal)
-                val newDownlinkTotal = Libbox.formatBytes(status.downlinkTotal)
+                val newUplinkTotal = formatBytes(status.uplinkTotal)
+                val newDownlinkTotal = formatBytes(status.downlinkTotal)
 
                 copy(
-                    memory = Libbox.formatBytes(status.memory),
+                    memory = formatBytes(status.memory),
                     goroutines = status.goroutines.toString(),
                     // Only set trafficVisible to true, never back to false from status updates
                     trafficVisible = if (status.trafficAvailable) true else trafficVisible,

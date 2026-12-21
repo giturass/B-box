@@ -64,7 +64,7 @@ object USBIPManager {
             for (session in current) {
                 session.closed = true
                 for (bridge in session.bridges.values) bridge.close()
-                runCatching { session.session.close() }
+                runCatching { session.session.use { it.goClose() } }
             }
             synchronized(access) { endErrors.clear() }
             publish()
@@ -120,10 +120,10 @@ object USBIPManager {
     // and would otherwise block URB dispatch for already-open sessions.
     private fun ensureSession(serverTag: String): ServerSession {
         synchronized(access) { sessions[serverTag]?.let { return it } }
-        val libboxSession = CommandTarget.standaloneClient().provideUSBDevices(handler(serverTag))
+        val libboxSession = checkNotNull(CommandTarget.useStandaloneClient { it.provideUSBDevices(handler(serverTag)) })
         synchronized(access) {
             sessions[serverTag]?.let {
-                runCatching { libboxSession.close() }
+                runCatching { libboxSession.use { s -> s.goClose() } }
                 return it
             }
             val session = ServerSession(serverTag, libboxSession)
@@ -193,7 +193,7 @@ object USBIPManager {
                 session.bridges.values.toList().also { session.bridges.clear() }
             }
         for (bridge in bridges) bridge.close()
-        runCatching { session.session.close() }
+        runCatching { session.session.use { it.goClose() } }
         synchronized(access) { sessions.remove(serverTag) }
         publish()
         stopServiceIfIdle()
@@ -225,7 +225,7 @@ object USBIPManager {
                 }
             }
         if (empty) {
-            runCatching { session.session.close() }
+            runCatching { session.session.use { it.goClose() } }
             publish()
             stopServiceIfIdle()
         }

@@ -60,6 +60,8 @@ for path in (ROOT / "app/src").rglob("*"):
     if path.suffix not in (".kt", ".java", ".aidl"):
         continue
     source = path.read_text()
+    if re.search(r"\bLibbox\s*\.|\bimport\s+io\.nekohasekai\.libbox\.Libbox\b|\bgo\.Seq\b|\bimport\s+io\.nekohasekai\.libbox\.\w*Iterator\b", source):
+        errors.append(f"{path.relative_to(ROOT)}: retired gomobile binding; use sing-ffi functions and value lists")
     if re.search(r"(?:androidx\.compose|androidx\.navigation|sfa\.compose\.(?:screen|navigation|component)|sfa\.update)\b", source):
         errors.append(f"{path.relative_to(ROOT)}: retired UI/update dependency")
     if re.search(r"(?:sfa\.xposed|io\.github\.libxposed|de\.robv\.android\.xposed)\b|PrivilegeSettings|BoxPrivilege", source):
@@ -95,6 +97,7 @@ for retired in ("flutter/lib/pages/capture_rules.dart", "core/option/httpdebug.g
                 "app/src/main/java/io/nekohasekai/sfa/xposed",
                 "app/src/main/java/io/github/libxposed", "app/src/main/aidl/io/github/libxposed",
                 "app/src/main/resources/META-INF/xposed", "app/src/main/assets/xposed_init",
+                "core/.b-box/sing-vmess", "core/.b-box/patches/sing-vmess-vision-pointer.patch",
                 "core/option/b_box_masque.go", "core/protocol/masque/b_box_outbound.go",
                 "core/transport/masque/b_box_warp.go", "core/transport/masque/b_box_warp_http2.go",
                 "core/transport/masque/b_box_warp_http3.go", "core/transport/masque/b_box_warp_http3_stub.go"):
@@ -109,6 +112,15 @@ for path in (native / "flutter/BoxBridge.kt", native / "flutter/BoxProfiles.kt",
              ROOT / "core/experimental/libbox/ui_modules.go", ROOT / "core/experimental/libbox/ui_module_panels.go"):
     if re.search(r"(?:describe|Describe)(?:Profile)?Surge(?:Module|Panels)", path.read_text()):
         errors.append(f"{path.relative_to(ROOT)}: retired Surge module binding")
+ffi = json.loads((ROOT / "core/experimental/libbox/ffi.json").read_text())
+if ffi.get("version") != 2:
+    errors.append("Core must use the upstream sing-ffi project format")
+android_platforms = [platform for platform in ffi["platforms"] if platform["type"] == "android"]
+if len(android_platforms) != 1 or android_platforms[0].get("id") != "android-main" or android_platforms[0].get("min_sdk") != 24:
+    errors.append("Core must build only the Android API 24+ sing-ffi platform")
+ffi_tags = set(ffi["build"]["tags"])
+if "with_xhttp" not in ffi_tags or "with_tailscale" not in ffi_tags or ffi_tags & {"ts_omit_ssh", "ts_omit_taildrop"}:
+    errors.append("Core sing-ffi bindings must include XHTTP and complete Tailscale SSH/Taildrop")
 module_example = json.loads((ROOT / "examples/example.bbmd").read_text())
 if module_example.get("format") != "b-box-module" or module_example.get("version") != 1:
     errors.append("The .bbmd example must use the current B-box JSON module format")

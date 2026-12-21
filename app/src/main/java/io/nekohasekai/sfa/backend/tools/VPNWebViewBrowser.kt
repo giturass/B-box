@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Message
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -18,27 +19,19 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import io.nekohasekai.libbox.VPNBrowserCookie
+import io.nekohasekai.libbox.VPNBrowserRequest
+import io.nekohasekai.libbox.VPNBrowserResult
 import io.nekohasekai.sfa.R
 import java.util.UUID
 
-internal class OpenConnectWebViewBrowser(
-    private val request: OpenConnectBrowserRequestData,
-    storageID: String,
-    private val unsupportedMessage: String,
+internal class VPNWebViewBrowser(
+    private val request: VPNBrowserRequest,
     private val missingCookieMessage: String,
-    private val profileUnavailableMessage: String,
-    private val onResult: (OpenConnectBrowserResultData) -> Unit,
+    private val onResult: (VPNBrowserResult) -> Unit,
     private val onError: (String) -> Unit,
     private val onDismiss: () -> Unit,
 ) {
-    private enum class State {
-        OPENING,
-        ACTIVE,
-        COMPLETING,
-        CLOSED,
-    }
-
     private data class NavigationState(
         var generation: Int = 0,
         var lastURL: String? = null,
@@ -48,28 +41,25 @@ internal class OpenConnectWebViewBrowser(
     companion object {
         private const val FINAL_COOKIE_RETRY_COUNT = 30
         private const val COOKIE_POLL_DELAY_MILLIS = 100L
-        private const val MAXIMUM_WEB_VIEW_COUNT = 8
-        private const val MAXIMUM_OBSERVED_URL_COUNT = 128
     }
 
     private var container: FrameLayout? = null
     private var rootWebView: WebView? = null
-    private var cookieManager: CookieManager? = null
-    private var state = State.OPENING
+    private lateinit var cookieManager: CookieManager
+    private val requestedNames = (request.cookies.names + request.cookies.earlyNames).toSet()
+    private var finished = false
     private val profileName = "openconnect-browser-" + UUID.nameUUIDFromBytes(
-        "openconnect-browser:$storageID".toByteArray(Charsets.UTF_8),
+        "openconnect-browser:${request.storageID}".toByteArray(Charsets.UTF_8),
     )
     private val navigationStates = linkedMapOf<WebView, NavigationState>()
-    private val collectedCookies = linkedMapOf<String, OpenConnectBrowserCookieData>()
     private val observedURLs = linkedSetOf<String>()
     private val cookiePoller = object : Runnable {
         override fun run() {
-            if (state != State.ACTIVE || request.completionMode != OpenConnectBrowserCompletionMode.COOKIE) return
-            val currentURL = navigationStates.values.lastOrNull()?.lastURL ?: request.url
+            if (finished) return
             if (navigationStates.values.none(NavigationState::loading)) {
-                captureCookies(currentURL, rebuild = true)
+                captureCookies(navigationStates.values.lastOrNull()?.lastURL, includeObserved = true)
             }
-            if (state == State.ACTIVE) {
+            if (!finished) {
                 container?.postDelayed(this, COOKIE_POLL_DELAY_MILLIS)
             }
         }
@@ -80,35 +70,24 @@ internal class OpenConnectWebViewBrowser(
             fail(viewContainer.context.getString(R.string.endpoint_browser_navigation_failed, request.url))
             return
         }
-        if (request.completionMode == OpenConnectBrowserCompletionMode.HEADER) {
-            fail(unsupportedMessage)
-            return
-        }
-        if (request.completionMode == OpenConnectBrowserCompletionMode.INVALID) {
-            fail(missingCookieMessage)
-            return
-        }
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            fail(profileUnavailableMessage)
-            return
-        }
-
         container = viewContainer
-        state = State.ACTIVE
         val view = WebView(viewContainer.context)
-        if (!addWebView(view)) return
+        addWebView(view)
         rootWebView = view
-        observeURL(request.url)
-        prepareCookiesAndLoad(view)
+        if (request.hasCookies) {
+            observeURL(request.url)
+            prepareCookiesAndLoad(view)
+        } else {
+            view.loadUrl(request.url)
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun addWebView(view: WebView): Boolean {
-        if (!assignProfile(view)) {
-            view.destroy()
-            fail(profileUnavailableMessage)
-            return false
-        }
+    private fun addWebView(view: WebView) {
+        WebViewCompat.setProfile(view, profileName)
+        cookieManager = WebViewCompat.getProfile(view).cookieManager
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(view, true)
         navigationStates[view] = NavigationState()
         view.settings.apply {
             javaScriptEnabled = true
@@ -126,12 +105,10 @@ internal class OpenConnectWebViewBrowser(
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = handleNavigation(view, url, true)
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (!request.hasCookies) return
                 val navigation = navigationStates[view] ?: return
-                if (
-                    !navigation.loading &&
-                    request.completionMode == OpenConnectBrowserCompletionMode.COOKIE &&
-                    captureCookies(navigation.lastURL)
-                ) {
+                if (!navigation.loading && captureCookies(navigation.lastURL)) {
                     view.stopLoading()
                     return
                 }
@@ -139,14 +116,14 @@ internal class OpenConnectWebViewBrowser(
                 navigation.generation++
                 navigation.loading = true
                 observeURL(url)
-                super.onPageStarted(view, url, favicon)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
+                if (!request.hasCookies) return
                 val navigation = navigationStates[view] ?: return
                 navigation.loading = false
-                if (request.completionMode == OpenConnectBrowserCompletionMode.COOKIE) pollCookies(view, url, navigation.generation, 0)
+                pollCookies(view, url, navigation.generation, 0)
             }
 
             override fun onReceivedError(view: WebView, navigationRequest: WebResourceRequest, error: WebResourceError) {
@@ -185,23 +162,21 @@ internal class OpenConnectWebViewBrowser(
                 }
                 return true
             }
+
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            override fun onReceivedError(view: WebView, errorCode: Int, description: String, failingUrl: String) {
+                super.onReceivedError(view, errorCode, description, failingUrl)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M && navigationStates.containsKey(view)) {
+                    fail(view.context.getString(R.string.endpoint_browser_navigation_failed, description))
+                }
+            }
         }
         view.webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-                if (
-                    state != State.ACTIVE ||
-                    container == null ||
-                    !navigationStates.containsKey(view)
-                ) {
-                    return false
-                }
-                if (navigationStates.size >= MAXIMUM_WEB_VIEW_COUNT) {
-                    fail(view.context.getString(R.string.endpoint_browser_too_many_windows))
-                    return false
-                }
-                val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                if (finished || view !in navigationStates) return false
+                val transport = resultMsg.obj as WebView.WebViewTransport
                 val childView = WebView(view.context)
-                if (!addWebView(childView)) return false
+                addWebView(childView)
                 childView.requestFocus()
                 transport.webView = childView
                 resultMsg.sendToTarget()
@@ -223,38 +198,23 @@ internal class OpenConnectWebViewBrowser(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-        return true
-    }
-
-    private fun assignProfile(view: WebView): Boolean {
-        try {
-            WebViewCompat.setProfile(view, profileName)
-            val profileCookieManager = WebViewCompat.getProfile(view).cookieManager
-            profileCookieManager.setAcceptCookie(true)
-            profileCookieManager.setAcceptThirdPartyCookies(view, true)
-            cookieManager = profileCookieManager
-        } catch (_: Exception) {
-            return false
-        }
-        return true
     }
 
     fun close() {
-        val shouldDismiss = state == State.OPENING || state == State.ACTIVE
-        dispose()
-        if (shouldDismiss) onDismiss()
+        if (finished) return
+        finished = true
+        onDismiss()
     }
 
     fun dispose() {
-        state = State.CLOSED
+        finished = true
         container?.removeCallbacks(cookiePoller)
         for (view in navigationStates.keys.toList()) {
             removeWebView(view)
         }
+        if (rootWebView != null) cookieManager.flush()
         rootWebView = null
         container = null
-        cookieManager?.flush()
-        cookieManager = null
     }
 
     private fun removeWebView(view: WebView) {
@@ -266,37 +226,30 @@ internal class OpenConnectWebViewBrowser(
     }
 
     private fun prepareCookiesAndLoad(view: WebView) {
-        val cookieManager = cookieManager
-        if (cookieManager == null) {
-            fail(profileUnavailableMessage)
-            return
-        }
-        val requestedNames = (request.cookieNames + request.earlyCookieNames).toSet()
-        val cookieURLs = listOf(request.url, request.finalURL).filter(::isHTTPURL).distinct()
+        val cookieURLs = listOf(request.url, request.cookies.finalURL).filter(::isHTTPURL).distinct()
         val expirationRequests = cookieURLs.flatMap { url ->
             requestedNames.map { name -> url to "$name=; Max-Age=0; Path=/" }
         }
-        if (request.completionMode != OpenConnectBrowserCompletionMode.COOKIE || expirationRequests.isEmpty()) {
-            activate(view)
+        if (expirationRequests.isEmpty()) {
+            loadCookieLogin(view)
             return
         }
         var remainingRequests = expirationRequests.size
         for ((url, cookie) in expirationRequests) {
             cookieManager.setCookie(url, cookie) {
-                if (state == State.ACTIVE && rootWebView === view && navigationStates.containsKey(view)) {
+                if (!finished) {
                     remainingRequests--
                     if (remainingRequests == 0) {
                         cookieManager.flush()
-                        activate(view)
+                        loadCookieLogin(view)
                     }
                 }
             }
         }
     }
 
-    private fun activate(view: WebView) {
-        if (state != State.ACTIVE || rootWebView !== view || !navigationStates.containsKey(view)) return
-        if (request.completionMode == OpenConnectBrowserCompletionMode.COOKIE) view.post(cookiePoller)
+    private fun loadCookieLogin(view: WebView) {
+        view.post(cookiePoller)
         view.loadUrl(request.url)
     }
 
@@ -312,20 +265,16 @@ internal class OpenConnectWebViewBrowser(
     }
 
     private fun handleNavigation(view: WebView, url: String, isForMainFrame: Boolean): Boolean {
-        if (state != State.ACTIVE || !navigationStates.containsKey(view)) return true
+        if (finished) return true
+        val navigation = navigationStates[view] ?: return true
         if (!isForMainFrame) return !isAllowedNavigationURL(url)
-        val navigation = navigationStates[view]
-        if (
-            navigation?.loading == false &&
-            request.completionMode == OpenConnectBrowserCompletionMode.COOKIE &&
-            captureCookies(navigation.lastURL)
-        ) {
+        if (request.hasCookies && !navigation.loading && captureCookies(navigation.lastURL)) {
             view.stopLoading()
             return true
         }
-        if (request.callbackURLPrefixes.any { it.isNotEmpty() && url.startsWith(it) }) {
+        if (request.hasCallback && request.callback.prefixes.any(url::startsWith)) {
             view.stopLoading()
-            complete(OpenConnectBrowserResultData(url, emptyList()))
+            complete(VPNBrowserResult(url, emptyList(), emptyList()))
             return true
         }
         if (!isAllowedNavigationURL(url)) {
@@ -333,88 +282,74 @@ internal class OpenConnectWebViewBrowser(
             fail(view.context.getString(R.string.endpoint_browser_navigation_failed, url))
             return true
         }
-        observeURL(url)
+        if (request.hasCookies) observeURL(url)
         return false
     }
 
     private fun pollCookies(view: WebView, url: String, generation: Int, attempt: Int) {
-        if (state != State.ACTIVE || navigationStates[view]?.generation != generation) return
-        val reachedFinalURL = url == request.finalURL
-        if (captureCookies(url, reachedFinalURL)) return
-        if (collectedCookies.isNotEmpty() && reachedFinalURL) {
-            complete(OpenConnectBrowserResultData(url, collectedCookies.values.toList()))
-            return
-        }
-        if (reachedFinalURL && attempt >= FINAL_COOKIE_RETRY_COUNT) {
+        if (finished || navigationStates[view]?.generation != generation) return
+        val reachedFinalURL = request.cookies.finalURL.isNotEmpty() && url == request.cookies.finalURL
+        if (captureCookies(url, includeObserved = reachedFinalURL) || !reachedFinalURL) return
+        if (attempt >= FINAL_COOKIE_RETRY_COUNT) {
             fail(missingCookieMessage)
             return
         }
-        if (!reachedFinalURL) return
         view.postDelayed(
             { pollCookies(view, url, generation, attempt + 1) },
             COOKIE_POLL_DELAY_MILLIS,
         )
     }
 
-    private fun complete(result: OpenConnectBrowserResultData) {
-        if (state != State.ACTIVE) return
-        state = State.COMPLETING
+    private fun complete(result: VPNBrowserResult) {
+        if (finished) return
+        finished = true
         onResult(result)
     }
 
-    private fun captureCookies(url: String?, rebuild: Boolean = false): Boolean {
+    private fun captureCookies(url: String?, includeObserved: Boolean = false): Boolean {
         if (url.isNullOrEmpty()) return false
-        val cookies = if (rebuild) {
-            buildList {
+        val challenge = request.cookies
+        val cookies = when {
+            challenge.finalURL.isEmpty() -> requestedCookies(request.url)
+            includeObserved -> buildList {
                 val snapshotURLs = linkedSetOf(url)
                 snapshotURLs.addAll(observedURLs.toList().asReversed())
                 for (snapshotURL in snapshotURLs) {
                     addAll(requestedCookies(snapshotURL))
                 }
             }
-        } else {
-            requestedCookies(url)
+            else -> requestedCookies(url)
         }
-        for (name in request.earlyCookieNames) {
-            val cookie = cookies.firstOrNull { it.name == name && it.value.isNotEmpty() } ?: continue
-            complete(OpenConnectBrowserResultData("", listOf(cookie)))
+        for (name in challenge.earlyNames) {
+            val cookie = cookies.firstOrNull { it.name == name } ?: continue
+            complete(VPNBrowserResult("", listOf(cookie), emptyList()))
             return true
         }
-        if (rebuild) collectedCookies.clear()
-        for (name in request.cookieNames) {
-            val cookie = cookies.firstOrNull { it.name == name && it.value.isNotEmpty() } ?: continue
-            collectedCookies[name] = cookie
+        if (challenge.finalURL.isNotEmpty() && url != challenge.finalURL) return false
+        val result = challenge.names.map { name ->
+            cookies.firstOrNull { it.name == name } ?: return false
         }
-        return false
+        complete(VPNBrowserResult(challenge.finalURL, result, emptyList()))
+        return true
     }
 
-    private fun requestedCookies(url: String): List<OpenConnectBrowserCookieData> {
-        val requestedNames = (request.cookieNames + request.earlyCookieNames).toSet()
-        return cookieManager?.getCookie(url)
+    private fun requestedCookies(url: String): List<VPNBrowserCookie> {
+        return cookieManager.getCookie(url)
             .orEmpty()
             .split(';')
             .mapNotNull { entry ->
                 val separator = entry.indexOf('=')
-                if (separator <= 0) return@mapNotNull null
+                if (separator <= 0 || separator == entry.lastIndex) return@mapNotNull null
                 val name = entry.substring(0, separator).trim()
                 if (name !in requestedNames) return@mapNotNull null
-                OpenConnectBrowserCookieData(name, entry.substring(separator + 1))
+                VPNBrowserCookie(name, entry.substring(separator + 1))
             }
     }
 
     private fun observeURL(url: String) {
-        val parsedURL = Uri.parse(url)
-        if (
-            (!parsedURL.scheme.equals("http", ignoreCase = true) && !parsedURL.scheme.equals("https", ignoreCase = true)) ||
-            parsedURL.host == null
-        ) {
-            return
-        }
+        if (request.cookies.finalURL.isEmpty() || !isHTTPURL(url)) return
         observedURLs.remove(url)
         observedURLs.add(url)
-        while (observedURLs.size > MAXIMUM_OBSERVED_URL_COUNT) {
-            observedURLs.remove(observedURLs.first())
-        }
     }
 
     private fun isAllowedNavigationURL(url: String): Boolean {
@@ -427,8 +362,8 @@ internal class OpenConnectWebViewBrowser(
     }
 
     private fun fail(message: String) {
-        if (state == State.COMPLETING || state == State.CLOSED) return
-        state = State.CLOSED
+        if (finished) return
+        finished = true
         onError(message)
     }
 }

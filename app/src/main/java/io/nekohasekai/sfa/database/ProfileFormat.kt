@@ -1,6 +1,8 @@
 package io.nekohasekai.sfa.database
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.parseUINodes
+import io.nekohasekai.libbox.formatConfig
+import io.nekohasekai.libbox.checkConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -44,9 +46,9 @@ internal object ProfileFormat {
 
     fun classify(raw: String): Result = classify(
         raw = raw,
-        formatConfig = { Libbox.formatConfig(it).value },
-        checkConfig = { Libbox.checkConfig(it) },
-        parseNodes = { Libbox.parseUINodes(it).value },
+        formatConfig = { formatConfig(it) },
+        checkConfig = { checkConfig(it) },
+        parseNodes = { parseUINodes(it) },
     )
 
     internal fun classify(

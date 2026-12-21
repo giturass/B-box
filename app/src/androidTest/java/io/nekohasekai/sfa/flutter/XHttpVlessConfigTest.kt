@@ -2,7 +2,7 @@ package io.nekohasekai.sfa.flutter
 
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.*
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -44,9 +44,9 @@ class XHttpVlessConfigTest {
         .apply { if (inbound != null) put("inbounds", JSONArray().put(inbound)) }.toString()
 
     private fun checked(content: String): JSONObject {
-        Libbox.checkConfig(content)
-        val formatted = Libbox.formatConfig(content).value
-        Libbox.checkConfig(formatted)
+        checkConfig(content)
+        val formatted = formatConfig(content)
+        checkConfig(formatted)
         return JSONObject(formatted)
     }
 
@@ -122,7 +122,7 @@ class XHttpVlessConfigTest {
             transport().put("xmux", JSONObject().put("max_connections", 2).put("max_concurrency", 3)),
             transport("stream-one").put("download_settings", JSONObject().put("path", "/download")),
         )) {
-            assertTrue("Invalid XHTTP configuration was accepted", runCatching { Libbox.checkConfig(configuration(outbound(transport))) }.isFailure)
+            assertTrue("Invalid XHTTP configuration was accepted", runCatching { checkConfig(configuration(outbound(transport))) }.isFailure)
         }
         val key = VlessEncryptionTestKeys.rawX25519()
         for (encryption in listOf(
@@ -131,7 +131,7 @@ class XHttpVlessConfigTest {
             "mlkem768x25519plus.invalid-mode.0rtt.$key",
             "unsupported.native.0rtt.$key",
         )) {
-            val failure = runCatching { Libbox.checkConfig(configuration(outbound().put("encryption", encryption))) }.exceptionOrNull()
+            val failure = runCatching { checkConfig(configuration(outbound().put("encryption", encryption))) }.exceptionOrNull()
             assertTrue("Invalid VLESS encryption was accepted", failure != null)
             assertTrue("VLESS encryption error exposed the key", !failure!!.message.orEmpty().contains(key))
         }
@@ -142,7 +142,7 @@ class XHttpVlessConfigTest {
         )) {
             val inbound = JSONObject().put("type", "vless").put("listen", "127.0.0.1").put("listen_port", 0)
                 .put("users", JSONArray().put(JSONObject().put("uuid", uuid))).put("decryption", decryption)
-            val failure = runCatching { Libbox.checkConfig(configuration(outbound(), inbound)) }.exceptionOrNull()
+            val failure = runCatching { checkConfig(configuration(outbound(), inbound)) }.exceptionOrNull()
             assertTrue("Invalid VLESS decryption was accepted", failure != null)
             assertTrue("VLESS decryption error exposed the key", !failure!!.message.orEmpty().contains(key))
         }

@@ -93,9 +93,10 @@ internal class BoxRuleSets<T>(
 internal data class RuleSetUpdateProfile(val request: RuleSetUpdateRequest, val session: Long, val config: BoxService.DashboardConfig)
 
 private class LibboxRuleSetUpdateTask(private val task: UIRuleSetUpdateTask) : RuleSetUpdateTask {
+    private val lifecycle = LibboxTaskLifecycle(task, task::goClose, task::join)
     override fun run() = task.run()
-    override fun close() = task.close()
-    override fun join() = task.join()
+    override fun close() = lifecycle.close()
+    override fun join() = lifecycle.join()
 }
 
 internal suspend fun prepareProfileRuleSetUpdate(
@@ -121,13 +122,15 @@ internal suspend fun prepareProfileRuleSetUpdate(
             }
             CommandTarget.requireLocalSession(session)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val task = LibboxRuleSetUpdateTask(config.server.newUIRuleSetUpdateTask(request.tag))
+            val task = LibboxRuleSetUpdateTask(checkNotNull(config.server.newUIRuleSetUpdateTask(request.tag)))
             try {
                 created(task)
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 RuleSetUpdateProfile(request, session, config)
             } catch (failure: Exception) {
-                task.close()
+                try { task.close() } finally {
+                    withContext(NonCancellable + Dispatchers.IO) { task.join() }
+                }
                 throw failure
             }
         }

@@ -1,8 +1,6 @@
 package io.nekohasekai.sfa.flutter
 
 import io.nekohasekai.sfa.Application
-import io.nekohasekai.sfa.backend.tools.OpenConnectBrowserCookieData
-import io.nekohasekai.sfa.backend.tools.OpenConnectBrowserResultData
 import io.nekohasekai.sfa.flutter.ipc.BackendSession
 import io.nekohasekai.sfa.flutter.ipc.IpcPayload
 import io.nekohasekai.sfa.vendor.PackageQueryManager
@@ -48,17 +46,12 @@ internal class BoxBackend(private val session: BackendSession) : Closeable {
             "ui.installerPermission" -> if (args == true) BoxUpdates.permissionGranted()
             "ui.error" -> bridge.reportError(args as? String ?: "Android UI operation failed")
             "permission.shizuku" -> return PackageQueryManager.requestShizukuPermission()
-            "browser.request" -> return bridge.browserRequest(string("endpoint"), string("challenge"))
-            "browser.submit" -> {
-                val cookies = (values["cookies"] as? List<*>).orEmpty().map {
-                    val cookie = it as? Map<*, *> ?: error("Invalid browser cookie")
-                    OpenConnectBrowserCookieData(cookie["name"] as? String ?: error("Missing cookie name"),
-                        cookie["value"] as? String ?: error("Missing cookie value"))
-                }
-                bridge.submitBrowserResult(string("endpoint"), string("challenge"),
-                    OpenConnectBrowserResultData(string("finalURL"), cookies))
+            "browser.request" -> return bridge.browserRequest(vpnAuthTarget(values["target"]))
+            "browser.submit" -> bridge.submitBrowserResult(vpnAuthTarget(values["target"]), vpnBrowserResult(values))
+            "browser.dismiss" -> {
+                val target = vpnAuthTarget(values["target"])
+                bridge.emit("browserComplete", mapOf("id" to target.challengeID, "target" to target.toWire(), "success" to false))
             }
-            "browser.dismiss" -> bridge.emit("browserComplete", mapOf("id" to string("challenge"), "success" to false))
             else -> error("Unknown UI host operation: $method")
         }
         return null

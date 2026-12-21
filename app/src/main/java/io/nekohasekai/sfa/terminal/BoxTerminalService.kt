@@ -1,5 +1,6 @@
 package io.nekohasekai.sfa.terminal
 
+import io.github.sagernet.libghostty.extras.GhosttyCustomConfig
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder

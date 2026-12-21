@@ -21,7 +21,7 @@ import androidx.work.impl.model.generationalId
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.util.concurrent.ListenableFuture
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.*
 import io.nekohasekai.libbox.OutboundGroup
 import io.nekohasekai.libbox.UIScriptTask
 import io.nekohasekai.sfa.Application
@@ -219,8 +219,8 @@ class ProfileRecoveryTest {
                         .put("mitm", JSONObject().put("enabled", true).put("hosts", JSONArray().put("offline.test")))).toString()
                     profiles.writeContent(id, config, BoxProfiles.revision(profiles.read(id)))
                     assertEquals(Status.Started, activity.serviceStatus.value)
-                    assertTrue(JSONObject(Libbox.readUICaptureStatus()).getBoolean("rewriteActive"))
-                    assertFalse(JSONObject(Libbox.readUICaptureStatus()).getBoolean("active"))
+                    assertTrue(JSONObject(readUICaptureStatus()).getBoolean("rewriteActive"))
+                    assertFalse(JSONObject(readUICaptureStatus()).getBoolean("active"))
                     val static = request("offline.test", 443, "/static", true)
                     assertTrue(static.startsWith("HTTP/1.1 201"))
                     assertTrue(static.endsWith("local-response"))
@@ -253,9 +253,9 @@ class ProfileRecoveryTest {
                     assertEquals(0, origin.requests.get())
 
                     val captures = File(activity.noBackupFilesDir, "http-debug/captures")
-                    Libbox.openUICapture(captures.absolutePath)
-                    Libbox.clearUICapture()
-                    BoxService.dashboardServer!!.startUICapture(captures.absolutePath, "{}", "", null)
+                    openUICapture(captures.absolutePath)
+                    clearUICapture()
+                    BoxService.dashboardServer!!.startUICapture(captures.absolutePath, "{}")
                     assertTrue(request("source.test", 80, "/remote", false).contains("\"message\":\"script\""))
                     assertEquals(1, origin.requests.get())
                     // Header changes and cross-domain mapping affect the actual
@@ -276,9 +276,9 @@ class ProfileRecoveryTest {
                     assertTrue(wrongType.contains("Content-Type: text/plain", ignoreCase = true))
                     assertTrue(wrongType.endsWith("old"))
                     assertEquals(2, origin.requests.get())
-                    Libbox.stopUICapture()
-                    assertTrue(JSONObject(Libbox.readUICaptureStatus()).getBoolean("rewriteActive"))
-                    assertFalse(JSONObject(Libbox.readUICaptureStatus()).getBoolean("active"))
+                    stopUICapture()
+                    assertTrue(JSONObject(readUICaptureStatus()).getBoolean("rewriteActive"))
+                    assertFalse(JSONObject(readUICaptureStatus()).getBoolean("active"))
                     assertTrue(request("offline.test", 443, "/static", true).endsWith("local-response"))
                     assertTrue(runCatching { authority.generate(authority.snapshot()["revision"] as String) }.isFailure)
 
@@ -289,15 +289,15 @@ class ProfileRecoveryTest {
                         assertTrue(runCatching { profiles.writeContent(id, invalid, BoxProfiles.revision(profiles.read(id))) }.isFailure)
                         assertEquals(config, profiles.read(id))
                         assertEquals(Status.Started, activity.serviceStatus.value)
-                        assertTrue(JSONObject(Libbox.readUICaptureStatus()).getBoolean("rewriteActive"))
+                        assertTrue(JSONObject(readUICaptureStatus()).getBoolean("rewriteActive"))
                         assertTrue(request("offline.test", 443, "/dynamic", true).endsWith("script-mock"))
                         assertTrue(request("offline.test", 443, "/file", true).endsWith("""{"message":"fresh-jq"}"""))
                     }
                     profiles.writeContent(id, "{}", BoxProfiles.revision(profiles.read(id)))
-                    assertFalse(JSONObject(Libbox.readUICaptureStatus()).getBoolean("rewriteActive"))
+                    assertFalse(JSONObject(readUICaptureStatus()).getBoolean("rewriteActive"))
                 }
             } catch (error: Exception) {
-                throw AssertionError("Profile HTTP rewrite failed: ${Libbox.readUICaptureStatus()}", error)
+                throw AssertionError("Profile HTTP rewrite failed: ${readUICaptureStatus()}", error)
             } finally {
                 withContext(Dispatchers.Main) { activity.stopService() }
                 withTimeout(15_000) { activity.serviceStatus.first { it == Status.Stopped } }
@@ -343,16 +343,16 @@ class ProfileRecoveryTest {
                     if (raw) {
                         // This mode reuses the previous profile. A no-op write
                         // keeps recording active, so end that session explicitly.
-                        assertTrue(JSONObject(Libbox.readUICaptureStatus()).getBoolean("active"))
-                        Libbox.stopUICapture()
+                        assertTrue(JSONObject(readUICaptureStatus()).getBoolean("active"))
+                        stopUICapture()
                     }
-                    assertFalse(JSONObject(Libbox.readUICaptureStatus()).getBoolean("active"))
+                    assertFalse(JSONObject(readUICaptureStatus()).getBoolean("active"))
                     val captures = File(activity.noBackupFilesDir, "http-debug/captures")
-                    Libbox.openUICapture(captures.absolutePath)
-                    Libbox.clearUICapture()
+                    openUICapture(captures.absolutePath)
+                    clearUICapture()
                     BoxService.dashboardServer!!.startUICapture(captures.absolutePath,
-                        """{"version":3,"ports":[$originPort,$tcpOriginPort]}""", "", null)
-                    assertTrue(JSONObject(Libbox.readUICaptureStatus()).getBoolean("active"))
+                        """{"version":3,"ports":[$originPort,$tcpOriginPort]}""")
+                    assertTrue(JSONObject(readUICaptureStatus()).getBoolean("active"))
 
                     // Call the generated AAR binding while its real service
                     // engine is active, rather than replacing it with JVM fakes.
@@ -362,7 +362,7 @@ class ProfileRecoveryTest {
                         assertTrue("Expected JNI failure containing '$expected', got $failure",
                             failure?.message.orEmpty().contains(expected))
                     }
-                    val injection = Libbox.newUICaptureInjectTask()
+                    val injection = checkNotNull(newUICaptureInjectTask())
                     try {
                         bindingFailure("stream is no longer active") {
                             injection.inject(absentStream, "client", 0, "AAH/")
@@ -370,21 +370,21 @@ class ProfileRecoveryTest {
                         bindingFailure("stream injection task has already been used") {
                             injection.inject(absentStream, "server", 2, "AAH/")
                         }
-                    } finally { injection.close() }
-                    val malformedInjection = Libbox.newUICaptureInjectTask()
+                    } finally { try { injection.goClose() } finally { injection.close() } }
+                    val malformedInjection = checkNotNull(newUICaptureInjectTask())
                     try {
                         bindingFailure("stream injection data must be valid Base64") {
                             malformedInjection.inject(absentStream, "client", 1, "invalid!")
                         }
-                    } finally { malformedInjection.close() }
-                    val cancelledInjection = Libbox.newUICaptureInjectTask()
+                    } finally { try { malformedInjection.goClose() } finally { malformedInjection.close() } }
+                    val cancelledInjection = checkNotNull(newUICaptureInjectTask())
                     try {
-                        cancelledInjection.close()
-                        cancelledInjection.close()
+                        cancelledInjection.goClose()
+                        cancelledInjection.goClose()
                         bindingFailure("context canceled") {
                             cancelledInjection.inject(absentStream, "server", 2, "AAH/")
                         }
-                    } finally { cancelledInjection.close() }
+                    } finally { try { cancelledInjection.goClose() } finally { cancelledInjection.close() } }
 
                     val trustStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setCertificateEntry("mitm", certificate) }
                     val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trustStore) }
@@ -428,46 +428,46 @@ class ProfileRecoveryTest {
                     val detail = withTimeout(5_000) {
                         var result: JSONObject? = null
                         while (result == null) {
-                            val items = JSONObject(Libbox.listUICapture(10, "origin.test")).getJSONArray("items")
+                            val items = JSONObject(listUICapture(10, "origin.test")).getJSONArray("items")
                             if (items.length() == 1 && items.getJSONObject(0).getBoolean("complete")) {
-                                result = JSONObject(Libbox.readUICapture(items.getJSONObject(0).getString("id")))
+                                result = JSONObject(readUICapture(items.getJSONObject(0).getString("id")))
                             } else delay(20)
                         }
                         checkNotNull(result)
                     }
                     val metadata = detail.getJSONObject("metadata")
-                    val bodyPage = JSONObject(Libbox.readUICaptureBody(detail.getString("id"), true, 0, false))
+                    val bodyPage = JSONObject(readUICaptureBody(detail.getString("id"), true, 0, false))
                     assertEquals(detail.getJSONObject("responsePreview").getString("text"), bodyPage.getString("text"))
                     assertFalse(bodyPage.getBoolean("hasMore"))
                     assertFalse(detail.has("requestBody"))
                     assertFalse(detail.has("responseBody"))
-                    val summary = JSONObject(Libbox.listUICapture(10, "origin.test")).getJSONArray("items").getJSONObject(0)
+                    val summary = JSONObject(listUICapture(10, "origin.test")).getJSONArray("items").getJSONObject(0)
                     assertEquals(metadata.optString("connectionId"), summary.optString("connectionId"))
                     assertEquals(metadata.getString("outbound"), summary.getString("outbound"))
                     assertEquals(detail.getJSONObject("request").getLong("bodyBytes"), summary.getLong("requestBytes"))
                     assertEquals(detail.getJSONObject("response").getLong("bodyBytes"), summary.getLong("responseBytes"))
                     val pageQuery = JSONObject().put("limit", 1).put("query", "origin.test")
-                    val firstPage = JSONObject(Libbox.queryUICapture(pageQuery.toString()))
+                    val firstPage = JSONObject(queryUICapture(pageQuery.toString()))
                     assertEquals(detail.getString("id"), firstPage.getJSONArray("ids").getString(0))
                     assertEquals(1, firstPage.getJSONArray("items").length())
                     assertFalse(firstPage.getBoolean("hasMore"))
                     pageQuery.put("known", firstPage.getJSONObject("versions"))
-                    assertEquals(0, JSONObject(Libbox.queryUICapture(pageQuery.toString())).getJSONArray("items").length())
-                    val querySelection = Libbox.selectUICaptureHAR(pageQuery.toString())
+                    assertEquals(0, JSONObject(queryUICapture(pageQuery.toString())).getJSONArray("items").length())
+                    val querySelection = selectUICaptureHAR(pageQuery.toString())
                     assertEquals(if (raw) 0 else 1, JSONArray(querySelection).length())
                     val har = File.createTempFile("activity-selection-", ".har", activity.cacheDir)
                     try {
-                        Libbox.exportUICaptureHARSelection(har.absolutePath, querySelection)
+                        exportUICaptureHARSelection(har.absolutePath, querySelection)
                         assertEquals(if (raw) 0 else 1, JSONObject(har.readText()).getJSONObject("log").getJSONArray("entries").length())
-                        Libbox.exportUICaptureHARSelection(har.absolutePath, JSONArray().put(detail.getString("id")).toString())
+                        exportUICaptureHARSelection(har.absolutePath, JSONArray().put(detail.getString("id")).toString())
                         assertEquals(if (raw) 0 else 1, JSONObject(har.readText()).getJSONObject("log").getJSONArray("entries").length())
-                        Libbox.exportUICaptureHARSelection(har.absolutePath, "[]")
+                        exportUICaptureHARSelection(har.absolutePath, "[]")
                         assertEquals(0, JSONObject(har.readText()).getJSONObject("log").getJSONArray("entries").length())
                         if (raw) {
-                            assertTrue(runCatching { Libbox.exportUICaptureCurlFile(har.absolutePath, detail.getString("id")) }.isFailure)
+                            assertTrue(runCatching { exportUICaptureCurlFile(har.absolutePath, detail.getString("id")) }.isFailure)
                         } else {
-                            Libbox.exportUICaptureCurlFile(har.absolutePath, detail.getString("id"))
-                            assertEquals(Libbox.exportUICaptureCurl(detail.getString("id")), har.readText())
+                            exportUICaptureCurlFile(har.absolutePath, detail.getString("id"))
+                            assertEquals(exportUICaptureCurl(detail.getString("id")), har.readText())
                         }
                     } finally { har.delete() }
                     assertEquals("MITM", metadata.getString("captureSource"))
@@ -485,20 +485,20 @@ class ProfileRecoveryTest {
                             assertEquals("base64", preview.getString("encoding"))
                             assertArrayEquals(expected, android.util.Base64.decode(preview.getString("text"), android.util.Base64.DEFAULT))
                         }
-                        assertTrue(runCatching { Libbox.exportUICaptureCurl(detail.getString("id")) }.isFailure)
+                        assertTrue(runCatching { exportUICaptureCurl(detail.getString("id")) }.isFailure)
                     } else {
                         assertTrue(detail.getJSONObject("responsePreview").getString("text").contains("through-original-route"))
                         val headers = detail.getJSONObject("response").getJSONArray("headers")
                         assertEquals(2, (0 until headers.length()).count { headers.getJSONObject(it).getString("name").equals("Set-Cookie", true) })
-                        assertTrue(Libbox.exportUICaptureCurl(detail.getString("id")).contains("origin.test:$port"))
+                        assertTrue(exportUICaptureCurl(detail.getString("id")).contains("origin.test:$port"))
                     }
                 }
                 profiles.writeContent(id, "{}", BoxProfiles.revision(profiles.read(id)))
-                assertFalse(JSONObject(Libbox.readUICaptureStatus()).getBoolean("active"))
+                assertFalse(JSONObject(readUICaptureStatus()).getBoolean("active"))
             } catch (error: Exception) {
-                throw AssertionError("Android routed MITM failed: ${Libbox.readUICaptureStatus()}", error)
+                throw AssertionError("Android routed MITM failed: ${readUICaptureStatus()}", error)
             } finally {
-                Libbox.stopUICapture()
+                stopUICapture()
                 withContext(Dispatchers.Main) { activity.stopService() }
                 withTimeout(15_000) { activity.serviceStatus.first { it == Status.Stopped } }
                 alias?.let { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(it) }; File(directory, "mitm-authority.json").delete() }
@@ -588,9 +588,9 @@ class ProfileRecoveryTest {
             while (!storage.isFile || JSONObject(storage.readText()).getJSONObject("values").optString(key).toIntOrNull() != count) delay(10)
         }
         fun finishTask(task: UIScriptTask): JSONObject {
-            try { return JSONObject(task.run()) } finally { task.close(); task.join() }
+            try { return JSONObject(task.run()) } finally { try { task.goClose(); task.join() } finally { task.close() } }
         }
-        fun run(type: String, index: Int) = finishTask(BoxService.dashboardServer!!.newUIScriptTask(type, index))
+        fun run(type: String, index: Int) = finishTask(checkNotNull(BoxService.dashboardServer!!.newUIScriptTask(type, index)))
         suspend fun eventAfterAutomatic(index: Int): JSONObject = withTimeout(5_000) {
             var task: UIScriptTask? = null
             while (task == null) {
@@ -630,7 +630,7 @@ class ProfileRecoveryTest {
             // this lock before applyProfile would block its service-mode preflight
             // instead of the native handler's profile read. Status stays Started.
             ProfileContent.snapshotMutex.lock()
-            val reloading = async(Dispatchers.IO) { Libbox.newStandaloneCommandClient().serviceReload() }
+            val reloading = async(Dispatchers.IO) { CommandTarget.ownedStandaloneClient().use { it.serviceReload() } }
             try {
                 withTimeout(5_000) { BoxService.processingApplying.first { it } }
                 assertEquals(Status.Started, BoxService.currentStatus)
@@ -665,15 +665,15 @@ class ProfileRecoveryTest {
                 assertFalse(created)
             } finally { CommandTarget.setRemoteServer(null) }
 
-            val waiting = BoxService.dashboardServer!!.newUIScriptTask("generic", 3)
+            val waiting = checkNotNull(BoxService.dashboardServer!!.newUIScriptTask("generic", 3))
             val stopped = async(Dispatchers.IO) { JSONObject(waiting.run()) }
             try {
                 awaitCount("waiting", 1)
-                waiting.close()
+                waiting.goClose()
                 val cancelled = withTimeout(5_000) { stopped.await() }
                 assertEquals("null", cancelled.getString("result"))
                 assertTrue(cancelled.getString("error").contains("cancel"))
-            } finally { waiting.close(); waiting.join() }
+            } finally { try { waiting.goClose(); waiting.join() } finally { waiting.close() } }
             assertEquals(Status.Started, activity.serviceStatus.value)
             assertEquals(config, profiles.read(id))
         } finally {
@@ -697,7 +697,7 @@ class ProfileRecoveryTest {
                         .put("argument", "http://cron.test:$originPort/profile.json").put("source", script)
                 )))).toString()
                 profiles.writeContent(id, config, BoxProfiles.revision(profiles.read(id)))
-                val state = JSONObject(Libbox.readUICaptureStatus())
+                val state = JSONObject(readUICaptureStatus())
                 assertTrue(state.getBoolean("scriptsActive"))
                 assertFalse(state.getBoolean("rewriteActive"))
                 assertFalse(state.getBoolean("mitmActive"))
@@ -705,9 +705,9 @@ class ProfileRecoveryTest {
                 withTimeout(10_000) { while (origin.requests.get() == 0) delay(50) }
                 val before = origin.requests.get()
                 assertTrue(before > 0)
-                BoxService.dashboardServer!!.startUICapture(File(activity.noBackupFilesDir, "http-debug/captures").absolutePath, "{}", "", null)
-                Libbox.stopUICapture()
-                assertTrue(JSONObject(Libbox.readUICaptureStatus()).getBoolean("scriptsActive"))
+                BoxService.dashboardServer!!.startUICapture(File(activity.noBackupFilesDir, "http-debug/captures").absolutePath, "{}")
+                stopUICapture()
+                assertTrue(JSONObject(readUICaptureStatus()).getBoolean("scriptsActive"))
                 withTimeout(5_000) { while (origin.requests.get() <= before) delay(50) }
                 val invalid = JSONObject(config).apply {
                     getJSONObject("experimental").getJSONObject("scripts").getJSONArray("cron").getJSONObject(0).put("cron", "invalid")
@@ -716,7 +716,7 @@ class ProfileRecoveryTest {
                 assertEquals(Status.Started, activity.serviceStatus.value)
                 assertEquals(config, profiles.read(id))
                 profiles.writeContent(id, "{}", BoxProfiles.revision(profiles.read(id)))
-                assertFalse(JSONObject(Libbox.readUICaptureStatus()).getBoolean("scriptsActive"))
+                assertFalse(JSONObject(readUICaptureStatus()).getBoolean("scriptsActive"))
                 val stopped = origin.requests.get()
                 delay(1500)
                 assertEquals(stopped, origin.requests.get())
@@ -778,7 +778,7 @@ class ProfileRecoveryTest {
                 // namespace must still serve the cached value without networking.
                 rule.put("name", "renamed rule")
                 profiles.writeContent(id, config.toString(), BoxProfiles.revision(profiles.read(id)))
-                Libbox.clearUICapture()
+                clearUICapture()
                 assertTrue(request().endsWith("api-value"))
                 assertEquals(1, origin.requests.get())
 
@@ -848,10 +848,10 @@ class ProfileRecoveryTest {
             assertFalse((reloaded["config"] as Map<*, *>).containsKey("https"))
             assertEquals(true, (reloaded["config"] as Map<*, *>)["extractHosts"])
             val profile = """{"log":{"level":"warn"},"experimental":{"http_debug":{"scripts":[]},"cache_file":{"enabled":true}}}"""
-            val cleaned = Libbox.removeUIRetiredCaptureOptions(profile)
+            val cleaned = removeUIRetiredCaptureOptions(profile)
             assertFalse(cleaned.contains("http_debug"))
             assertTrue(cleaned.contains("cache_file"))
-            Libbox.checkConfig(cleaned)
+            checkConfig(cleaned)
         } finally { directory.deleteRecursively() }
     }
 
@@ -891,17 +891,17 @@ class ProfileRecoveryTest {
 
     @Test fun binarySubscriptionsKeepTheirMetadata() = runBlocking(Dispatchers.IO) {
         Application.application.setupLibbox()
-        val binary = io.nekohasekai.libbox.ProfileContent().apply {
-            name = "Imported subscription"
-            type = Libbox.ProfileTypeRemote
-            config = "{}"
-            remotePath = "https://example.com/profile.json"
-            autoUpdate = true
-            autoUpdateInterval = 120
-            lastUpdated = 1_700_000_000_000L
-        }
+        val binary = io.nekohasekai.libbox.ProfileContent(
+            name = "Imported subscription",
+            type = ProfileTypeRemote,
+            config = "{}",
+            remotePath = "https://example.com/profile.json",
+            autoUpdate = true,
+            autoUpdateInterval = 120,
+            lastUpdated = 1_700_000_000_000L,
+        )
         val profiles = BoxProfiles {}
-        val decoded = profiles.decode(binary.encode(), "import.bpf")
+        val decoded = profiles.decode(encodeProfileContent(binary), "import.bpf")
         assertEquals(true, decoded["remote"])
         assertEquals(binary.remotePath, decoded["url"])
         assertEquals(true, decoded["autoUpdate"])
@@ -980,7 +980,7 @@ class ProfileRecoveryTest {
             assertTrue(profiles.get(default).typed.isDefault)
             assertEquals("", profiles.get(default).typed.remoteURL)
             val content = profiles.read(default)
-            Libbox.checkConfig(content)
+            checkConfig(content)
             assertEquals("mozilla", configuration(content).getJSONObject("certificate").getString("store"))
             val original = profiles.get(default)
             val originalName = original.name
@@ -1139,7 +1139,7 @@ class ProfileRecoveryTest {
             val saved = profiles.read(other)
             assertEquals(saved, result["content"])
             assertEquals(BoxProfiles.revision(saved), result["revision"])
-            assertEquals(Libbox.formatConfig(saved).value, result["formatted"])
+            assertEquals(formatConfig(saved), result["formatted"])
             val renamed = configuration(saved)
             assertEquals(listOf("renamed-first", "second", "endpoint"), strings(outbound(renamed, "proxy").getJSONArray("outbounds")))
             assertEquals("renamed-first", outbound(renamed, "proxy").getString("default"))
@@ -1188,7 +1188,7 @@ class ProfileRecoveryTest {
             val finalConfig = configuration(profiles.read(other))
             assertEquals(listOf("renamed-first"), strings(outbound(finalConfig, "renamed-proxy").getJSONArray("outbounds")))
             assertEquals(0, finalConfig.optJSONArray("endpoints")?.length() ?: 0)
-            Libbox.checkConfig(profiles.read(other))
+            checkConfig(profiles.read(other))
             assertEquals(selectedContent, profiles.read(id))
             assertEquals(id, Settings.selectedProfile)
             assertEquals(Status.Started, activity.serviceStatus.value)
@@ -1242,7 +1242,7 @@ class ProfileRecoveryTest {
     @Test fun networkEntryRemovalRestoresTheLocalTemplateAutomaticGroup() = withRunningProfile { activity, profiles, id ->
         withContext(Dispatchers.Main) { activity.stopService() }
         withTimeout(15_000) { activity.serviceStatus.first { it == Status.Stopped } }
-        val template = Libbox.addUIConfigNodes(Libbox.getUIDefaultConfig().value,
+        val template = addUIConfigNodes(getUIDefaultConfig(),
             JSONObject(socksSubscription("only-node")).getJSONArray("outbounds").toString(), true).config
         val other = profiles.save(mapOf("name" to "Network removal template", "content" to template))
         try {
@@ -1253,7 +1253,7 @@ class ProfileRecoveryTest {
             assertEquals(1, auto.getJSONArray("outbounds").length())
             assertFalse(remaining.any { it.optString("tag") == "only-node" })
             assertFalse(profiles.get(other).typed.isDefault)
-            Libbox.checkConfig(profiles.read(other))
+            checkConfig(profiles.read(other))
             assertEquals(id, Settings.selectedProfile)
             assertEquals(Status.Stopped, activity.serviceStatus.value)
         } finally { profiles.delete(other) }
@@ -1317,7 +1317,7 @@ class ProfileRecoveryTest {
             coroutineScope {
                 val selected = CompletableDeferred<String>()
                 val client = CommandClient(this, CommandClient.ConnectionType.Groups, object : CommandClient.Handler {
-                    override fun updateGroups(newGroups: MutableList<OutboundGroup>) {
+                    override fun updateGroups(newGroups: List<OutboundGroup>) {
                         newGroups.firstOrNull { it.tag == "proxy" }?.let { selected.complete(it.selected) }
                     }
                 }, localOnly = true)
@@ -1330,7 +1330,7 @@ class ProfileRecoveryTest {
             }
             assertTrue(rows(nodes.state()["groups"]).isEmpty())
             assertTrue(runCatching { nodes.select("proxy", "a", id, currentRevision) }.exceptionOrNull() is IllegalArgumentException)
-            Libbox.newStandaloneCommandClient().selectOutbound("proxy", "auto")
+            CommandTarget.ownedStandaloneClient().use { it.selectOutbound("proxy", "auto") }
             withContext(Dispatchers.Main) { activity.stopService() }
             withTimeout(15_000) { activity.serviceStatus.first { it == Status.Stopped } }
             assertEquals("auto", rows(nodes.state()["groups"]).first()["selected"])
@@ -1367,7 +1367,7 @@ class ProfileRecoveryTest {
                 assertEquals(0L, profiles.get(id).typed.lastUpdated.time)
                 // The structured editor uses formatted JSON without the ownership comment.
                 // Saving it must still keep added nodes during the next subscription refresh.
-                profiles.writeContent(id, JSONObject(Libbox.formatConfig(added).value).toString(), BoxProfiles.revision(added))
+                profiles.writeContent(id, JSONObject(formatConfig(added)).toString(), BoxProfiles.revision(added))
 
                 profiles.update(id)
                 var content = profiles.read(id)
@@ -1698,7 +1698,7 @@ class ProfileRecoveryTest {
                 profiles.select(fresh) { activity.serviceStatus.value }
                 suspend fun assertSaved(autoMembers: List<String>, sourceTags: List<String>?) {
                     val content = profiles.read(fresh)
-                    Libbox.checkConfig(content)
+                    checkConfig(content)
                     val saved = configuration(content)
                     val outbounds = configurationNodes(content)
                     fun members(tag: String): List<String> {
@@ -1775,7 +1775,7 @@ class ProfileRecoveryTest {
             withContext(Dispatchers.Main) { activity.applyProfile(recover = recover) }
         }
         for (remote in listOf(true, false)) {
-            val content = if (remote) Libbox.getUIDefaultConfig().value else configuration(Libbox.getUIDefaultConfig().value).apply {
+            val content = if (remote) getUIDefaultConfig() else configuration(getUIDefaultConfig()).apply {
                 getJSONObject("log").put("level", "warn")
             }.toString()
             val url = if (remote) "https://example.test/template.json" else ""
@@ -1789,7 +1789,7 @@ class ProfileRecoveryTest {
                     fresh, BoxProfiles.revision(profiles.read(fresh)))
                 assertEquals(1, (added["added"] as Number).toInt())
                 val savedContent = profiles.read(fresh)
-                Libbox.checkConfig(savedContent)
+                checkConfig(savedContent)
                 val saved = configuration(savedContent)
                 val outbounds = configurationNodes(savedContent)
                 val auto = outbounds.single { it.optString("tag") == "auto" }.getJSONArray("outbounds")
@@ -1874,7 +1874,7 @@ class ProfileRecoveryTest {
                 assertFalse(raw.contains("// b-box-local-nodes: "))
                 profiles.writeContent(fresh, raw, BoxProfiles.revision(profiles.read(fresh)))
                 val savedContent = profiles.read(fresh)
-                Libbox.checkConfig(savedContent)
+                checkConfig(savedContent)
                 val saved = configuration(savedContent)
                 assertEquals(listOf("local-node", "source-node", "raw-node"), strings(outbound(saved, "auto").getJSONArray("outbounds")))
                 assertEquals(explicitProxy, outbound(saved, "proxy").toString())
@@ -2594,7 +2594,7 @@ class ProfileRecoveryTest {
         assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED, activity.checkSelfPermission(permission))
         val before = profiles.get(id).typed.lastUpdated.time
         val config = """{"outbounds":[{"type":"direct","tag":"direct"}],"route":{"rules":[{"wifi_ssid":["B-box test network"],"action":"route","outbound":"direct"}]}}"""
-        Libbox.checkConfig(config)
+        checkConfig(config)
         val failure = runCatching { profiles.writeContent(id, config, BoxProfiles.revision("{}")) }.exceptionOrNull()
         assertNotNull("Missing location permission must fail a reload", failure)
         assertTrue(failure!!.message.orEmpty().contains("Location permission"))
@@ -3034,7 +3034,7 @@ class ProfileRecoveryTest {
         mapOf("profileId" to id, "profileRevision" to BoxProfiles.revision(profiles.read(id)),
             "name" to name, "url" to url, "autoUpdate" to autoUpdate, "interval" to 15)
 
-    private fun configuration(content: String): JSONObject = JSONObject(Libbox.formatConfig(content).value)
+    private fun configuration(content: String): JSONObject = JSONObject(formatConfig(content))
 
     private fun configurationNodes(content: String): List<JSONObject> {
         val nodes = configuration(content).optJSONArray("outbounds") ?: return emptyList()

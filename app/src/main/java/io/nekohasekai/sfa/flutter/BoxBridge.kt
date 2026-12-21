@@ -1,5 +1,12 @@
 package io.nekohasekai.sfa.flutter
 
+import io.nekohasekai.libbox.version
+import io.nekohasekai.libbox.parseRemoteProfileImportLink
+import io.nekohasekai.libbox.listUIScriptStorage
+import io.nekohasekai.libbox.formatConfig
+import io.nekohasekai.libbox.describeModule
+import io.nekohasekai.libbox.deleteUIScriptStorage
+import io.nekohasekai.libbox.clearUIScriptStorage
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -17,7 +24,6 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.BuildConfig
@@ -38,7 +44,6 @@ import io.nekohasekai.sfa.utils.AppLifecycleObserver
 import io.nekohasekai.sfa.utils.CommandClient
 import io.nekohasekai.sfa.utils.CommandTarget
 import io.nekohasekai.sfa.utils.HTTPClient
-import io.nekohasekai.sfa.ktx.unwrap
 import io.nekohasekai.sfa.utils.RemoteControlManager
 import io.nekohasekai.sfa.vendor.PackageQueryManager
 import io.nekohasekai.sfa.vendor.PerAppProxyScanner
@@ -336,16 +341,16 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         "scripts.cancel" -> scripts.cancel(args.string("requestId"))
         "scripts.storage.list" -> withContext(Dispatchers.IO) {
             require(!CommandTarget.isRemote) { "Script storage is only available for the local service" }
-            jsonValue(JSONArray(Libbox.listUIScriptStorage(scriptStorageRoot.absolutePath)))
+            jsonValue(JSONArray(listUIScriptStorage(scriptStorageRoot.absolutePath)))
         }
         "scripts.storage.delete" -> withContext(Dispatchers.IO) {
             require(!CommandTarget.isRemote) { "Script storage is only available for the local service" }
-            Libbox.deleteUIScriptStorage(scriptStorageRoot.absolutePath, args.string("namespace"), (args["key"] as? String).orEmpty())
+            deleteUIScriptStorage(scriptStorageRoot.absolutePath, args.string("namespace"), (args["key"] as? String).orEmpty())
             true
         }
         "scripts.storage.clear" -> withContext(Dispatchers.IO) {
             require(!CommandTarget.isRemote) { "Script storage is only available for the local service" }
-            Libbox.clearUIScriptStorage(scriptStorageRoot.absolutePath)
+            clearUIScriptStorage(scriptStorageRoot.absolutePath)
             true
         }
         else -> error("Unknown script operation")
@@ -403,7 +408,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                 BoxProfiles.validate(args.string("content"))
                 true
             }
-            "config.format" -> return withContext(Dispatchers.IO) { Libbox.formatConfig(args.string("content")).value }
+            "config.format" -> return withContext(Dispatchers.IO) { formatConfig(args.string("content")) }
             "document.save" -> return saveDocument(args.string("name"), args.string("content"))
             "share.text" -> {
                 val send = Intent(Intent.ACTION_SEND).apply {
@@ -444,7 +449,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         val preferenceValues = initialPreferences.await()
         mapOf(
             "version" to BuildConfig.VERSION_NAME,
-            "coreVersion" to Libbox.version(),
+            "coreVersion" to version(),
             "updates" to BoxUpdates.snapshot(),
             "systemAccentColor" to systemAccentColor(),
             "dashboard" to dashboard.uiState.value.toWire(),
@@ -510,7 +515,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             }
             "service.reload" -> operations.withLock {
                 if (CommandTarget.isRemote) {
-                    withContext(Dispatchers.IO) { CommandTarget.standaloneClient().serviceReload() }
+                    withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.serviceReload() } }
                 } else {
                     activity.applyProfile(args["restart"] == true)
                 }
@@ -594,9 +599,9 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             }
             "profiles.moduleFetch" -> {
                 val url = BoxProfiles.validateModuleUrl(args.string("url"))
-                HTTPClient.withTask { it.moduleGet(url, HTTPClient.userAgent).unwrap }
+                HTTPClient.withTask { it.moduleGet(url, HTTPClient.userAgent) }
             }
-            "profiles.moduleDescribe" -> withContext(Dispatchers.Default) { Libbox.describeModule(args.string("module")) }
+            "profiles.moduleDescribe" -> withContext(Dispatchers.Default) { describeModule(args.string("module")) }
             "profiles.moduleCheck" -> withContext(Dispatchers.IO) {
                 val checkIds = (args["checkIds"] as? List<*>)?.map { it as? String ?: error("Invalid module ID") }
                     ?: error("Missing module IDs to validate")
@@ -667,7 +672,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         val uri = Uri.parse(value)
         return when {
             uri.scheme == "sing-box" && uri.host == "import-remote-profile" -> {
-                val info = Libbox.parseRemoteProfileImportLink(value)
+                val info = parseRemoteProfileImportLink(value)
                 mapOf("name" to info.name, "url" to info.url)
             }
             uri.scheme == "http" || uri.scheme == "https" -> {
@@ -770,19 +775,19 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                     val group = groups.uiState.value.groups.firstOrNull { it.tag == name } ?: error("Group no longer exists")
                     require(group.selectable) { "This group is selected automatically by sing-box" }
                     require(group.items.any { it.tag == tag }) { "Node no longer exists" }
-                    withContext(Dispatchers.IO) { CommandTarget.standaloneClient().selectOutbound(group.tag, tag) }
+                    withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.selectOutbound(group.tag, tag) } }
                 }
             }
             "groups.test" -> withContext(Dispatchers.IO) {
                 val tag = args.string("tag")
                 val known = groups.uiState.value.groups.any { it.tag == tag || it.items.any { item -> item.tag == tag } }
                 require(known) { "Node no longer exists" }
-                CommandTarget.standaloneClient().urlTest(tag)
+                CommandTarget.useStandaloneClient { it.urlTest(tag) }
             }
             "mode.set" -> {
                 val mode = args.string("mode")
                 require(mode in dashboard.uiState.value.clashModes) { "This routing mode is not provided by the configuration" }
-                withContext(Dispatchers.IO) { CommandTarget.standaloneClient().setClashMode(mode) }
+                withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.setClashMode(mode) } }
             }
             "systemProxy.set" -> {
                 require(!CommandTarget.isRemote && dashboard.uiState.value.systemProxyVisible) { "System HTTP proxy is unavailable" }
@@ -802,8 +807,8 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                     connections.setVisible(visible)
                 }
             }
-            "connections.close" -> withContext(Dispatchers.IO) { CommandTarget.standaloneClient().closeConnection(args.string("id")) }
-            "connections.closeAll" -> withContext(Dispatchers.IO) { CommandTarget.standaloneClient().closeConnections() }
+            "connections.close" -> withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.closeConnection(args.string("id")) } }
+            "connections.closeAll" -> withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.closeConnections() } }
             else -> return toolBridge.invoke(method, args)
         }
         return null
@@ -1074,18 +1079,12 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         }
     }
 
-    internal fun submitBrowserResult(endpoint: String, challengeID: String, value: io.nekohasekai.sfa.backend.tools.OpenConnectBrowserResultData) {
+    internal fun submitBrowserResult(target: io.nekohasekai.libbox.VPNAuthTarget, value: io.nekohasekai.libbox.VPNBrowserResult) {
         scope.launch {
             try {
-                require(toolBridge.openConnect.endpoint(endpoint)?.authChallenge?.id == challengeID) { "Authentication request expired" }
-                // Keep this response on the session whose challenge was checked.
-                val client = CommandTarget.standaloneClient()
-                withContext(Dispatchers.IO) {
-                    val browserResult = Libbox.newOpenConnectBrowserResult(value.finalURL)
-                    value.cookies.forEach { browserResult.addCookie(it.name, it.value) }
-                    client.submitOpenConnectAuthResponse(endpoint, challengeID, Libbox.newOpenConnectBrowserAuthResponse(browserResult))
-                }
-                emit("browserComplete", mapOf("id" to challengeID, "success" to true))
+                require(toolBridge.vpn.challenge(target)?.hasBrowser == true) { "Authentication request expired" }
+                check(toolBridge.vpn.submitBrowserResponse(target, value)) { "Browser authentication submission failed" }
+                emit("browserComplete", mapOf("id" to target.challengeID, "target" to target.toWire(), "success" to true))
             } catch (e: Exception) { reportError(e.message ?: e.toString()) }
         }
     }
@@ -1110,11 +1109,11 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
 
     fun resume() { quiescing = false }
 
-    suspend fun browserRequest(endpoint: String, challengeID: String): Map<String, Any?> {
+    suspend fun browserRequest(target: io.nekohasekai.libbox.VPNAuthTarget): Map<String, Any?> {
         initialize.await()
-        val challenge = toolBridge.openConnect.endpoint(endpoint)?.authChallenge
-        require(challenge?.id == challengeID) { "Authentication request expired" }
-        return challenge?.browser?.toWire() ?: error("Browser request no longer exists")
+        val challenge = toolBridge.vpn.challenge(target)
+        require(challenge?.hasBrowser == true) { "Authentication request expired" }
+        return requireNotNull(challenge).browser.toWire()
     }
 
     internal fun emit(type: String, value: Any?) {

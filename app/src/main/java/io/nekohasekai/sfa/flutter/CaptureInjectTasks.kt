@@ -1,6 +1,15 @@
 package io.nekohasekai.sfa.flutter
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.setUICaptureThrottle
+import io.nekohasekai.libbox.setUICaptureBreakpoints
+import io.nekohasekai.libbox.resolveUICaptureBreakpoint
+import io.nekohasekai.libbox.releaseUICaptureBreakpoints
+import io.nekohasekai.libbox.readUICaptureThrottle
+import io.nekohasekai.libbox.readUICapturePausedMessage
+import io.nekohasekai.libbox.readUICaptureBreakpoints
+import io.nekohasekai.libbox.openUICapture
+import io.nekohasekai.libbox.newUICaptureInjectTask
+import io.nekohasekai.libbox.importUICaptureHAR
 import io.nekohasekai.sfa.bg.BoxService
 import io.nekohasekai.sfa.utils.CommandTarget
 import kotlinx.coroutines.Dispatchers
@@ -19,35 +28,44 @@ import java.io.Closeable
 import java.io.File
 import java.io.InputStream
 
+internal interface CaptureCallNative : Closeable {
+    fun cancel()
+}
+
 /** One blocking native call per request ID; cancellation reaches JNI without holding recording locks. */
-internal open class CaptureCallTasks<N : Closeable>(
+internal open class CaptureCallTasks<N : CaptureCallNative>(
     private val name: String,
     private val cancelled: String,
     private val localSession: () -> Long,
     private val checkSession: (Long) -> Unit,
     private val createTask: () -> N,
 ) : Closeable {
-    private class Call<N : Closeable>(val job: Job) {
+    private class Call<N : CaptureCallNative>(val job: Job) {
         private val access = Any()
         private var native: N? = null
         private var closed = false
 
-        fun attach(task: N) {
-            val cancel = synchronized(access) {
-                check(native == null) { "A request already owns a task" }
-                native = task
-                closed
-            }
-            if (cancel) task.close()
+        fun attach(task: N) = synchronized(access) {
+            check(native == null) { "A request already owns a task" }
+            native = task
+            if (closed) task.cancel()
         }
 
-        fun close() {
-            val task = synchronized(access) {
+        fun cancel() {
+            synchronized(access) {
                 if (closed) return
                 closed = true
-                native
+                native?.cancel()
             }
-            task?.close()
+        }
+
+        fun close() = synchronized(access) {
+            if (!closed) {
+                closed = true
+                native?.cancel()
+            }
+            native?.close()
+            native = null
         }
     }
 
@@ -65,7 +83,7 @@ internal open class CaptureCallTasks<N : Closeable>(
             Call<N>(owner.job).also { pending[requestId] = it }
         }
         try {
-            withCaptureBodyCancellation(call::close) {
+            withCaptureBodyCancellation(call::cancel) {
                 withContext(Dispatchers.IO) {
                     owner.ensureActive()
                     checkSession(session)
@@ -94,7 +112,7 @@ internal open class CaptureCallTasks<N : Closeable>(
 
     private fun cancel(call: Call<N>) {
         call.job.cancel(CancellationException(cancelled))
-        call.close()
+        call.cancel()
     }
 
     fun cancelAll() {
@@ -108,7 +126,7 @@ internal open class CaptureCallTasks<N : Closeable>(
     }
 }
 
-internal interface CaptureInjectNative : Closeable {
+internal interface CaptureInjectNative : CaptureCallNative {
     fun inject(streamId: String, direction: String, opcode: Int, dataBase64: String)
 }
 
@@ -117,11 +135,12 @@ internal class CaptureInjectTasks(
     localSession: () -> Long = CommandTarget::localSession,
     checkSession: (Long) -> Unit = CommandTarget::requireLocalSession,
     createTask: () -> CaptureInjectNative = {
-        val task = Libbox.newUICaptureInjectTask()
+        val task = checkNotNull(newUICaptureInjectTask())
         object : CaptureInjectNative {
             override fun inject(streamId: String, direction: String, opcode: Int, dataBase64: String) {
                 task.inject(streamId, direction, opcode, dataBase64)
             }
+            override fun cancel() = task.goClose()
             override fun close() = task.close()
         }
     },
@@ -134,7 +153,7 @@ internal class CaptureInjectTasks(
     }
 }
 
-internal interface CaptureReplayNative : Closeable {
+internal interface CaptureReplayNative : CaptureCallNative {
     fun replay(id: String, optionsJSON: String): String
     fun compose(optionsJSON: String): String
 }
@@ -145,10 +164,11 @@ internal class CaptureReplayTasks(
     checkSession: (Long) -> Unit = CommandTarget::requireLocalSession,
     createTask: () -> CaptureReplayNative = {
         val server = BoxService.dashboardServer ?: error("Start the local service before replaying a request")
-        val task = server.newUICaptureReplayTask()
+        val task = checkNotNull(server.newUICaptureReplayTask())
         object : CaptureReplayNative {
             override fun replay(id: String, optionsJSON: String): String = task.replay(id, optionsJSON)
             override fun compose(optionsJSON: String): String = task.compose(optionsJSON)
+            override fun cancel() = task.goClose()
             override fun close() = task.close()
         }
     },
@@ -196,11 +216,11 @@ internal interface CaptureBreakpointNative {
 }
 
 internal object LibboxCaptureBreakpoints : CaptureBreakpointNative {
-    override fun read(): String = Libbox.readUICaptureBreakpoints()
-    override fun set(configJSON: String): String = Libbox.setUICaptureBreakpoints(configJSON)
-    override fun release(): String = Libbox.releaseUICaptureBreakpoints()
-    override fun detail(id: String): String = Libbox.readUICapturePausedMessage(id)
-    override fun resolve(id: String, decisionJSON: String) = Libbox.resolveUICaptureBreakpoint(id, decisionJSON)
+    override fun read(): String = readUICaptureBreakpoints()
+    override fun set(configJSON: String): String = setUICaptureBreakpoints(configJSON)
+    override fun release(): String = releaseUICaptureBreakpoints()
+    override fun detail(id: String): String = readUICapturePausedMessage(id)
+    override fun resolve(id: String, decisionJSON: String) = resolveUICaptureBreakpoint(id, decisionJSON)
 }
 
 /**
@@ -285,8 +305,8 @@ internal interface CaptureThrottleNative {
 }
 
 internal object LibboxCaptureThrottle : CaptureThrottleNative {
-    override fun read(): String = Libbox.readUICaptureThrottle()
-    override fun set(configJSON: String): String = Libbox.setUICaptureThrottle(configJSON)
+    override fun read(): String = readUICaptureThrottle()
+    override fun set(configJSON: String): String = setUICaptureThrottle(configJSON)
 }
 
 /**
@@ -361,8 +381,8 @@ internal interface CaptureHarImportNative {
 }
 
 internal object LibboxCaptureHarImport : CaptureHarImportNative {
-    override fun openStore(capturesDir: String) = Libbox.openUICapture(capturesDir)
-    override fun importHar(path: String): String = Libbox.importUICaptureHAR(path)
+    override fun openStore(capturesDir: String) = openUICapture(capturesDir)
+    override fun importHar(path: String): String = importUICaptureHAR(path)
 }
 
 internal class CaptureHarImportBridge(

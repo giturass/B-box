@@ -1,6 +1,8 @@
 package io.nekohasekai.sfa.database
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.getUIDefaultConfig
+import io.nekohasekai.libbox.formatConfig
+import io.nekohasekai.libbox.addUIConfigNodes
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -10,24 +12,24 @@ internal object ProfileDefaultTemplate {
     private val groupSelections = setOf("outbounds", "default")
     // Read-only after initialization; compare the template of the actual bundled core.
     private val template by lazy {
-        JSONObject(Libbox.formatConfig(Libbox.getUIDefaultConfig().value).value)
+        JSONObject(formatConfig(getUIDefaultConfig()))
     }
 
     fun usesAutoGroup(profile: Profile, content: String): Boolean {
         if (profile.typed.isDefault) return true
         if (profile.typed.type != TypedProfile.Type.Local) return false
-        return matchesTemplate(JSONObject(Libbox.formatConfig(content).value))
+        return matchesTemplate(JSONObject(formatConfig(content)))
     }
 
     /** Caller has already restored local node ownership after the complete JSON edit. */
     fun normalizeAutoGroup(content: String, type: TypedProfile.Type, isDefault: Boolean): String {
         if (!isDefault && type != TypedProfile.Type.Local) return content
-        val current = JSONObject(Libbox.formatConfig(content).value)
+        val current = JSONObject(formatConfig(content))
         if (!isDefault && !matchesTemplate(current)) return content
         val auto = group(current, "auto") ?: return content
         if (auto.optString("type") != "urltest") return content
-        val update = Libbox.addUIConfigNodes(content, "[]", true)
-        val nextAuto = group(JSONObject(Libbox.formatConfig(update.config).value), "auto") ?: return content
+        val update = addUIConfigNodes(content, "[]", true)
+        val nextAuto = group(JSONObject(formatConfig(update.config)), "auto") ?: return content
         // Empty imports also emit a marker and reformat JSON. Preserve the original
         // bytes when the core did not change the managed automatic group's members.
         return if (sameValue(auto.opt("outbounds"), nextAuto.opt("outbounds"))) content else update.config

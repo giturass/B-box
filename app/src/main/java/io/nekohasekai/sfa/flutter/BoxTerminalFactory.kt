@@ -15,7 +15,7 @@ import io.github.sagernet.libghostty.GhosttyTerminalSession
 import io.github.sagernet.libghostty.GhosttyUiHandler
 import io.github.sagernet.libghostty.extras.GhosttyFontStore
 import io.github.sagernet.libghostty.extras.GhosttyThemeStore
-import io.nekohasekai.sfa.terminal.GhosttyCustomConfig
+import io.github.sagernet.libghostty.extras.GhosttyCustomConfig
 import io.nekohasekai.sfa.terminal.TerminalClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

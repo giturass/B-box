@@ -4,20 +4,6 @@ import io.nekohasekai.sfa.backend.tools.TailscalePeerData
 import io.nekohasekai.sfa.backend.tools.TailscaleUserGroupData
 import io.nekohasekai.sfa.backend.tools.TailscaleEndpointData
 import io.nekohasekai.sfa.backend.tools.TailscaleStatusState
-import io.nekohasekai.sfa.backend.tools.OpenConnectAuthFormChoiceData
-import io.nekohasekai.sfa.backend.tools.OpenConnectAuthFormFieldData
-import io.nekohasekai.sfa.backend.tools.OpenConnectAuthFormData
-import io.nekohasekai.sfa.backend.tools.OpenConnectBrowserRequestData
-import io.nekohasekai.sfa.backend.tools.OpenConnectAuthChallengeData
-import io.nekohasekai.sfa.backend.tools.OpenConnectBrowserCookieData
-import io.nekohasekai.sfa.backend.tools.OpenConnectBrowserResultData
-import io.nekohasekai.sfa.backend.tools.OpenConnectTunnelInfoData
-import io.nekohasekai.sfa.backend.tools.OpenConnectEndpointData
-import io.nekohasekai.sfa.backend.tools.OpenConnectStatusState
-import io.nekohasekai.sfa.backend.tools.OpenVPNChallengeData
-import io.nekohasekai.sfa.backend.tools.OpenVPNTunnelInfoData
-import io.nekohasekai.sfa.backend.tools.OpenVPNEndpointData
-import io.nekohasekai.sfa.backend.tools.OpenVPNStatusState
 import io.nekohasekai.sfa.backend.tools.TaildropFileData
 import io.nekohasekai.sfa.backend.tools.TaildropReceivingFileData
 import io.nekohasekai.sfa.backend.tools.TaildropInboxState
@@ -82,114 +68,46 @@ internal fun TailscaleStatusState.toWire(): Map<String, Any?> = mapOf(
     "supportsReauthenticate" to supportsReauthenticate,
 )
 
-internal fun OpenConnectAuthFormChoiceData.toWire(): Map<String, Any?> = mapOf(
-    "value" to value,
-    "label" to label,
+internal fun io.nekohasekai.libbox.VPNAuthTarget.toWire(): Map<String, Any?> = mapOf(
+    "endpointType" to endpointType, "endpointTag" to endpointTag, "challengeId" to challengeID,
 )
 
-internal fun OpenConnectAuthFormFieldData.toWire(): Map<String, Any?> = mapOf(
-    "submissionKey" to submissionKey,
-    "name" to name,
-    "label" to label,
-    "kind" to kind,
-    "value" to value,
-    "options" to options.map { it.toWire() },
+internal fun io.nekohasekai.libbox.VPNBrowserRequest.toWire(): Map<String, Any?> = mapOf(
+    "url" to url, "storageId" to storageID,
+    "callback" to if (hasCallback) mapOf("prefixes" to callback.prefixes) else null,
+    "cookies" to if (hasCookies) mapOf("finalURL" to cookies.finalURL, "names" to cookies.names, "earlyNames" to cookies.earlyNames) else null,
+    "headers" to if (hasHeaders) mapOf("required" to headers.required, "alternatives" to headers.alternatives) else null,
 )
 
-internal fun OpenConnectAuthFormData.toWire(): Map<String, Any?> = mapOf(
-    "fields" to fields.map { it.toWire() },
+internal fun io.nekohasekai.libbox.VPNAuthChallenge.toWire(): Map<String, Any?> = mapOf(
+    "target" to target.toWire(), "username" to username, "banner" to banner, "message" to message, "error" to error,
+    "deadline" to deadline, "openURL" to openURL,
+    "form" to if (hasForm) mapOf("fields" to form.fields.map { field -> mapOf(
+        "submissionKey" to field.submissionKey, "name" to field.name, "label" to field.label, "kind" to field.kind,
+        "value" to field.value, "options" to field.options.map { mapOf("value" to it.value, "label" to it.label) },
+    ) }) else null,
+    "browser" to if (hasBrowser) browser.toWire() else null,
 )
 
-internal fun OpenConnectBrowserRequestData.toWire(): Map<String, Any?> = mapOf(
-    "url" to url,
-    "finalURL" to finalURL,
-    "cacheID" to cacheID,
-    "cookieNames" to cookieNames,
-    "earlyCookieNames" to earlyCookieNames,
-    "headerNames" to headerNames,
-    "callbackURLPrefixes" to callbackURLPrefixes,
+internal fun io.nekohasekai.libbox.VPNEndpointStatus.toWire(): Map<String, Any?> = mapOf(
+    "endpointTag" to endpointTag, "endpointType" to endpointType, "protocolName" to protocolName,
+    "state" to state, "stateText" to stateText, "error" to error, "lastError" to lastError,
+    "authChallenge" to if (hasAuthChallenge) authChallenge.toWire() else null,
+    "tunnelInfo" to if (hasTunnelInfo) tunnelInfo.let { mapOf(
+        "server" to it.server, "flavor" to it.flavor, "transport" to it.transport, "network" to it.network,
+        "cipher" to it.cipher, "authMethod" to it.authMethod, "localAddress" to it.localAddress, "remoteAddress" to it.remoteAddress,
+        "ipv4" to it.iPv4, "ipv6" to it.iPv6, "dns" to it.dns, "mtu" to it.mtu, "connectedSince" to it.connectedSince,
+    ) } else null,
 )
 
-internal fun OpenConnectAuthChallengeData.toWire(): Map<String, Any?> = mapOf(
-    "id" to id,
-    "banner" to banner,
-    "message" to message,
-    "error" to error,
-    "form" to form?.toWire(),
-    "browser" to browser?.toWire(),
-)
+internal fun io.nekohasekai.libbox.VPNBrowserCookie.toWire(): Map<String, Any?> = mapOf("name" to name, "value" to value)
+internal fun io.nekohasekai.libbox.VPNBrowserHeader.toWire(): Map<String, Any?> = mapOf("name" to name, "values" to values)
 
-internal fun OpenConnectBrowserCookieData.toWire(): Map<String, Any?> = mapOf(
-    "name" to name,
-    "value" to value,
-)
-
-internal fun OpenConnectBrowserResultData.toWire(): Map<String, Any?> = mapOf(
-    "finalURL" to finalURL,
-    "cookies" to cookies.map { it.toWire() },
-)
-
-internal fun OpenConnectTunnelInfoData.toWire(): Map<String, Any?> = mapOf(
-    "server" to server,
-    "flavor" to flavor,
-    "transport" to transport,
-    "ipv4" to ipv4,
-    "ipv6" to ipv6,
-    "dns" to dns,
-    "mtu" to mtu,
-    "connectedSince" to connectedSince,
-)
-
-internal fun OpenConnectEndpointData.toWire(): Map<String, Any?> = mapOf(
-    "endpointTag" to endpointTag,
-    "state" to state,
-    "stateText" to stateText,
-    "authChallenge" to authChallenge?.toWire(),
-    "error" to error,
-    "tunnelInfo" to tunnelInfo?.toWire(),
-)
-
-internal fun OpenConnectStatusState.toWire(): Map<String, Any?> = mapOf(
-    "endpoints" to endpoints.map { it.toWire() },
-    "isSubscribed" to isSubscribed,
-)
-
-internal fun OpenVPNChallengeData.toWire(): Map<String, Any?> = mapOf(
-    "id" to id,
-    "kind" to kind,
-    "username" to username,
-    "message" to message,
-    "url" to url,
-    "secretMessage" to secretMessage,
-    "echo" to echo,
-    "previousError" to previousError,
-    "deadline" to deadline,
-)
-
-internal fun OpenVPNTunnelInfoData.toWire(): Map<String, Any?> = mapOf(
-    "server" to server,
-    "network" to network,
-    "cipher" to cipher,
-    "ipv4" to ipv4,
-    "ipv6" to ipv6,
-    "dns" to dns,
-    "mtu" to mtu,
-    "connectedSince" to connectedSince,
-)
-
-internal fun OpenVPNEndpointData.toWire(): Map<String, Any?> = mapOf(
-    "endpointTag" to endpointTag,
-    "state" to state,
-    "stateText" to stateText,
-    "challenge" to challenge?.toWire(),
-    "error" to error,
-    "tunnelInfo" to tunnelInfo?.toWire(),
-)
-
-internal fun OpenVPNStatusState.toWire(): Map<String, Any?> = mapOf(
-    "endpoints" to endpoints.map { it.toWire() },
-    "isSubscribed" to isSubscribed,
-)
+internal fun vpnAuthTarget(value: Any?): io.nekohasekai.libbox.VPNAuthTarget {
+    val fields = value as? Map<*, *> ?: error("Missing VPN authentication target")
+    fun string(key: String) = fields[key] as? String ?: error("Missing VPN authentication field: $key")
+    return io.nekohasekai.libbox.VPNAuthTarget(string("endpointType"), string("endpointTag"), string("challengeId"))
+}
 
 internal fun TaildropFileData.toWire(): Map<String, Any?> = mapOf(
     "name" to name,
@@ -286,6 +204,8 @@ internal fun UsbSharedDeviceData.toWire(): Map<String, Any?> = mapOf(
 )
 
 internal fun UsbipServerData.toWire(): Map<String, Any?> = mapOf(
+    "canShareDevices" to !readOnly,
+    "readOnly" to readOnly,
     "serverTag" to serverTag,
     "devices" to devices.map { it.toWire() },
 )
@@ -294,3 +214,29 @@ internal fun USBIPStatusState.toWire(): Map<String, Any?> = mapOf(
     "servers" to servers.map { it.toWire() },
     "isSubscribed" to isSubscribed,
 )
+
+internal fun vpnBrowserResult(value: Map<*, *>): io.nekohasekai.libbox.VPNBrowserResult {
+    val cookies = (value["cookies"] as? List<*>).orEmpty().map { entry ->
+        val fields = entry as? Map<*, *> ?: error("Invalid browser cookie")
+        io.nekohasekai.libbox.VPNBrowserCookie(fields["name"] as? String ?: error("Missing cookie name"), fields["value"] as? String ?: error("Missing cookie value"))
+    }
+    val headers = (value["headers"] as? List<*>).orEmpty().map { entry ->
+        val fields = entry as? Map<*, *> ?: error("Invalid browser header")
+        io.nekohasekai.libbox.VPNBrowserHeader(fields["name"] as? String ?: error("Missing header name"),
+            (fields["values"] as? List<*>)?.map { it as? String ?: error("Invalid header value") } ?: error("Missing header values"))
+    }
+    return io.nekohasekai.libbox.VPNBrowserResult(value["finalURL"] as? String ?: error("Missing browser URL"), cookies, headers)
+}
+
+internal fun vpnBrowserRequest(value: Map<*, *>): io.nekohasekai.libbox.VPNBrowserRequest {
+    fun strings(fields: Map<*, *>, key: String) = (fields[key] as? List<*>)?.map { it as? String ?: error("Invalid browser field: $key") }.orEmpty()
+    val callback = value["callback"] as? Map<*, *>
+    val cookies = value["cookies"] as? Map<*, *>
+    val headers = value["headers"] as? Map<*, *>
+    return io.nekohasekai.libbox.VPNBrowserRequest(
+        url = value["url"] as? String ?: error("Missing browser URL"), storageID = value["storageId"] as? String ?: error("Missing browser storage"),
+        hasCallback = callback != null, callback = io.nekohasekai.libbox.VPNBrowserCallback(strings(callback.orEmpty(), "prefixes")),
+        hasCookies = cookies != null, cookies = io.nekohasekai.libbox.VPNBrowserCookies(cookies?.get("finalURL") as? String ?: "", strings(cookies.orEmpty(), "names"), strings(cookies.orEmpty(), "earlyNames")),
+        hasHeaders = headers != null, headers = io.nekohasekai.libbox.VPNBrowserHeaders(strings(headers.orEmpty(), "required"), strings(headers.orEmpty(), "alternatives")),
+    )
+}

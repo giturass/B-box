@@ -1,7 +1,7 @@
 package io.nekohasekai.sfa.flutter
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.*
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -31,9 +31,9 @@ class WarpMasqueConfigTest {
                 .put("version", version)
                 .put("disable_version_fallback", version == 2)
             val content = configuration(account)
-            Libbox.checkConfig(content)
-            val formatted = Libbox.formatConfig(content).value
-            Libbox.checkConfig(formatted)
+            checkConfig(content)
+            val formatted = formatConfig(content)
+            checkConfig(formatted)
             val endpoint = JSONObject(formatted).getJSONArray("endpoints").getJSONObject(0)
             assertEquals("masque-client", endpoint.getString("type"))
             assertEquals("cf-connect-ip", endpoint.getString("protocol"))
@@ -56,7 +56,7 @@ class WarpMasqueConfigTest {
         val legacyOutbound = JSONObject()
             .put("outbounds", JSONArray().put(JSONObject().put("type", "masque").put("tag", "warp").put("server", "127.0.0.1").put("server_port", 443)))
             .put("route", JSONObject().put("final", "warp")).toString()
-        assertTrue("Retired custom masque outbound was accepted by libbox", runCatching { Libbox.checkConfig(legacyOutbound) }.isFailure)
+        assertTrue("Retired custom masque outbound was accepted by libbox", runCatching { checkConfig(legacyOutbound) }.isFailure)
 
         for ((field, value) in listOf(
             "http2_connect_mode" to "invalid",
@@ -65,7 +65,7 @@ class WarpMasqueConfigTest {
             "tls" to JSONObject().put("enabled", true).put("client_key", JSONArray().put("invalid")),
         )) {
             val account = account().put("version", 2).put(field, value)
-            assertTrue("Invalid $field was accepted by libbox", runCatching { Libbox.checkConfig(configuration(account)) }.isFailure)
+            assertTrue("Invalid $field was accepted by libbox", runCatching { checkConfig(configuration(account)) }.isFailure)
         }
     }
 }

@@ -1,6 +1,6 @@
 package io.nekohasekai.sfa.flutter
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.newUICaptureBodyTask
 import io.nekohasekai.sfa.utils.CommandTarget
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -32,13 +32,13 @@ internal class CaptureBodyReaders(
     private val localSession: () -> Long = CommandTarget::localSession,
     private val checkSession: (Long) -> Unit = CommandTarget::requireLocalSession,
     private val createTask: () -> CaptureBodyNative = {
-        val task = Libbox.newUICaptureBodyTask()
+        val task = checkNotNull(newUICaptureBodyTask())
         object : CaptureBodyNative {
             override fun read(id: String, response: Boolean, offset: Long, raw: Boolean) = task.read(id, response, offset, raw)
             override fun prepareView(path: String, id: String, response: Boolean, format: String) = task.prepareView(path, id, response, format)
             override fun readView(offset: Long) = task.readView(offset)
             override fun cancel() = task.cancel()
-            override fun close() = task.close()
+            override fun close() = task.use { it.goClose() }
         }
     },
 ) : Closeable {

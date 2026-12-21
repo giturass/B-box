@@ -1,12 +1,12 @@
 package io.nekohasekai.sfa.flutter
 
+import io.nekohasekai.libbox.formatNATMapping
+import io.nekohasekai.libbox.formatNATFiltering
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.backend.tools.MaxRuntimeOption
 import io.nekohasekai.sfa.backend.tools.NetworkQualityViewModel
-import io.nekohasekai.sfa.backend.tools.OpenConnectStatusViewModel
-import io.nekohasekai.sfa.backend.tools.OpenVPNStatusViewModel
+import io.nekohasekai.sfa.backend.tools.VPNStatusViewModel
 import io.nekohasekai.sfa.backend.tools.STUNTestViewModel
 import io.nekohasekai.sfa.backend.tools.TaildropFiles
 import io.nekohasekai.sfa.backend.tools.TaildropSendFile
@@ -38,8 +38,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
     private val scope = activity.lifecycleScope
     private val provider = ViewModelProvider(activity)
     val tailscale = provider[TailscaleStatusViewModel::class.java]
-    val openConnect = provider[OpenConnectStatusViewModel::class.java]
-    private val openVPN = provider[OpenVPNStatusViewModel::class.java]
+    val vpn = provider[VPNStatusViewModel::class.java]
     private val usb = provider[USBIPStatusViewModel::class.java]
     private val stun = provider[STUNTestViewModel::class.java]
     private val quality = provider[NetworkQualityViewModel::class.java]
@@ -73,8 +72,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 Triple(foreground && available, available, remote?.id ?: 0L)
             }.distinctUntilChanged().collect { (connected, available, target) ->
                 tailscale.cancel()
-                openConnect.cancel()
-                openVPN.cancel()
+                vpn.cancel()
                 if (sessionKey != target || !available) {
                     stun.onVpnDisconnected()
                     quality.onVpnDisconnected()
@@ -88,8 +86,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                     // Authentication and incoming Taildrop notices remain subscribed
                     // even when no tool detail page is visible.
                     tailscale.subscribe()
-                    openConnect.subscribe()
-                    openVPN.subscribe()
+                    vpn.subscribe()
                     inboxTag?.let { inbox.subscribe(it) }
                 } else {
                     inbox.cancel()
@@ -112,7 +109,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 }
         }
         jobs += scope.launch {
-            combine(tailscale.uiState, openConnect.uiState, openVPN.uiState, usb.uiState, detailsVisible) { _, _, _, _, detailed ->
+            combine(tailscale.uiState, vpn.uiState, usb.uiState, detailsVisible) { _, _, _, detailed ->
                 snapshot(detailed)
             }.distinctUntilChanged().collect { emit("tools", it) }
         }
@@ -136,13 +133,12 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 "unreadFileCount" to it.unreadFileCount,
             )
         },
-        "openconnect" to openConnect.uiState.value.endpoints.map { it.toWire() },
-        "openvpn" to openVPN.uiState.value.endpoints.map { it.toWire() },
+        "vpn" to vpn.uiState.value.endpoints.map { it.toWire() },
         "usbip" to usb.uiState.value.servers.map { it.toWire() },
     )
 
     private fun stunSnapshot() = stun.uiState.value.let {
-        it.toWire() + mapOf("mapping" to Libbox.formatNATMapping(it.natMapping), "filtering" to Libbox.formatNATFiltering(it.natFiltering))
+        it.toWire() + mapOf("mapping" to formatNATMapping(it.natMapping), "filtering" to formatNATFiltering(it.natFiltering))
     }
 
     private fun transferSnapshot() = TaildropSendManager.sessions.value.map { session ->
@@ -256,10 +252,10 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 val endpoint = tailscale.endpoint(string("endpoint")) ?: error("Endpoint no longer exists")
                 val stableID = string("peer")
                 require(stableID.isEmpty() || endpoint.userGroups.any { group -> group.peers.any { it.stableID == stableID && it.exitNodeOption } }) { "Not an available exit node" }
-                withContext(Dispatchers.IO) { CommandTarget.standaloneClient().setTailscaleExitNode(endpoint.endpointTag, stableID) }
+                withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.setTailscaleExitNode(endpoint.endpointTag, stableID) } }
             }
-            "tailscale.logout" -> withContext(Dispatchers.IO) { CommandTarget.standaloneClient().tailscaleLogout(string("endpoint")) }
-            "tailscale.reauthenticate" -> withContext(Dispatchers.IO) { CommandTarget.standaloneClient().tailscaleReauthenticate(string("endpoint")) }
+            "tailscale.logout" -> withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.tailscaleLogout(string("endpoint")) } }
+            "tailscale.reauthenticate" -> withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.tailscaleReauthenticate(string("endpoint")) } }
             "tailscale.ping" -> {
                 val peer = tailscale.peer(string("endpoint"), string("peer")) ?: error("Peer no longer exists")
                 ping.stopPing()
@@ -328,24 +324,27 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
             }
             "taildrop.cancelSend" -> TaildropSendManager.cancel((args["id"] as Number).toLong())
             "taildrop.dismissSend" -> TaildropSendManager.dismiss((args["id"] as Number).toLong())
-            "openconnect.submit" -> {
-                @Suppress("UNCHECKED_CAST")
-                val values = args["values"] as Map<String, String>
-                val error = openConnect.submitAuthFormResponse(string("endpoint"), string("challenge"), values)
-                if (error != null) kotlin.error(error)
+            "tools.vpn.submit" -> {
+                val target = vpnAuthTarget(args["target"])
+                require(vpn.challenge(target) != null) { "Authentication request expired" }
+                val values = (args["values"] as? Map<*, *>).orEmpty().entries.associate {
+                    (it.key as? String ?: error("Invalid authentication field")) to (it.value as? String ?: error("Invalid authentication value"))
+                }
+                check(vpn.submitFormResponse(target, values)) { "Authentication submission failed" }
             }
-            "openconnect.cancel" -> openConnect.cancelAuthChallenge(string("endpoint"), string("challenge"))
-            "openvpn.submit" -> {
-                val error = openVPN.submitChallengeResponse(string("endpoint"), string("challenge"),
-                    args["username"] as? String ?: "", args["password"] as? String ?: "", args["secret"] as? String ?: "")
-                if (error != null) kotlin.error(error)
+            "tools.vpn.browser" -> {
+                val target = vpnAuthTarget(args["target"])
+                require(vpn.challenge(target)?.hasBrowser == true) { "Authentication request expired" }
+                check(vpn.submitBrowserResponse(target, vpnBrowserResult(args))) { "Browser authentication submission failed" }
             }
-            "openvpn.cancel" -> withContext(Dispatchers.IO) {
-                CommandTarget.standaloneClient().cancelOpenVPNChallenge(string("endpoint"), string("challenge"))
+            "tools.vpn.cancel" -> {
+                val target = vpnAuthTarget(args["target"])
+                require(vpn.challenge(target) != null) { "Authentication request expired" }
+                check(vpn.cancelChallenge(target)) { "Authentication cancellation failed" }
             }
             "usb.list" -> return usbController.devices()
             "usb.attach" -> {
-                require(usb.uiState.value.servers.any { it.serverTag == string("server") }) { "USBIP server no longer exists" }
+                require(usb.uiState.value.servers.any { it.serverTag == string("server") && !it.readOnly }) { "USBIP server does not accept shared devices" }
                 usbController.attach(string("server"), string("device"))
             }
             "usb.detach" -> USBIPManager.detach(string("id"))
@@ -357,8 +356,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
     override fun close() {
         jobs.forEach { it.cancel() }
         tailscale.cancel()
-        openConnect.cancel()
-        openVPN.cancel()
+        vpn.cancel()
         usb.cancel()
         outbounds.disconnect()
         inbox.cancel()

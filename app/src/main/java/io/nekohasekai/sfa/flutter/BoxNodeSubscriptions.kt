@@ -1,6 +1,7 @@
 package io.nekohasekai.sfa.flutter
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.retainUISubscriptionNodes
+import io.nekohasekai.libbox.applyUISubscriptionNodes
 import io.nekohasekai.sfa.database.Profile
 import io.nekohasekai.sfa.database.ProfileContent
 import io.nekohasekai.sfa.database.ProfileDefaultTemplate
@@ -143,7 +144,7 @@ internal class BoxNodeSubscriptions(
         currentCoroutineContext().ensureActive()
         val profile = currentLocked(snapshot)
         val content = File(snapshot.path).readText()
-        val update = Libbox.applyUISubscriptionNodes(content, incoming, JSONArray(snapshot.source.tags).toString(),
+        val update = applyUISubscriptionNodes(content, incoming, JSONArray(snapshot.source.tags).toString(),
             ProfileDefaultTemplate.usesAutoGroup(profile, content))
         val tags = JSONArray(update.tags)
         val source = snapshot.source.copy(updatedAt = System.currentTimeMillis(), tags = (0 until tags.length()).map { tags.getString(it) },
@@ -176,7 +177,7 @@ internal class BoxNodeSubscriptions(
         val profile = profile(profileId)
         val sources = profile.typed.subscriptions
         val source = sources.firstOrNull { it.id == id } ?: error("Subscription no longer exists")
-        val content = Libbox.retainUISubscriptionNodes(File(profile.typed.path).readText(), JSONArray(source.tags).toString()).value
+        val content = retainUISubscriptionNodes(File(profile.typed.path).readText(), JSONArray(source.tags).toString())
         ProfileContent.replaceLocked(profile, content, subscriptions = sources.filterNot { it.id == id },
             beforeCommit = beforeCommit, beforeSave = beforeApply, applySelected = applySelected)
     }

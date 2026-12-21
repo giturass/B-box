@@ -140,6 +140,12 @@ android {
         generateLocaleConfig = true
     }
 
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     buildFeatures {
         aidl = true
         buildConfig = true
@@ -175,27 +181,26 @@ dependencies {
     implementation(files("libs/libbox.aar"))
 
     // Both flavors use the same API 24+ backend.
-    val lifecycleVersion = "2.11.0"
-    val roomVersion = "2.8.4"
+    val lifecycleVersion = "2.11.1"
+    val roomVersion = "2.8.5"
 
     // Same bundled model as mobile_scanner, also used directly for document URIs.
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
-    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-    implementation("com.android.tools.smali:smali-dexlib2:3.0.9") {
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("com.android.tools.smali:smali-dexlib2:3.0.10") {
         exclude(group = "com.google.guava", module = "guava")
     }
-    implementation("com.google.guava:guava:33.6.0-android")
 
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-process:$lifecycleVersion")
     implementation("androidx.room:room-runtime:$roomVersion")
-    implementation("androidx.work:work-runtime-ktx:2.11.2")
-    implementation("androidx.webkit:webkit:1.16.0")
-    implementation("androidx.core:core-ktx:1.19.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.webkit:webkit:1.18.0")
+    implementation("androidx.core:core-ktx:1.19.1")
     implementation("com.google.android.material:material:1.14.0")
     ksp("androidx.room:room-compiler:$roomVersion")
 
@@ -214,10 +219,10 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.work:work-testing:2.11.2")
+    androidTestImplementation("androidx.work:work-testing:2.12.0")
 
     // Terminal emulator
-    val libghosttyVersion = "0.1.0-SNAPSHOT"
+    val libghosttyVersion = "0.1.0-alpha03"
     implementation("io.github.sagernet:libghostty-android:$libghosttyVersion")
     implementation("io.github.sagernet:libghostty-android-extras:$libghosttyVersion")
 }

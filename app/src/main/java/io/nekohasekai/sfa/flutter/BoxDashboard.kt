@@ -1,5 +1,9 @@
 package io.nekohasekai.sfa.flutter
 
+import io.nekohasekai.libbox.readUIRuntimeMemory
+import io.nekohasekai.libbox.readUILANProxyListeners
+import io.nekohasekai.libbox.newUIDirectEgressProbe
+import io.nekohasekai.libbox.collectUIRuntimeMemory
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -7,7 +11,6 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import androidx.lifecycle.lifecycleScope
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.UIEgressProbe
 import io.nekohasekai.sfa.bg.BoxService
@@ -42,7 +45,7 @@ internal class BoxDashboard(private val activity: BoxHost, private val emit: (St
     private var networkSnapshot: Map<String, Any?>? = null
     private val networkMutex = Mutex()
     private val configCache = DashboardConfigCache(ProfileContent::revision) { content, addresses ->
-        val values = JSONArray(Libbox.readUILANProxyListeners(content, addresses).value)
+        val values = JSONArray(readUILANProxyListeners(content, addresses))
         (0 until values.length()).map { jsonObject(values.getJSONObject(it)) }
     }
     private class EgressSession(val server: CommandServer?) {
@@ -50,13 +53,13 @@ internal class BoxDashboard(private val activity: BoxHost, private val emit: (St
             private set
         private var probe: UIEgressProbe? = null
         fun attach(value: UIEgressProbe) = synchronized(this) {
-            if (closed) { value.close(); throw CancellationException("IP probe cancelled") }
+            if (closed) { value.use { it.goClose() }; throw CancellationException("IP probe cancelled") }
             probe = value
         }
         fun get(): UIEgressProbe = synchronized(this) { probe ?: error("IP probe is not available") }
         fun close() {
             val value = synchronized(this) { closed = true; probe.also { probe = null } }
-            value?.close()
+            value?.use { it.goClose() }
         }
     }
     private val egressSessions = mutableMapOf<String, EgressSession>()
@@ -125,7 +128,7 @@ internal class BoxDashboard(private val activity: BoxHost, private val emit: (St
         val rss = File("/proc/self/status").useLines { lines -> lines.firstOrNull { it.startsWith("VmRSS:") }
             ?.substringAfter(':')?.trim()?.substringBefore(' ')?.toLongOrNull()?.times(1024) ?: 0L }
         val running = activity.serviceStatus.value == Status.Started
-        val core = if (running) Libbox.readUIRuntimeMemory() else null
+        val core = if (running) readUIRuntimeMemory() else null
         val accounted = core?.total ?: 0L
         return mapOf("total" to maxOf(rss, accounted), "rss" to rss, "app" to maxOf(0L, rss - accounted), "core" to accounted,
             "remote" to false, "running" to running, "heapInuse" to core?.heapInuse, "heapIdle" to core?.heapIdle,
@@ -276,7 +279,7 @@ internal class BoxDashboard(private val activity: BoxHost, private val emit: (St
         egressSessions[id] = active
         return try {
             withContext(Dispatchers.IO) {
-                val probe = if (server == null) Libbox.newUIDirectEgressProbe() else server.newUIEgressProbe()
+                val probe = checkNotNull(if (server == null) newUIDirectEgressProbe() else server.newUIEgressProbe())
                 active.attach(probe)
             }
             check(session(id) === active) { "IP probe changed during creation" }
@@ -332,7 +335,7 @@ internal class BoxDashboard(private val activity: BoxHost, private val emit: (St
 
     suspend fun releaseMemory(): Map<String, Any?> = withContext(Dispatchers.IO) {
         require(!CommandTarget.isRemote) { "Remote memory collection is not supported" }
-        Libbox.collectUIRuntimeMemory()
+        collectUIRuntimeMemory()
         memory().also { emit("memory", it) }
     }
 

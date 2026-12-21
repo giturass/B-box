@@ -39,7 +39,7 @@
 
 - Android 上游比较基线维护在 [app.md](app.md)，核心标签由 [version.properties](version.properties) 决定，FlClash 参考提交维护在 [flclash.md](flclash.md) 和来源清单。更新其中一个上游时，不自动改变另两个基线。
 - 核心和 Prism UI 是 fork 子模块：[core](.gitmodules) 为 giturass/sing-box 的 `b-box` 分支，`flutter/packages/prism_ui` 为 giturass/prism_ui 的 `b-box` 分支。修改它们时先在对应 fork 分支提交并推送，再更新本仓库的子模块指针；不要提交指向未推送提交的指针，也不要在本仓库恢复补丁或拷贝源码。
-- 更新核心时将 fork 的 B-box 提交变基到新上游标签，核对 legacy 改动、`.b-box/` 依赖副本、所有 `experimental/libbox/ui_*.go` 扩展及生成的绑定，并同步检查统一测试工作流的核心/Flutter/Android smoke 与 Release 构建。官方原版 AAR 缺少 B-box 新增绑定，不能仅凭版本相同直接替换。
+- 更新核心时将 fork 的 B-box 提交变基到新上游标签，核对 legacy 改动、`.b-box/` 依赖副本、所有 `experimental/libbox/ui_*.go` 扩展、`ffi.json` 和 sing-ffi 生成的 Kotlin 绑定（包级函数、值类型、协程与引用 `close()`），并同步检查统一测试工作流的核心/Flutter/Android smoke 与 Release 构建。官方原版 AAR 缺少 B-box 新增绑定，不能仅凭版本相同直接替换。
 - 更新 FlClash 时检查源文件及哈希、适配差异、字体/着色器和许可。改动直接导入文件后，应如实更新来源清单及改动说明，不把业务改动伪装为机械包名替换。
 - 按受影响范围验证。本机可运行 `git diff --check` 和 `python3 tools/verify_newui.py`；文档变更还应检查链接和旧引用。后者仅检查源码约束，不证明运行行为。
 - [.github/workflows/newui.yml](.github/workflows/newui.yml) 在各分支代码推送时自动运行 Go 扩展、Flutter 分析/交互/布局、JVM 及 [Android smoke 矩阵](app.md#验证与历史记录)，测试所需 AAR/APK 在同一工作流构建；纯 Markdown 推送跳过。[build-release.yml](.github/workflows/build-release.yml) 仅手动触发，独立构建签名 ARM64 Release 并校验产物，不调用或等待测试工作流。

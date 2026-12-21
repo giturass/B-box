@@ -171,9 +171,41 @@ internal data class ScriptServiceState(
     val applying: Boolean,
 )
 
+/** Keep the Go handle usable for cancellation until every native join returns. */
+internal class LibboxTaskLifecycle(
+    private val handle: AutoCloseable,
+    private val cancel: () -> Unit,
+    private val wait: () -> Unit,
+) {
+    private val access = Any()
+    private var joining = 0
+    private var released = false
+
+    fun close() = synchronized(access) {
+        if (!released) cancel()
+    }
+
+    fun join() {
+        synchronized(access) {
+            if (released) return
+            joining++
+        }
+        try { wait() } finally {
+            synchronized(access) {
+                joining--
+                if (joining == 0 && !released) {
+                    released = true
+                    handle.close()
+                }
+            }
+        }
+    }
+}
+
 private class LibboxScriptDebugTask(private val task: UIScriptTask) : ScriptDebugTask {
-    override fun close() = task.close()
-    override fun awaitClosed() = task.join()
+    private val lifecycle = LibboxTaskLifecycle(task, task::goClose, task::join)
+    override fun close() = lifecycle.close()
+    override fun awaitClosed() = lifecycle.join()
     override fun awaitResult(): Map<String, Any?> {
         val value = JSONObject(task.run())
         val logs = value.getJSONArray("logs")
@@ -205,16 +237,18 @@ internal suspend fun prepareProfileScript(
             }
             CommandTarget.requireLocalSession(session)
             currentCoroutineContext().ensureActive()
-            val task = LibboxScriptDebugTask(if (request.moduleId != null) {
+            val task = LibboxScriptDebugTask(checkNotNull(if (request.moduleId != null) {
                 config.server.newUIModulePanelTask(request.moduleId, requireNotNull(request.panelName), request.index, request.automatic)
-            } else config.server.newUIScriptTask(request.type, request.index))
+            } else config.server.newUIScriptTask(request.type, request.index)))
             try {
                 // Save the holder before withContext can discard a cancelled result.
                 created(task)
                 currentCoroutineContext().ensureActive()
                 ScriptDebugProfile(request, session, config)
             } catch (error: Exception) {
-                task.close()
+                try { task.close() } finally {
+                    withContext(NonCancellable + Dispatchers.IO) { task.awaitClosed() }
+                }
                 throw error
             }
         }

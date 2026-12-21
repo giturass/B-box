@@ -4,7 +4,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
-import io.nekohasekai.libbox.InterfaceUpdateListener
+import io.nekohasekai.libbox.InterfaceUpdateListenerRef
 import io.nekohasekai.sfa.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +21,7 @@ object DefaultNetworkMonitor {
     private val access = Any()
     private val lifecycle = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var listenerLease: CloseableLease<InterfaceUpdateListenerRef>? = null
     private var monitor: DefaultInterfaceMonitor<DefaultNetworkListener.NetworkState>? = null
     @Volatile internal var networkState: DefaultNetworkListener.NetworkState? = null
         private set
@@ -77,6 +78,7 @@ object DefaultNetworkMonitor {
                 DefaultNetworkListener.stop(DefaultNetworkMonitor)
             } finally {
                 previous?.close()
+                synchronized(access) { listenerLease.also { listenerLease = null } }?.close()
             }
         }
     }
@@ -89,15 +91,23 @@ object DefaultNetworkMonitor {
         return DefaultNetworkListener.get()
     }
 
-    fun setListener(listener: InterfaceUpdateListener?) {
+    fun setListener(listener: InterfaceUpdateListenerRef?) {
+        val previous: CloseableLease<InterfaceUpdateListenerRef>?
+        val current: CloseableLease<InterfaceUpdateListenerRef>?
         val initialPublication = synchronized(access) {
+            previous = listenerLease
+            if (previous?.value === listener) return
+            current = listener?.let(::CloseableLease)
+            listenerLease = current
             check(monitor != null || listener == null) { "Default network monitor stopped" }
-            monitor?.setListener(listener?.let { target ->
+            monitor?.setListener(current?.let { target ->
                 { networkInterface ->
-                    target.updateDefaultInterface(networkInterface?.name.orEmpty(), networkInterface?.index ?: -1, false, false)
+                    target.use { it.updateDefaultInterface(networkInterface?.name.orEmpty(), networkInterface?.index ?: -1, false, false) }
+                    Unit
                 }
             })
         }
+        previous?.close()
         // libbox starts router downloads after this synchronous bridge returns.
         // Even the initial empty update must finish populating its interfaces.
         // The worker can acquire access, so never await while holding that lock.
@@ -131,4 +141,40 @@ object DefaultNetworkMonitor {
         get() = !linkProperties?.interfaceName.isNullOrEmpty() &&
             capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
             capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
+}
+
+internal class CloseableLease<T : AutoCloseable>(val value: T) {
+    private var active = 1
+
+    @Volatile
+    var isClosed = false
+        private set
+
+    fun <R> use(block: (T) -> R): R? {
+        synchronized(this) {
+            if (isClosed) return null
+            active++
+        }
+        return try {
+            block(value)
+        } finally {
+            val shouldClose = synchronized(this) {
+                --active == 0
+            }
+            if (shouldClose) {
+                value.close()
+            }
+        }
+    }
+
+    fun close() {
+        val shouldClose = synchronized(this) {
+            if (isClosed) return
+            isClosed = true
+            --active == 0
+        }
+        if (shouldClose) {
+            value.close()
+        }
+    }
 }

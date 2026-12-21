@@ -1,8 +1,10 @@
 package io.nekohasekai.sfa.utils
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.version
+import io.nekohasekai.libbox.newUIHTTPTask
 import io.nekohasekai.libbox.UIHTTPTask
-import io.nekohasekai.sfa.ktx.unwrap
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
@@ -15,22 +17,22 @@ import java.util.Locale
 object HTTPClient {
     val userAgent by lazy {
         var userAgent = "SFA (sing-box "
-        userAgent += Libbox.version()
+        userAgent += version()
         userAgent += "; language "
         userAgent += Locale.getDefault().toLanguageTag().replace("-", "_")
         userAgent += ")"
         userAgent
     }
 
-    suspend fun getString(url: String): String = withTask { it.profileGet(url, userAgent).unwrap }
+    suspend fun getString(url: String): String = withTask { it.profileGet(url, userAgent) }
 
     suspend fun <T> withTask(block: (UIHTTPTask) -> T): T = coroutineScope {
-        val task = Libbox.newUIHTTPTask()
+        val task = checkNotNull(newUIHTTPTask())
         val ownerContext = coroutineContext
         // Cancellation must reach Go while its blocking JNI call is still in
         // progress. This child closes the task as soon as the parent cancels.
         val cancellation = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-            try { awaitCancellation() } finally { task.close() }
+            try { awaitCancellation() } finally { task.goClose() }
         }
         try {
             withContext(Dispatchers.IO) {
@@ -48,8 +50,10 @@ object HTTPClient {
                 result
             }
         } finally {
-            task.close()
-            cancellation.cancel()
+            withContext(NonCancellable) {
+                cancellation.cancelAndJoin()
+                task.use { it.goClose() }
+            }
         }
     }
 }

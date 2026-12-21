@@ -81,7 +81,7 @@ class LogViewModel :
             val sent =
                 withContext(Dispatchers.IO) {
                     runCatching {
-                        CommandTarget.standaloneClient().clearLogs()
+                        CommandTarget.useStandaloneClient { it.clearLogs() }
                     }.isSuccess
                 }
             // With the service stopped there is no broadcast to clear the UI,

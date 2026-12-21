@@ -44,6 +44,7 @@ data class UsbSharedDeviceData(
 
 data class UsbipServerData(
     val serverTag: String,
+    val readOnly: Boolean,
     val devices: List<UsbSharedDeviceData>,
 )
 
@@ -57,7 +58,7 @@ class USBIPStatusViewModel : BaseViewModel<USBIPStatusState>() {
         private const val MIN_API_VERSION_USBIP = 2
     }
 
-    private val subscription = StreamSubscription<USBIPServerStatusSubscription> { it.close() }
+    private val subscription = StreamSubscription<USBIPServerStatusSubscription> { it.use { sub -> sub.goClose() } }
 
     override fun createInitialState() = USBIPStatusState()
 
@@ -68,17 +69,16 @@ class USBIPStatusViewModel : BaseViewModel<USBIPStatusState>() {
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val client = CommandTarget.standaloneClient()
+                val session = CommandTarget.useStandaloneClient { client ->
                 if (client.getAPIVersion() < MIN_API_VERSION_USBIP) {
                     viewModelScope.launch {
                         if (!subscription.isCurrent(token)) return@launch
                         subscription.discard(token)
                         updateState { copy(servers = emptyList(), isSubscribed = false) }
                     }
-                    return@launch
+                    return@useStandaloneClient null
                 }
-                val session =
-                    client.subscribeUSBIPServerStatus(
+                checkNotNull(client.subscribeUSBIPServerStatus(
                         object : USBIPServerStatusHandler {
                             override fun onStatusUpdate(status: USBIPServerStatusUpdate) {
                                 val servers = convertUpdate(status)
@@ -97,8 +97,9 @@ class USBIPStatusViewModel : BaseViewModel<USBIPStatusState>() {
                                 }
                             }
                         },
-                    )
-                subscription.store(token, session)
+                    ))
+                }
+                if (session != null) subscription.store(token, session)
             } catch (_: Exception) {
                 viewModelScope.launch {
                     if (!subscription.isCurrent(token)) return@launch
@@ -119,57 +120,39 @@ class USBIPStatusViewModel : BaseViewModel<USBIPStatusState>() {
         super.onCleared()
     }
 
-    private fun convertUpdate(status: USBIPServerStatusUpdate): List<UsbipServerData> {
-        val servers = mutableListOf<UsbipServerData>()
-        val iterator = status.servers()
-        while (iterator.hasNext()) {
-            servers.add(convertServer(iterator.next()))
-        }
-        return servers
-    }
+    private fun convertUpdate(status: USBIPServerStatusUpdate): List<UsbipServerData> = status.servers.map(::convertServer)
 
-    private fun convertServer(server: USBIPServerStatus): UsbipServerData {
-        val devices = mutableListOf<UsbSharedDeviceData>()
-        val iterator = server.devices()
-        while (iterator.hasNext()) {
-            devices.add(convertDevice(iterator.next()))
-        }
-        return UsbipServerData(serverTag = server.serverTag, devices = devices)
-    }
+    private fun convertServer(server: USBIPServerStatus): UsbipServerData = UsbipServerData(
+        serverTag = server.serverTag,
+        readOnly = server.readOnly,
+        devices = server.devices.map(::convertDevice),
+    )
 
-    private fun convertDevice(device: USBSharedDevice): UsbSharedDeviceData {
-        val interfaces = mutableListOf<UsbSharedInterfaceData>()
-        val iterator = device.interfaces()
-        while (iterator.hasNext()) {
-            val iface = iterator.next()
-            interfaces.add(
-                UsbSharedInterfaceData(
-                    interfaceClass = iface.interfaceClass,
-                    interfaceSubClass = iface.interfaceSubClass,
-                    interfaceProtocol = iface.interfaceProtocol,
-                ),
+    private fun convertDevice(device: USBSharedDevice): UsbSharedDeviceData = UsbSharedDeviceData(
+        busId = device.busID,
+        stableId = device.stableID,
+        backend = device.backend,
+        state = device.state,
+        deviceId = device.deviceID,
+        busNum = device.busNum,
+        devNum = device.devNum,
+        speed = device.speed,
+        vendorId = device.vendorID,
+        productId = device.productID,
+        bcdDevice = device.bcdDevice,
+        deviceClass = device.deviceClass,
+        deviceSubClass = device.deviceSubClass,
+        deviceProtocol = device.deviceProtocol,
+        configurationValue = device.configurationValue,
+        numConfigurations = device.numConfigurations,
+        serial = device.serial,
+        product = device.product,
+        interfaces = device.interfaces.map { iface ->
+            UsbSharedInterfaceData(
+                interfaceClass = iface.interfaceClass,
+                interfaceSubClass = iface.interfaceSubClass,
+                interfaceProtocol = iface.interfaceProtocol,
             )
-        }
-        return UsbSharedDeviceData(
-            busId = device.busID,
-            stableId = device.stableID,
-            backend = device.backend,
-            state = device.state,
-            deviceId = device.deviceID,
-            busNum = device.busNum,
-            devNum = device.devNum,
-            speed = device.speed,
-            vendorId = device.vendorID,
-            productId = device.productID,
-            bcdDevice = device.getBCDDevice(),
-            deviceClass = device.deviceClass,
-            deviceSubClass = device.deviceSubClass,
-            deviceProtocol = device.deviceProtocol,
-            configurationValue = device.configurationValue,
-            numConfigurations = device.numConfigurations,
-            serial = device.serial,
-            product = device.product,
-            interfaces = interfaces,
-        )
-    }
+        },
+    )
 }

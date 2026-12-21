@@ -1,6 +1,6 @@
 package io.nekohasekai.sfa.database
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.formatConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -104,7 +104,7 @@ data class ProfileNodeSubscription(
         }
 
         fun proxyTags(content: String): List<String> {
-            val root = JSONObject(Libbox.formatConfig(content).value)
+            val root = JSONObject(formatConfig(content))
             return listOf("outbounds", "endpoints").flatMap { key ->
                 val list = root.optJSONArray(key) ?: JSONArray()
                 (0 until list.length()).map { list.getJSONObject(it) }

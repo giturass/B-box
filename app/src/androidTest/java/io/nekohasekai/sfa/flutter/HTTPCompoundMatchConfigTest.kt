@@ -1,7 +1,7 @@
 package io.nekohasekai.sfa.flutter
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.*
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,9 +65,9 @@ class HTTPCompoundMatchConfigTest {
                 }]}
             }
         }"""
-        Libbox.checkConfig(content)
-        val formatted = Libbox.formatConfig(content).value
-        Libbox.checkConfig(formatted)
+        checkConfig(content)
+        val formatted = formatConfig(content)
+        checkConfig(formatted)
         val expected = JSONObject(content).getJSONObject("experimental")
         val saved = JSONObject(formatted).getJSONObject("experimental")
         for (section in listOf("header_rewrite", "url_rewrite", "map_remote", "map_local", "body_rewrite")) {
@@ -140,7 +140,7 @@ class HTTPCompoundMatchConfigTest {
     }
 
     private fun reject(content: String, description: String) {
-        assertTrue("$description passed checkConfig", runCatching { Libbox.checkConfig(content) }.isFailure)
-        assertTrue("$description passed formatConfig", runCatching { Libbox.formatConfig(content) }.isFailure)
+        assertTrue("$description passed checkConfig", runCatching { checkConfig(content) }.isFailure)
+        assertTrue("$description passed formatConfig", runCatching { formatConfig(content) }.isFailure)
     }
 }

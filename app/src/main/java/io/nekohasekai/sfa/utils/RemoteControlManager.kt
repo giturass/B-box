@@ -1,6 +1,6 @@
 package io.nekohasekai.sfa.utils
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.stopUICapture
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.R
 import io.nekohasekai.sfa.backend.base.GlobalEventBus
@@ -82,7 +82,7 @@ object RemoteControlManager : CommandClient.Handler {
         }
         // Set the target before stopping: concurrent local starts recheck it after
         // libbox acknowledges capture, including restoration of a saved session.
-        withContext(NonCancellable + Dispatchers.IO) { Libbox.stopUICapture() }
+        withContext(NonCancellable + Dispatchers.IO) { stopUICapture() }
     }
 
     fun exitRemoteControl() {
@@ -113,7 +113,7 @@ object RemoteControlManager : CommandClient.Handler {
             _isConnected.value = true
             val serviceStartedAt =
                 withContext(Dispatchers.IO) {
-                    runCatching { CommandTarget.standaloneClient().startedAt }.getOrNull()
+                    runCatching { CommandTarget.useStandaloneClient { it.getStartedAt() } }.getOrNull()
                 }
             if (_isConnected.value) {
                 _startedAt.value = serviceStartedAt?.takeIf { it > 0 }

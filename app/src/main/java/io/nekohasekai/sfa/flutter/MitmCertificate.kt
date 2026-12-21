@@ -1,12 +1,13 @@
 package io.nekohasekai.sfa.flutter
 
+import io.nekohasekai.libbox.readUICaptureStatus
+import io.nekohasekai.libbox.generateUICaptureCA
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
 import android.util.Log
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.UICaptureSigner
 import io.nekohasekai.sfa.database.ProfileContent
 import org.json.JSONObject
@@ -98,7 +99,7 @@ internal class MitmCertificate(context: Context, directory: File = File(context.
 
     fun generate(expectedRevision: String): Map<String, Any?> {
         synchronized(accessLock) {
-            val processing = JSONObject(Libbox.readUICaptureStatus())
+            val processing = JSONObject(readUICaptureStatus())
             require(!processing.optBoolean("active") && !processing.optBoolean("mitmActive")) {
                 "Stop capture and the local service before changing the MITM certificate"
             }
@@ -114,7 +115,7 @@ internal class MitmCertificate(context: Context, directory: File = File(context.
                         .setUserAuthenticationRequired(false).build())
                     generateKeyPair()
                 }
-                val pem = Libbox.generateUICaptureCA(pair.public.encoded, PlatformSigner(pair.private))
+                val pem = generateUICaptureCA(pair.public.encoded, PlatformSigner(pair.private))
                 val value = JSONObject().put("version", 1).put("alias", alias).put("certificate", pem)
                 parse(value).verify(pair.public)
                 writeCaptureFile(file, value.toString())

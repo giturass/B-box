@@ -1,5 +1,6 @@
 package io.nekohasekai.sfa.backend.tools
 
+import android.webkit.MimeTypeMap
 import androidx.lifecycle.viewModelScope
 import io.nekohasekai.libbox.TaildropDownloadHandler
 import io.nekohasekai.libbox.TaildropInbox
@@ -43,6 +44,13 @@ object TaildropFiles {
     private const val CACHE_DIRECTORY = "taildrop"
     private const val CACHE_LIFETIME = 24L * 60 * 60 * 1000
 
+    fun mimeType(name: String): String {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension.isEmpty()) return "application/octet-stream"
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "application/octet-stream"
+    }
+
     private fun daemonFile(name: String): File? {
         if (CommandTarget.isRemote) return null
         val workingDirectory = Application.application.getExternalFilesDir(null) ?: return null
@@ -55,26 +63,32 @@ object TaildropFiles {
         val cacheDirectory = File(Application.application.cacheDir, CACHE_DIRECTORY).also { it.mkdirs() }
         val destination = File(cacheDirectory, name)
         val finish = CompletableDeferred<String>()
-        val session = CommandTarget.standaloneClient().downloadTaildropFile(
-            endpointTag,
-            name,
-            destination.path,
-            object : TaildropDownloadHandler {
-                override fun onProgress(downloaded: Long, total: Long) {
-                }
+        val session = checkNotNull(
+            CommandTarget.useStandaloneClient {
+                it.downloadTaildropFile(
+                    endpointTag,
+                    name,
+                    destination.path,
+                    object : TaildropDownloadHandler {
+                        override fun onProgress(downloaded: Long, total: Long) {
+                        }
 
-                override fun onFinish(errorMessage: String) {
-                    finish.complete(errorMessage)
-                }
+                        override fun onFinish(errorMessage: String) {
+                            finish.complete(errorMessage)
+                        }
+                    },
+                )
             },
         )
-        try {
-            val errorMessage = finish.await()
-            if (errorMessage.isNotEmpty()) {
-                throw IOException(errorMessage)
+        session.use {
+            try {
+                val errorMessage = finish.await()
+                if (errorMessage.isNotEmpty()) {
+                    throw IOException(errorMessage)
+                }
+            } finally {
+                it.goClose()
             }
-        } finally {
-            session.close()
         }
         destination
     }
@@ -91,7 +105,7 @@ object TaildropFiles {
 }
 
 class TaildropViewModel : BaseViewModel<TaildropInboxState>() {
-    private val subscription = StreamSubscription<TaildropInboxSubscription> { it.close() }
+    private val subscription = StreamSubscription<TaildropInboxSubscription> { it.use { sub -> sub.goClose() } }
     private var subscribedTag: String? = null
 
     override fun createInitialState() = TaildropInboxState()
@@ -104,30 +118,33 @@ class TaildropViewModel : BaseViewModel<TaildropInboxState>() {
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val session = CommandTarget.standaloneClient()
-                    .subscribeTaildropInbox(
-                        endpointTag,
-                        object : TaildropInboxHandler {
-                            override fun onInboxUpdate(inbox: TaildropInbox) {
-                                val files = convertFiles(inbox)
-                                val receiving = convertReceiving(inbox)
-                                viewModelScope.launch {
-                                    if (!currentState.isSubscribed) return@launch
-                                    updateState { copy(files = files, receiving = receiving, hasUpdate = true) }
+                val session = checkNotNull(
+                    CommandTarget.useStandaloneClient {
+                        it.subscribeTaildropInbox(
+                            endpointTag,
+                            object : TaildropInboxHandler {
+                                override fun onInboxUpdate(inbox: TaildropInbox) {
+                                    val files = convertFiles(inbox)
+                                    val receiving = convertReceiving(inbox)
+                                    viewModelScope.launch {
+                                        if (!currentState.isSubscribed) return@launch
+                                        updateState { copy(files = files, receiving = receiving, hasUpdate = true) }
+                                    }
                                 }
-                            }
 
-                            override fun onError(message: String) {
-                                subscription.discard(token)
-                                viewModelScope.launch {
-                                    if (!currentState.isSubscribed) return@launch
-                                    subscribedTag = null
-                                    updateState { TaildropInboxState(hasUpdate = true) }
-                                    sendErrorMessage(message)
+                                override fun onError(message: String) {
+                                    subscription.discard(token)
+                                    viewModelScope.launch {
+                                        if (!currentState.isSubscribed) return@launch
+                                        subscribedTag = null
+                                        updateState { TaildropInboxState(hasUpdate = true) }
+                                        sendErrorMessage(message)
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    },
+                )
                 subscription.store(token, session)
             } catch (e: Exception) {
                 viewModelScope.launch {
@@ -148,7 +165,7 @@ class TaildropViewModel : BaseViewModel<TaildropInboxState>() {
     fun markInboxRead(endpointTag: String) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                CommandTarget.standaloneClient().markTaildropInboxRead(endpointTag)
+                CommandTarget.useStandaloneClient { it.markTaildropInboxRead(endpointTag) }
             } catch (e: Exception) {
                 sendErrorMessage(e.message ?: "mark inbox read failed")
             }
@@ -158,7 +175,7 @@ class TaildropViewModel : BaseViewModel<TaildropInboxState>() {
     fun cancelReceiving(endpointTag: String, senderID: String, name: String) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                CommandTarget.standaloneClient().cancelTaildropReceiving(endpointTag, senderID, name)
+                CommandTarget.useStandaloneClient { it.cancelTaildropReceiving(endpointTag, senderID, name) }
             } catch (e: Exception) {
                 sendErrorMessage(e.message ?: "cancel receiving failed")
             }
@@ -168,7 +185,7 @@ class TaildropViewModel : BaseViewModel<TaildropInboxState>() {
     fun delete(endpointTag: String, name: String) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                CommandTarget.standaloneClient().deleteTaildropFile(endpointTag, name)
+                CommandTarget.useStandaloneClient { it.deleteTaildropFile(endpointTag, name) }
             } catch (e: Exception) {
                 sendErrorMessage(e.message ?: "delete failed")
             }
@@ -177,19 +194,14 @@ class TaildropViewModel : BaseViewModel<TaildropInboxState>() {
 
     fun deleteAll(endpointTag: String, names: List<String>) {
         viewModelScope.launch(Dispatchers.IO) {
-            val client = try {
-                CommandTarget.standaloneClient()
+            try {
+                CommandTarget.useStandaloneClient { client ->
+                    for (name in names) {
+                        client.deleteTaildropFile(endpointTag, name)
+                    }
+                }
             } catch (e: Exception) {
                 sendErrorMessage(e.message ?: "delete failed")
-                return@launch
-            }
-            for (name in names) {
-                try {
-                    client.deleteTaildropFile(endpointTag, name)
-                } catch (e: Exception) {
-                    sendErrorMessage(e.message ?: "delete failed")
-                    return@launch
-                }
             }
         }
     }
@@ -199,38 +211,22 @@ class TaildropViewModel : BaseViewModel<TaildropInboxState>() {
         super.onCleared()
     }
 
-    private fun convertFiles(inbox: TaildropInbox): List<TaildropFileData> {
-        val files = mutableListOf<TaildropFileData>()
-        val iterator = inbox.files()
-        while (iterator.hasNext()) {
-            val file = iterator.next()
-            files.add(
-                TaildropFileData(
-                    name = file.name,
-                    size = file.size,
-                    senderName = file.senderName,
-                    modifiedAt = file.modifiedAt,
-                ),
-            )
-        }
-        return files
+    private fun convertFiles(inbox: TaildropInbox): List<TaildropFileData> = inbox.files.map { file ->
+        TaildropFileData(
+            name = file.name,
+            size = file.size,
+            senderName = file.senderName,
+            modifiedAt = file.modifiedAt,
+        )
     }
 
-    private fun convertReceiving(inbox: TaildropInbox): List<TaildropReceivingFileData> {
-        val files = mutableListOf<TaildropReceivingFileData>()
-        val iterator = inbox.receiving()
-        while (iterator.hasNext()) {
-            val file = iterator.next()
-            files.add(
-                TaildropReceivingFileData(
-                    name = file.name,
-                    size = file.size,
-                    receivedBytes = file.receivedBytes,
-                    senderID = file.senderID,
-                    senderName = file.senderName,
-                ),
-            )
-        }
-        return files
+    private fun convertReceiving(inbox: TaildropInbox): List<TaildropReceivingFileData> = inbox.receiving.map { file ->
+        TaildropReceivingFileData(
+            name = file.name,
+            size = file.size,
+            receivedBytes = file.receivedBytes,
+            senderID = file.senderID,
+            senderName = file.senderName,
+        )
     }
 }

@@ -135,7 +135,7 @@ object PackageQueryManager {
 
     private fun isSnapshotSourceReady(strategy: PackageQueryStrategy): Boolean = when (strategy) {
         is PackageQueryStrategy.UserSelected -> when (strategy.mode) {
-            Settings.PACKAGE_QUERY_MODE_ROOT -> RootClient.rootGranted
+            Settings.PACKAGE_QUERY_MODE_ROOT -> !RootClient.rootDenied
             else -> ShizukuAccess.isAvailable() && ShizukuAccess.checkPermission()
         }
         is PackageQueryStrategy.Direct -> false
@@ -144,7 +144,7 @@ object PackageQueryManager {
     private fun loadSnapshotPackages(strategy: PackageQueryStrategy): List<PackageInfo>? = when (strategy) {
         is PackageQueryStrategy.UserSelected -> when (strategy.mode) {
             Settings.PACKAGE_QUERY_MODE_ROOT ->
-                if (RootClient.rootGranted) runBlocking { RootClient.getInstalledPackages(0) } else null
+                if (!RootClient.rootDenied) runBlocking { RootClient.getInstalledPackages(0) } else null
             else -> runBlocking { ShizukuPackageManager.getInstalledPackages(0) }
         }
         is PackageQueryStrategy.Direct -> null

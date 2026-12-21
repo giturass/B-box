@@ -1,8 +1,5 @@
 package io.nekohasekai.sfa.flutter
 
-import io.nekohasekai.sfa.backend.connections.ConnectionStore
-import io.nekohasekai.sfa.backend.connections.ConnectionStore.Event
-import io.nekohasekai.sfa.backend.connections.ConnectionStore.Type
 import io.nekohasekai.sfa.backend.model.Connection
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,66 +10,64 @@ class ConnectionStreamTest {
         "example.test:443", "tls", "", "", 1000L, null, 0, 0, 10, 20,
         "final", "direct", "direct", listOf("direct"), null,
     )
+    private fun snapshot(rows: List<Connection>) = rows.associateBy(Connection::id)
     @Suppress("UNCHECKED_CAST")
     private fun entries(update: Map<String, Any?>) = update["entries"] as List<Map<String, Any?>>
 
-    @Test fun updatesReuseUnchangedRowsAndPreservePreviouslyDeliveredSnapshots() {
-        val store = ConnectionStore()
-        val first = store.apply(true, sequenceOf(Event(Type.NEW, "a", connection("a")), Event(Type.NEW, "b", connection("b"))), 1000)
-        val second = store.apply(false, sequenceOf(Event(Type.UPDATE, "a", upload = 3, download = 5)), 2000)
-        assertSame(first["b"], second["b"])
-        assertEquals(10L, first.getValue("a").uploadTotal)
-        assertEquals(13L, second.getValue("a").uploadTotal)
-        assertEquals(25L, second.getValue("a").downloadTotal)
-        assertSame(second, store.apply(false, emptySequence(), 3000))
-        assertSame(second, store.apply(false, sequenceOf(Event(Type.UPDATE, "missing", upload = 100)), 3000))
+    @Test fun changesPreservePreviouslyDeliveredSnapshotsAndOmitUnchangedRows() {
+        val stream = ConnectionStream()
+        val first = listOf(connection("a"), connection("b"))
+        val delivered = stream.update(snapshot(first))!!
+        val latest = listOf(first[0].copy(upload = 3, download = 5, uploadTotal = 13, downloadTotal = 25), first[1])
+        val delta = stream.update(snapshot(latest))!!
+        assertEquals(false, delta["reset"])
+        assertEquals(listOf("a"), entries(delta).map { it["id"] })
+        assertEquals(10L, entries(delivered).first { it["id"] == "a" }["uploadTotal"])
+        assertEquals(13L, entries(delta).single()["uploadTotal"])
+        assertEquals(25L, entries(delta).single()["downloadTotal"])
+        assertNull(stream.update(snapshot(latest)))
     }
 
-    @Test fun closeUsesFinalTotalsAndEvictsOnlyExpiredHistory() {
-        val store = ConnectionStore()
-        store.apply(true, sequenceOf(Event(Type.NEW, "a", connection("a"))), 1000)
-        val closed = store.apply(false, sequenceOf(Event(Type.CLOSED, "a",
-            connection("a").copy(uploadTotal = 99, downloadTotal = 150, upload = 80), closedAt = 2000)), 2000)
-        assertEquals(99L, closed.getValue("a").uploadTotal)
-        assertEquals(150L, closed.getValue("a").downloadTotal)
-        assertEquals(0L, closed.getValue("a").upload)
-        assertEquals(2000L, closed.getValue("a").closedAt)
-        assertSame(closed, store.apply(false, emptySequence(), 302_000))
-        assertTrue(store.apply(false, emptySequence(), 302_001).isEmpty())
-        val active = store.apply(false, sequenceOf(Event(Type.NEW, "a", connection("a"))), 500_000)
-        assertFalse(active.isEmpty())
-        assertTrue(store.apply(true, emptySequence(), 500_001).isEmpty())
-        assertFalse(active.isEmpty())
+    @Test fun closedRowsDeliverTheFinalCountersAndRemovedIds() {
+        val stream = ConnectionStream()
+        val initial = listOf(connection("a"), connection("b"))
+        stream.update(snapshot(initial))
+        val closed = initial[0].copy(uploadTotal = 99, downloadTotal = 150, closedAt = 2000, upload = 0, download = 0)
+        val delta = stream.update(snapshot(listOf(closed)))!!
+        assertEquals(listOf("b"), delta["removed"])
+        assertEquals(99L, entries(delta).single()["uploadTotal"])
+        assertEquals(150L, entries(delta).single()["downloadTotal"])
+        assertEquals(0L, entries(delta).single()["upload"])
+        assertEquals(2000L, entries(delta).single()["closedAt"])
     }
 
-    @Test fun hiddenDNSConnectionsAndRemovedSessionsCannotLeakIntoSnapshots() {
-        val store = ConnectionStore()
-        val first = store.apply(true, sequenceOf(Event(Type.NEW, "dns", connection("dns").copy(outboundType = "dns")),
-            Event(Type.NEW, "a", connection("a"))), 1000)
-        assertEquals(setOf("a"), first.keys)
-        store.clear()
-        assertTrue(store.apply(false, sequenceOf(Event(Type.UPDATE, "a", upload = 10)), 1000).isEmpty())
-        val closed = store.apply(false, sequenceOf(Event(Type.CLOSED, "a", connection("a"), closedAt = 1000)), 2000)
-        assertEquals(setOf("a"), closed.keys)
+    @Test fun newSubscriptionsSendAResetWithoutRemovingIdsFromThePreviousSession() {
+        val stream = ConnectionStream()
+        stream.update(snapshot(listOf(connection("old"))))
+        stream.reset()
+        val next = stream.update(snapshot(listOf(connection("new"))))!!
+        assertEquals(true, next["reset"])
+        assertEquals(listOf("new"), entries(next).map { it["id"] })
+        assertEquals(emptyList<String>(), next["removed"])
     }
 
     @Test fun aLargeSnapshotSendsOnlyChangesAndSurvivesConflationAndVisibilityResets() {
-        val store = ConnectionStore()
         val stream = ConnectionStream()
-        val first = store.apply(true, (1..3000).asSequence().map { Event(Type.NEW, "$it", connection("$it")) }, 1000)
-        assertEquals(3000, entries(stream.update(first)!!).size)
-        store.apply(false, sequenceOf(Event(Type.UPDATE, "1", upload = 1)), 2000)
-        val latest = store.apply(false, sequenceOf(Event(Type.UPDATE, "2", download = 2)), 3000)
-        val delta = stream.update(latest)!!
+        val first = (1..3000).map { connection("$it") }
+        assertEquals(3000, entries(stream.update(snapshot(first))!!).size)
+        // The stream never receives the intermediate update of connection 1.
+        val intermediate = first.map { if (it.id == "1") it.copy(upload = 1, uploadTotal = 11) else it }
+        val latest = intermediate.map { if (it.id == "2") it.copy(download = 2, downloadTotal = 22) else it }
+        val delta = stream.update(snapshot(latest))!!
         assertEquals(false, delta["reset"])
         assertEquals(setOf("1", "2"), entries(delta).map { it["id"] }.toSet())
         assertEquals(11L, entries(delta).first { it["id"] == "1" }["uploadTotal"])
-        assertNull(stream.update(latest))
+        assertNull(stream.update(snapshot(latest)))
         stream.reset()
-        val resumed = stream.update(latest)!!
+        val resumed = stream.update(snapshot(latest))!!
         assertEquals(true, resumed["reset"])
         assertEquals(3000, entries(resumed).size)
-        val removed = stream.update(store.clear())!!
+        val removed = stream.update(snapshot(emptyList()))!!
         assertEquals(3000, (removed["removed"] as List<*>).size)
         assertTrue(entries(removed).isEmpty())
     }

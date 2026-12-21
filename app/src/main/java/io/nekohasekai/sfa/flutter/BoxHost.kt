@@ -1,5 +1,6 @@
 package io.nekohasekai.sfa.flutter
 
+import io.nekohasekai.libbox.newStandaloneCommandClient
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -16,7 +17,6 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.lifecycleScope
-import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.R
 import io.nekohasekai.sfa.backend.tools.TaildropSendFile
@@ -266,7 +266,7 @@ internal class BoxHost(
             return
         }
         if (!restart && !recover && serviceStatus.value == Status.Started && Settings.detectServiceMode() == Settings.serviceMode) {
-            withContext(Dispatchers.IO) { Libbox.newStandaloneCommandClient().serviceReload() }
+            withContext(Dispatchers.IO) { checkNotNull(newStandaloneCommandClient()).use { it.serviceReload() } }
             check(connection.status == Status.Started && BoxService.currentStatus == Status.Started) {
                 "The local service stopped while applying the configuration"
             }

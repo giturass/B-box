@@ -2,7 +2,7 @@ package io.nekohasekai.sfa.flutter
 
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.*
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -20,9 +20,9 @@ class WarpWireGuardConfigTest {
     @Test fun registeredWireGuardEndpointsRoundTripThroughTheAndroidCore() {
         val account = JSONObject(warpWireGuardRegistrationTestAccount())
         val content = configuration(account)
-        Libbox.checkConfig(content)
-        val formatted = Libbox.formatConfig(content).value
-        Libbox.checkConfig(formatted)
+        checkConfig(content)
+        val formatted = formatConfig(content)
+        checkConfig(formatted)
         val root = JSONObject(formatted)
         val endpoint = root.getJSONArray("endpoints").getJSONObject(0)
         assertEquals("wireguard", endpoint.getString("type"))
@@ -62,7 +62,7 @@ class WarpWireGuardConfigTest {
             "address" to JSONArray().put("172.16.0.2/invalid"),
         )) {
             val account = JSONObject(warpWireGuardRegistrationTestAccount()).put(field, value)
-            assertTrue("Invalid WireGuard $field was accepted by libbox", runCatching { Libbox.checkConfig(configuration(account)) }.isFailure)
+            assertTrue("Invalid WireGuard $field was accepted by libbox", runCatching { checkConfig(configuration(account)) }.isFailure)
         }
         for ((field, value) in listOf(
             "public_key" to "invalid",
@@ -73,10 +73,10 @@ class WarpWireGuardConfigTest {
         )) {
             val account = JSONObject(warpWireGuardRegistrationTestAccount())
             account.getJSONArray("peers").getJSONObject(0).put(field, value)
-            assertTrue("Invalid WireGuard peer $field was accepted by libbox", runCatching { Libbox.checkConfig(configuration(account)) }.isFailure)
+            assertTrue("Invalid WireGuard peer $field was accepted by libbox", runCatching { checkConfig(configuration(account)) }.isFailure)
         }
         assertTrue("Legacy WireGuard outbound was accepted by libbox", runCatching {
-            Libbox.checkConfig(configuration(JSONObject(warpWireGuardRegistrationTestAccount()), "outbounds"))
+            checkConfig(configuration(JSONObject(warpWireGuardRegistrationTestAccount()), "outbounds"))
         }.isFailure)
     }
 }

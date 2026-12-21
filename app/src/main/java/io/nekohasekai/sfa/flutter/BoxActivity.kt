@@ -72,7 +72,7 @@ open class BoxActivity : FlutterFragmentActivity() {
         client = bridge
         clients.add(bridge)
         bridge.sendControl("ui.attach", intentStateToken)
-        flutterEngine.platformViewsController.registry.registerViewFactory("io.ericlee.bfa/openconnect", BoxBrowserFactory(bridge))
+        flutterEngine.platformViewsController.registry.registerViewFactory("io.ericlee.bfa/vpn", BoxBrowserFactory(bridge))
         flutterEngine.platformViewsController.registry.registerViewFactory("io.ericlee.bfa/ghostty", BoxTerminalFactory(messenger, bridge::call))
     }
 

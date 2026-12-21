@@ -51,13 +51,16 @@ object RootClient {
         }
     }
 
+    val rootDenied: Boolean
+        get() = Shell.isAppGrantedRoot() == false
+
     val rootGranted: Boolean
         get() = Shell.isAppGrantedRoot() == true
 
     suspend fun bindService(): IRootService = connectionMutex.withLock {
         service?.let { return it }
 
-        if (Shell.isAppGrantedRoot() == false) {
+        if (rootDenied) {
             throw IOException("permission denied")
         }
 

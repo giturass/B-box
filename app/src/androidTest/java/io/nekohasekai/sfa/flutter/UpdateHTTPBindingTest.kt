@@ -1,7 +1,7 @@
 package io.nekohasekai.sfa.flutter
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.*
 import io.nekohasekai.libbox.UIHTTPDownloadProgress
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.utils.HTTPClient
@@ -30,7 +30,7 @@ class UpdateHTTPBindingTest {
     @Test fun apkBindingRejectsAnUnencryptedAddressWithoutCreatingACacheFile() = runBlocking(Dispatchers.IO) {
         Application.application.setupLibbox()
         val target = File(Application.application.cacheDir, "update-binding-${UUID.randomUUID()}.part")
-        val task = Libbox.newUIHTTPTask()
+        val task = checkNotNull(newUIHTTPTask())
         try {
             val observer = object : UIHTTPDownloadProgress {
                 override fun update(downloaded: Long, total: Long) = error("Rejected downloads cannot report stored bytes")
@@ -39,7 +39,7 @@ class UpdateHTTPBindingTest {
             assertFalse(target.exists())
             assertTrue(runCatching { task.downloadFile("https://127.0.0.1:9/update.apk", target.absolutePath, 0, observer) }.isFailure)
             assertFalse(target.exists())
-        } finally { task.close(); target.delete() }
+        } finally { try { task.goClose() } finally { task.close(); target.delete() } }
     }
 
     @Test fun metadataCoroutineCancellationStopsTheBlockingBoundTaskAndAllowsRetry() = runBlocking(Dispatchers.IO) {

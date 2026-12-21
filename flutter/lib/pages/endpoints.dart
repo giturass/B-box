@@ -5,8 +5,7 @@ import 'taildrop.dart';
 import 'terminal.dart';
 
 String endpointName(String kind) => const {
-  'tailscale': 'Tailscale', 'openconnect': 'OpenConnect',
-  'openvpn': 'OpenVPN', 'usbip': 'USB/IP',
+  'tailscale': 'Tailscale', 'vpn': 'VPN', 'usbip': 'USB/IP',
 }[kind] ?? kind;
 
 String peerName(Json peer) {
@@ -25,7 +24,7 @@ class EndpointsPage extends StatelessWidget {
       if (endpoints.isEmpty) const EmptyState('No endpoints'),
       generateGroup([for (final endpoint in endpoints) ListItem.open(
         leading: const GlyphIcon(AppGlyphs.devices),
-        title: Text((endpoint['endpointTag'] ?? endpoint['serverTag']).toString()),
+        title: Text(kind == 'vpn' ? '${endpoint['protocolName']}: ${endpoint['endpointTag']}' : (endpoint['endpointTag'] ?? endpoint['serverTag']).toString()),
         subtitle: Text((endpoint['stateText'] ?? '').toString()),
         widget: EndpointPage(kind: kind, tag: (endpoint['endpointTag'] ?? endpoint['serverTag']).toString()),
       )]),
@@ -41,7 +40,7 @@ class EndpointPage extends StatelessWidget {
     final endpoint = rows(box.toolState[kind]).where((item) => (item['endpointTag'] ?? item['serverTag']) == tag).firstOrNull;
     if (endpoint == null) return BoxDataSubscription(data: BoxData.tools,
       child: BoxPage(title: tag, children: const [EmptyState('Endpoint disconnected')]));
-    final challenge = json(endpoint[kind == 'openvpn' ? 'challenge' : 'authChallenge']);
+    final challenge = json(endpoint['authChallenge']);
     return BoxDataSubscription(data: BoxData.tools, child: BoxPage(title: tag, children: [
       if (kind == 'tailscale') ...[
         DetailRows({'Status': endpoint['stateText'], 'Network': endpoint['networkName'],
@@ -80,7 +79,7 @@ class EndpointPage extends StatelessWidget {
             title: Text((device['product'] ?? device['busId']).toString()), subtitle: Text((device['state'] ?? '').toString()),
             widget: BoxPage(title: 'USB/IP', children: [DetailRows(device)])),
         ]),
-        if (!box.remote) ...[
+        if (!box.remote && endpoint['canShareDevices'] == true) ...[
           ListItem(title: Text(context.tr('Attach USB device')), trailing: const GlyphIcon(AppGlyphs.add),
             onTap: () => openForm(context, UsbPicker(server: tag))),
           for (final device in box.usbDevices.where((d) => d['server'] == tag)) ListItem(
@@ -90,10 +89,12 @@ class EndpointPage extends StatelessWidget {
           ),
         ],
       ] else ...[
-        DetailRows({'Status': endpoint['stateText'], if ((endpoint['error'] ?? '') != '') 'Error': endpoint['error'], ...json(endpoint['tunnelInfo'])}),
+        DetailRows({'Protocol': endpoint['protocolName'], 'Status': endpoint['stateText'],
+          if ((endpoint['error'] ?? '') != '') 'Error': endpoint['error'],
+          if ((endpoint['lastError'] ?? '') != '') 'Last error': endpoint['lastError'], ...json(endpoint['tunnelInfo'])}),
         if (challenge.isNotEmpty) generateSection(title: context.tr('Authentication'), items: [
           ListItem(title: Text(context.tr('Authenticate')), subtitle: Text((challenge['message'] ?? challenge['banner'] ?? '').toString()),
-            onTap: () => openPage(context, AuthenticationPage(kind: kind, endpoint: tag, challenge: challenge))),
+            onTap: () => openPage(context, AuthenticationPage(challenge: challenge))),
         ]),
       ],
     ]));

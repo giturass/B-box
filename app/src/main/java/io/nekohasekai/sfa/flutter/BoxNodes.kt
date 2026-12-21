@@ -1,6 +1,14 @@
 package io.nekohasekai.sfa.flutter
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.shareUIConfigNodes
+import io.nekohasekai.libbox.setUIConfigNode
+import io.nekohasekai.libbox.selectUIConfigGroup
+import io.nekohasekai.libbox.removeUIConfigNodes
+import io.nekohasekai.libbox.parseUINodes
+import io.nekohasekai.libbox.getUINode
+import io.nekohasekai.libbox.getUIConfigGroups
+import io.nekohasekai.libbox.formatConfig
+import io.nekohasekai.libbox.addUIConfigNodes
 import io.nekohasekai.sfa.backend.model.Group
 import io.nekohasekai.sfa.bg.BoxService
 import io.nekohasekai.sfa.constant.Status
@@ -28,7 +36,7 @@ internal class BoxNodes(
         val profile = ProfileManager.get(Settings.selectedProfile)
             ?: return@withLock mapOf("profileId" to -1L, "profileRevision" to "", "nodes" to emptyList<Any>(), "groups" to emptyList<Any>())
         val content = File(profile.typed.path).readText()
-        val root = JSONObject(Libbox.formatConfig(content).value)
+        val root = JSONObject(formatConfig(content))
         val entries = listOf("outbounds", "endpoints").flatMap { section ->
             val rows = root.optJSONArray(section) ?: JSONArray()
             (0 until rows.length()).map { rows.getJSONObject(it) }
@@ -48,14 +56,13 @@ internal class BoxNodes(
         val groups = ProfileContent.snapshotMutex.withLock {
             if (CommandTarget.isRemote || BoxService.currentStatus != Status.Stopped) emptyList()
             else {
-                val iterator = Libbox.getUIConfigGroups(content)
-                buildList { while (iterator.hasNext()) add(Group(iterator.next()).toWire()) }
+                getUIConfigGroups(content).map { Group(it).toWire() }
             }
         }
         mapOf("profileId" to profile.id, "profileRevision" to ProfileContent.revision(content), "nodes" to nodes, "groups" to groups)
     }
 
-    fun parse(text: String): String = Libbox.parseUINodes(text).value
+    fun parse(text: String): String = parseUINodes(text)
 
     /** A failed complete configuration must still be reported as a configuration error. */
     fun detect(text: String, links: Boolean = false): String? {
@@ -96,20 +103,20 @@ internal class BoxNodes(
             require(ProfileContent.revision(File(profile.typed.path).readText()) == profileRevision) {
                 "Configuration changed; reload it before saving"
             }
-            Libbox.selectUIConfigGroup(content, group, tag)
+            selectUIConfigGroup(content, group, tag)
         }
     }
 
     suspend fun add(nodes: String, profileId: Long, profileRevision: String): Map<String, Any?> = mutex.withLock {
         val (profile, content) = selected(profileId, profileRevision)
-        val update = Libbox.addUIConfigNodes(content, nodes, ProfileDefaultTemplate.usesAutoGroup(profile, content))
+        val update = addUIConfigNodes(content, nodes, ProfileDefaultTemplate.usesAutoGroup(profile, content))
         writeProfile(profile, update.config, profileRevision)
         mapOf("added" to update.added, "skipped" to update.skipped)
     }
 
     suspend fun get(tag: String, profileId: Long): Map<String, Any?> = mutex.withLock {
         val (profile, content) = selected(profileId)
-        val found = JSONObject(Libbox.getUINode(content, tag).value)
+        val found = JSONObject(getUINode(content, tag))
         val nodeContent = found.getString("content")
         mapOf("origin" to "profile", "endpoint" to found.optBoolean("endpoint"), "content" to nodeContent,
             "revision" to ProfileContent.revision(nodeContent), "profileId" to profile.id, "profileRevision" to ProfileContent.revision(content))
@@ -117,26 +124,26 @@ internal class BoxNodes(
 
     suspend fun share(tags: List<String>, profileId: Long, profileRevision: String): String = mutex.withLock {
         val (_, content) = selected(profileId, profileRevision)
-        Libbox.shareUIConfigNodes(content, JSONArray(tags).toString()).value
+        shareUIConfigNodes(content, JSONArray(tags).toString())
     }
 
     suspend fun set(tag: String, content: String, expectedRevision: String?, profileId: Long, profileRevision: String) = mutex.withLock {
         val (profile, previous) = selected(profileId, profileRevision)
         if (tag.isNotEmpty()) {
-            val current = JSONObject(Libbox.getUINode(previous, tag).value).getString("content")
+            val current = JSONObject(getUINode(previous, tag)).getString("content")
             require(expectedRevision != null && ProfileContent.revision(current) == expectedRevision) { "Node changed; reload it before saving" }
         }
         val edited = if (tag.isEmpty()) {
-            Libbox.addUIConfigNodes(previous, "[$content]", ProfileDefaultTemplate.usesAutoGroup(profile, previous)).config
-        } else Libbox.setUIConfigNode(previous, tag, content).value
+            addUIConfigNodes(previous, "[$content]", ProfileDefaultTemplate.usesAutoGroup(profile, previous)).config
+        } else setUIConfigNode(previous, tag, content)
         val renamed = if (tag.isNotEmpty()) tag to JSONObject(content).getString("tag") else null
         writeProfile(profile, edited, profileRevision, renamed)
     }
 
     suspend fun remove(tags: List<String>, profileId: Long, profileRevision: String) = mutex.withLock {
         val (profile, previous) = selected(profileId, profileRevision)
-        val content = Libbox.removeUIConfigNodes(previous, JSONArray(tags.distinct()).toString(),
-            ProfileDefaultTemplate.usesAutoGroup(profile, previous)).value
+        val content = removeUIConfigNodes(previous, JSONArray(tags.distinct()).toString(),
+            ProfileDefaultTemplate.usesAutoGroup(profile, previous))
         writeProfile(profile, content, profileRevision)
     }
 }

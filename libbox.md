@@ -4,20 +4,21 @@
 
 ## 基线与集成方式
 
-上游为 [SagerNet/sing-box](https://github.com/SagerNet/sing-box)，绑定位于 `experimental/libbox`。当前基线是 [`v1.15.0-beta.1`](https://github.com/SagerNet/sing-box/tree/v1.15.0-beta.1/experimental/libbox)，Go 为 `go1.27.5`；实际版本由 [version.properties](version.properties) 的 `CORE_VERSION_NAME` 和 `GO_VERSION` 决定，核心分支须以 `v${CORE_VERSION_NAME}` 为基础。应用版本独立维护，见 [app.md](app.md#应用版本与应用内更新)。
+上游为 [SagerNet/sing-box](https://github.com/SagerNet/sing-box)，绑定位于 `experimental/libbox`。当前基线是 [`v1.15.0-beta.4`](https://github.com/SagerNet/sing-box/tree/v1.15.0-beta.4/experimental/libbox)（[`cabe4b2386ce26fac20e9309bc1e59d45e84170d`](https://github.com/SagerNet/sing-box/commit/cabe4b2386ce26fac20e9309bc1e59d45e84170d)），Go 为 `go1.27.5`；实际版本由 [version.properties](version.properties) 的 `CORE_VERSION_NAME` 和 `GO_VERSION` 决定，核心分支须以 `v${CORE_VERSION_NAME}` 为基础。应用版本独立维护，见 [app.md](app.md#应用版本与应用内更新)。
 
-核心是上游的 fork [giturass/sing-box](https://github.com/giturass/sing-box/tree/b-box) 的 `b-box` 分支，以 git 子模块引入到 [core/](.gitmodules)；本仓库不存储 AAR。该分支在上游标签之上按提交保存构建改动、XHTTP/VLESS Encryption、WARP 注册绑定、HTTP 调试、抓取引擎、路由适配及所有 `ui_*.go` 和相应测试，源码位于核心内的实际位置。sing-tun、sing-vmess、Goja 和 regexp2 的修改副本提交在 [.b-box/](https://github.com/giturass/sing-box/tree/b-box/.b-box)，由 `go.mod` 的本地 `replace` 引用，对应依赖补丁保存在 `.b-box/patches/`。CI 通过 [setup-core](.github/actions/setup-core/action.yml) 检出子模块，核对它基于 `v${CORE_VERSION_NAME}` 上游标签且工作树干净，运行 [verify.py](https://github.com/giturass/sing-box/blob/b-box/.b-box/verify.py) 核对四个依赖副本，并准备版本文件指定的 Go；CI 不应用补丁，也不整理依赖。本地 `replace` 使副本不再受 `go.sum` 校验，因此该脚本在已跟踪文件的临时副本上反向应用补丁、去除 B-box 新增文件，要求结果与固定版本的 Go 模块哈希（`h1`）一致。修改核心时先向 fork 的 `b-box` 分支提交并推送，再在本仓库更新子模块指针。Android 构建由 [build-libbox](.github/actions/build-libbox/action.yml) 生成标准 `libbox.aar`。仅有上游原版 AAR 不足以编译当前 B-box，因为它没有下面的 UI 扩展绑定，也不包含本仓库的路由和自动重定向兼容补丁。
+核心是上游的 fork [giturass/sing-box](https://github.com/giturass/sing-box/tree/b-box) 的 `b-box` 分支，以 git 子模块引入到 [core/](.gitmodules)；本仓库不存储 AAR。该分支在上游标签之上按提交保存构建改动、XHTTP/VLESS Encryption、WARP 注册绑定、HTTP 调试、抓取引擎、路由适配及所有 `ui_*.go` 和相应测试，源码位于核心内的实际位置。sing-tun、Goja 和 regexp2 的修改副本提交在 [.b-box/](https://github.com/giturass/sing-box/tree/b-box/.b-box)，由 `go.mod` 的本地 `replace` 引用，对应依赖补丁保存在 `.b-box/patches/`。CI 通过 [setup-core](.github/actions/setup-core/action.yml) 检出子模块，核对它基于 `v${CORE_VERSION_NAME}` 上游标签且工作树干净，运行 [verify.py](https://github.com/giturass/sing-box/blob/b-box/.b-box/verify.py) 核对三个依赖副本，并准备版本文件指定的 Go；CI 不应用补丁，也不整理依赖。本地 `replace` 使副本不再受 `go.sum` 校验，因此该脚本在已跟踪文件的临时副本上反向应用补丁、去除 B-box 新增文件，要求结果与固定版本的 Go 模块哈希（`h1`）一致。修改核心时先向 fork 的 `b-box` 分支提交并推送，再在本仓库更新子模块指针。Android 构建由 [build-libbox](.github/actions/build-libbox/action.yml) 通过上游 sing-ffi 生成标准 `libbox.aar`；构建配置维护在核心的 `experimental/libbox/ffi.json`，不再使用 gomobile 或 `build_libbox`。仅有上游原版 AAR 不足以编译当前 B-box，因为它没有下面的 UI 扩展绑定，也不包含本仓库的路由和自动重定向兼容补丁。
 
-此标签的[上游改动](https://github.com/SagerNet/sing-box/releases/tag/v1.15.0-beta.1)将 Go 更新至 `go1.27.5`、新增 IKEv2 端点及 DNS 支持（标准构建标签同步加入 `with_ikev2`）、在原生 `masque-client` 端点中新增 `protocol`、`http2_connect_mode`、`capsule_include_context_id` 和静态 `address` 选项、修复 HTTP/3 超时阻塞回退、将 HTTP/2 客户端和服务端切换至标准库 `net/http`，并统一证书提供者解析与 OpenVPN/OpenConnect 会话处理。`sing-tun`、`sing-vmess`、Goja 与 regexp2 的固定版本不变。随着上游原生 `masque-client` 支持静态地址、自定义 `protocol`、HTTP/2 `plain` CONNECT 与无 Context ID 胶囊，B-box 自建的 `type: "masque"` 出站及 `WARPTransport` 已移除（不做兼容迁移），WARP 注册直接生成上游原生 `masque-client` 与 `wireguard` 端点。B-box 的全部 UI 扩展、XHTTP/VLESS Encryption、路由生命周期和原生模块继续保留。
+此标签的[上游改动](https://github.com/SagerNet/sing-box/releases/tag/v1.15.0-beta.4)切换至 `sing-ffi v0.1.0-beta.5`：Kotlin 使用包级函数、值类型和列表，引用对象显式 `close()`，异步操作与本地 DNS 通过协程接口提供。VPN 端点状态与认证统一由 `VPNEndpointStatus` 和 `VPNAuthChallenge` 表达，Taildrop 发送改为拉取待发送文件。B-box 直接采用这些接口，删除旧 gomobile 包装、迭代器、分协议 VPN 状态和推送式 Taildrop 发送，不提供旧绑定兼容层。`ffi.json` 保留全部 B-box UI 扩展及 XHTTP、Tailscale SSH/Taildrop 构建标签，移除 Android legacy 平台。新版官方 sing-vmess 的 Vision 已直接使用 `unsafe.Pointer` / `unsafe.Add` 并支持双向 splice，B-box 删除 sing-vmess 副本、旧指针补丁及本地 replace，直接使用上游模块；XHTTP/VLESS Encryption 继续通过协议回归验证。核心和三个本地依赖副本须按固定版本核对。Go 仍为 `go1.27.5`。
+
+WARP 注册继续生成上游原生 `masque-client` 与 `wireguard` 端点。上游原生 MASQUE 已覆盖自建 WARP 传输所需选项，B-box 的 `type: "masque"` 出站及 `WARPTransport` 已移除，不做兼容迁移。HTTP 调试、XHTTP/VLESS Encryption、路由生命周期和原生模块等未被上游覆盖的 B-box 功能继续保留。
 
 上游 `AutoRedirectHandler` 将逐流 `JudgeFlow` 回调改为 `JudgeFlowFileDescriptor`，核心通过 Unix socketpair 传输判断请求；对应 Android FD 桥接及 Binder 事务兼容见 [应用文档](app.md#配置服务应用与备份)。`TunOptions.GetDNSMode` 返回实际默认模式。TUN 的 `auto_redirect_tproxy_mark` 选项已由上游移除；`route-options` / DNS `route-options` 拒绝未知字段，数字 `fallback_delay` 保持兼容并报告弃用，应使用 duration 字符串。配置保存仍按当前 `CheckConfig` 的结果决定，不能静默改写用户配置。
 
 | 差异 | 文件 | 作用 |
 | --- | --- | --- |
-| 排除 legacy 产物 | [核心源码](https://github.com/giturass/sing-box/blob/b-box/cmd/internal/build_libbox/main.go) | 修改上游 `cmd/internal/build_libbox/main.go`，删除 API 21 AAR 分支及只供该分支使用的 `filterTags` |
+| sing-ffi 构建配置 | [ffi.json](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ffi.json) | 删除 `android-legacy` 平台；标准 AAR 启用 XHTTP 和完整 Tailscale SSH/Taildrop |
 | Android 自动重定向兼容 | [sing-tun-android-ingress.patch](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/sing-tun-android-ingress.patch) | 兼容 ingress discard BPF map 的 4/8 字节 value，保留接口归属检查和原值恢复 |
 | XHTTP 与 VLESS Encryption | [核心源码](https://github.com/giturass/sing-box/tree/b-box/transport/v2rayxhttp)、[xhttp/](https://github.com/giturass/sing-box/tree/b-box/.b-box/xhttp) | 在当前核心基线上移植固定来源的 XHTTP 传输与 VLESS 加密，标准 AAR 启用 `with_xhttp` |
-| Vision 指针兼容 | [sing-vmess-vision-pointer.patch](https://github.com/giturass/sing-box/blob/b-box/.b-box/patches/sing-vmess-vision-pointer.patch) | 固定 sing-vmess 副本的 TLS/Encryption 注册保留 Go 指针来源，缓冲字段经布局核对后用 `unsafe.Add` 访问，兼容 race/checkptr |
 | Cloudflare WARP 注册 | [ui_warp.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_warp.go) | MASQUE/WireGuard 设备注册，分别生成上游原生 `masque-client` 与 `wireguard` 端点 |
 | 运行时内存绑定 | [ui_dashboard.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_dashboard.go) | 读取 Go 运行时内存和 goroutine 数，提供释放内存操作 |
 | HTTP/WebDAV 与下载绑定 | [ui_http.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_http.go)、[ui_download.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_download.go) | 返回 HTTP 状态码与完整响应，通过 `UIHTTPTask` 传播 Android 取消；APK 直接流式写入私有暂存文件并返回大小/摘要与进度 |
@@ -60,7 +61,7 @@
 
 [ui_nodes_subscription_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_subscription_test.go) 和 [ui_nodes_subscription_utls_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_subscription_utls_test.go) 覆盖配置设置保留、分享 URI/Base64/sing-box/Clash/SIP008/wg-quick、严格拒绝无效更新及 Plain/Base64 中的未知 URI 协议、Clash 协议字段结构检查、Plain/Base64/Clash 混合 KCP 的明确跳过报告及修复后清空报告、被跳过节点的 detour 不改绑保留或同批同名节点、VMess 拒绝名称来自内层 JSON、46 条脱敏混合链接（包含 7 条 XHTTP）全部导入的完整核心校验、组循环清理与合法 detour 成员保留、本地/来源重名及 detour、重复更新、双来源更新隔离、来源移除转本地、WireGuard/MASQUE 端点及元数据不改变端点格式。脱敏混合样例含 REALITY，使用 `with_xhttp,with_utls` 在统一工作流的发货核心协议步骤运行，通用来源报告用例也在无该标签的基础检查运行。测试源码及静态检查不代表真实订阅网络已经验收。
 
-`GetUIDefaultConfig` 提供无账号的合法 sing-box 模板：proxy 默认包含 auto，auto 在未添加节点时使用 direct。模板显式使用 `certificate.store: "mozilla"`，以当前固定核心内置的可信 CA 校验 HTTPS，避免旧 Android 系统证书库无法验证当前公共证书链；仍检查链、域名及有效期。机制与可信库范围见同版本的 [官方证书配置](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/docs/configuration/certificate/index.md)。配置可显式选择 `system` / `chrome` / `none` 或增加自有 PEM 证书；没有改变这些原生选项的语义。已有文件的保留规则见 [应用配置流程](app.md#配置服务应用与备份)。
+`GetUIDefaultConfig` 提供无账号的合法 sing-box 模板：proxy 默认包含 auto，auto 在未添加节点时使用 direct。模板显式使用 `certificate.store: "mozilla"`，以当前固定核心内置的可信 CA 校验 HTTPS，避免旧 Android 系统证书库无法验证当前公共证书链；仍检查链、域名及有效期。机制与可信库范围见同版本的 [官方证书配置](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/docs/configuration/certificate/index.md)。配置可显式选择 `system` / `chrome` / `none` 或增加自有 PEM 证书；没有改变这些原生选项的语义。已有文件的保留规则见 [应用配置流程](app.md#配置服务应用与备份)。
 
 `AddUIConfigNodes` / `ApplyUISubscriptionNodes` 的 `defaultProfile=true` 在添加、导入或刷新节点时，只要受内置默认模板管理的 auto/urltest 组中存在合法代理成员，就移除所有指向 direct 出站的兜底成员，保留代理成员顺序；已有 direct 与代理混合成员、没有新增节点的重复导入同样清理。按实际出站类型识别 direct，direct 出站本身及 DNS/路由引用保留；没有合法代理成员时保留兜底，既有代理可通过其他合法分组拨号但不能形成回到 auto 的循环。读取配置和启动服务不执行此清理。`RemoveUIConfigNodes` 使用同一模板判定，在删除最后一个节点时恢复配置中已有 direct。其他组、非模板本地配置及已有远端配置保留明确声明的 direct 成员，缺少合法成员时仍拒绝删除；证书设置和其他根级配置保留。默认配置的显示及配置卡片布局由 [Flutter 配置页](flclash.md#导航与交互约定) 维护。
 
@@ -76,9 +77,9 @@
 
 ### VMess 外部节点的 auto 加密
 
-行为参考 [MiChongs/sing-box 修复提交 `22c9be74053d383baa831ccd7ea11c3a65bb2c29`](https://github.com/MiChongs/sing-box/commit/22c9be74053d383baa831ccd7ea11c3a65bb2c29) 的 [VMess 订阅加密解析](https://github.com/MiChongs/sing-box/blob/22c9be74053d383baa831ccd7ea11c3a65bb2c29/provider/parser/vmess.go)。当前官方核心的 [VMess 出站](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/protocol/vmess/outbound.go) 在启用 TLS 时将 `security: "auto"` 改为 `zero`，与外部节点来源所表达的自动 AEAD 加密不同。
+行为参考 [MiChongs/sing-box 修复提交 `22c9be74053d383baa831ccd7ea11c3a65bb2c29`](https://github.com/MiChongs/sing-box/commit/22c9be74053d383baa831ccd7ea11c3a65bb2c29) 的 [VMess 订阅加密解析](https://github.com/MiChongs/sing-box/blob/22c9be74053d383baa831ccd7ea11c3a65bb2c29/provider/parser/vmess.go)。当前官方核心的 [VMess 出站](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/protocol/vmess/outbound.go) 在启用 TLS 时将 `security: "auto"` 改为 `zero`，与外部节点来源所表达的自动 AEAD 加密不同。
 
-[uiNodeVMessNode](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_scheme.go) 在 Clash `cipher`、VMess Base64 JSON 的 `scy` 及 VMess URI 的 `encryption` 为 `auto` 或缺省时，按当前固定 [sing-vmess 的 `AutoSecurityType`](https://github.com/SagerNet/sing-vmess/blob/f97239c0f17eb5f86b032be7631c423fd543227b/protocol.go#L137) 写入明确的 `aes-128-gcm` 或 `chacha20-poly1305`，有无 TLS 使用同一规则。显式 `none`、`zero` 和其他受支持 cipher 保留；原生 sing-box JSON 的 `security` 不经过此转换，继续使用核心原有语义。已有节点通过重新导入或刷新对应订阅来源获得修复，不批量改写已有配置。
+[uiNodeVMessNode](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_scheme.go) 在 Clash `cipher`、VMess Base64 JSON 的 `scy` 及 VMess URI 的 `encryption` 为 `auto` 或缺省时，按当前固定 [sing-vmess 的 `AutoSecurityType`](https://github.com/SagerNet/sing-vmess/blob/b26a184b5b73/protocol.go) 写入明确的 `aes-128-gcm` 或 `chacha20-poly1305`，有无 TLS 使用同一规则。显式 `none`、`zero` 和其他受支持 cipher 保留；原生 sing-box JSON 的 `security` 不经过此转换，继续使用核心原有语义。已有节点通过重新导入或刷新对应订阅来源获得修复，不批量改写已有配置。
 
 [ui_nodes_vmess_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_vmess_test.go) 覆盖上述导入格式、TLS 开关、显式 cipher、原生 JSON 保留及订阅应用后的配置校验。该文件由统一工作流的基础 `^TestUI` 和发货协议 `^TestUINode` 检查运行；测试源码的存在不代表当前源码已通过 Actions 或外部服务互通验收。
 
@@ -88,13 +89,13 @@
 
 `SelectUIConfigGroup(config, group, tag)` 检查完整配置、手动组及成员后，以单次 bbolt 事务只写入核心的 `selected` 缓存。路径与 libbox 服务一致，使用工作目录及 `experimental.cache_file.path`，命名空间沿用 `cache_id` 的 `0x00 + ID` bucket；不修改其他组、DNS、规则集等缓存，不清空或重建损坏文件。读取只打开已有文件，缺少文件时使用配置默认选择；锁定或损坏报错。两项绑定仅供本机停服路径调用，Android 在配置及启动快照锁内确认状态及修订，见 [应用说明](app.md#配置服务应用与备份)。
 
-当前上游 [`box.go`](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/box.go) 在提供平台日志写入器时总是启用缓存，Android daemon 的启动路径提供该写入器，因此未声明或关闭 `cache_file.enabled` 也需使用同一缓存。上游 [`selector.go`](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/protocol/group/selector.go) 启动时先读取缓存再读取 default；停服选择直接保存该缓存，启动无需改写配置或补发选择命令。
+当前上游 [`box.go`](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/box.go) 在提供平台日志写入器时总是启用缓存，Android daemon 的启动路径提供该写入器，因此未声明或关闭 `cache_file.enabled` 也需使用同一缓存。上游 [`selector.go`](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/protocol/group/selector.go) 启动时先读取缓存再读取 default；停服选择直接保存该缓存，启动无需改写配置或补发选择命令。
 
 [ui_groups_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_groups_test.go) 覆盖分组成员、未命名节点的实际标签、重复出站/端点标签拒绝、默认及缓存选择、缓存路径/命名空间隔离、自动组和失效成员拒绝、缓存锁定/损坏保留，以及启动 selector 读取停服选择。启动夹具按测试进程的 UID/GID 配置文件管理上下文，对应 Android 的 libbox `Setup`，不修改生产属主设置。统一工作流的 `TestUI` 入口安装并运行这些扩展；实际运行结果见 [应用验证记录](app.md#当前验证记录)。
 
 ### XHTTP 与 VLESS Encryption
 
-协议源码移植自 [MiChongs/sing-box](https://github.com/MiChongs/sing-box/tree/f88982450a13a818f680de884663fa914798e84a) 的固定提交 `f88982450a13a818f680de884663fa914798e84a`，该分支以 reF1nd/sing-box 为基础，协议行为参考 [Xray-core v26.9.30](https://github.com/XTLS/Xray-core/tree/b26a91de4f3294e26a0ad0a970b81a386a41f789)。B-box 核心继续以官方 `v1.15.0-beta.1` 为基础，只加入相关 option、传输、加密及 TLS 适配，不使用参考分支的 Provider 或其他协议扩展。[来源清单](https://github.com/giturass/sing-box/blob/b-box/.b-box/xhttp/manifest.json) 记录移植时的原始和本地文件哈希；源码和集成改动在核心分支的 [XHTTP 实现](https://github.com/giturass/sing-box/tree/b-box/transport/v2rayxhttp) 中，标准 Android AAR 启用 `with_xhttp`，HTTP/3 另使用现有 `with_quic`。没有新增 gomobile 导出接口。
+协议源码移植自 [MiChongs/sing-box](https://github.com/MiChongs/sing-box/tree/f88982450a13a818f680de884663fa914798e84a) 的固定提交 `f88982450a13a818f680de884663fa914798e84a`，该分支以 reF1nd/sing-box 为基础，协议行为参考 [Xray-core v26.9.30](https://github.com/XTLS/Xray-core/tree/b26a91de4f3294e26a0ad0a970b81a386a41f789)。B-box 核心继续以官方 `v1.15.0-beta.4` 为基础，只加入相关 option、传输、加密及 TLS 适配，不使用参考分支的 Provider 或其他协议扩展。[来源清单](https://github.com/giturass/sing-box/blob/b-box/.b-box/xhttp/manifest.json) 记录移植时的原始和本地文件哈希；源码和集成改动在核心分支的 [XHTTP 实现](https://github.com/giturass/sing-box/tree/b-box/transport/v2rayxhttp) 中，标准 Android AAR 启用 `with_xhttp`，HTTP/3 另使用现有 `with_quic`。没有新增独立的协议绑定接口。
 
 `transport.type` 为 `xhttp`，与 VLESS、VMess、Trojan 等已有 V2Ray 传输层协议配合使用；同时提供入站和出站。支持 HTTP/1.1、HTTP/2、HTTP/3，模式为 `auto`、`packet-up`、`stream-up`、`stream-one`。明文默认 HTTP/1.1，REALITY 使用 HTTP/2，TLS 的 ALPN 仅为 `h3` 时使用 HTTP/3，仅为 `http/1.1` 时使用 HTTP/1.1，其余使用 HTTP/2。`auto` 在 REALITY 下选择 `stream-one`（上下行分离时为 `stream-up`），其他情况选择 `packet-up`。
 
@@ -138,7 +139,7 @@ B-box 的 WARP 注册支持选择 MASQUE 或 WireGuard，均直接使用上游�
 
 #### WireGuard 注册端点
 
-WireGuard 输出结构核对当前核心 [`v1.15.0-beta.1` 的选项](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/option/wireguard.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/docs/configuration/endpoint/wireguard.md)。`AddUIConfigNodes` 将注册结果追加到当前所选配置的 `endpoints`，标记为本地节点，并加入可用的 selector/urltest；配置的 DNS、路由、入站、既有端点及分组选择保持原值。接口地址至少一种地址族有效，peer 公钥必须是 Base64 编码的非零 32 字节公钥，`client_id` 必须解码为三个字节；无效响应拒绝生成节点。
+WireGuard 输出结构核对当前核心 [`v1.15.0-beta.4` 的选项](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/option/wireguard.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/docs/configuration/endpoint/wireguard.md)。`AddUIConfigNodes` 将注册结果追加到当前所选配置的 `endpoints`，标记为本地节点，并加入可用的 selector/urltest；配置的 DNS、路由、入站、既有端点及分组选择保持原值。接口地址至少一种地址族有效，peer 公钥必须是 Base64 编码的非零 32 字节公钥，`client_id` 必须解码为三个字节；无效响应拒绝生成节点。
 
 | 字段 | 注册结果 |
 | --- | --- |
@@ -153,7 +154,7 @@ WireGuard 输出结构核对当前核心 [`v1.15.0-beta.1` 的选项](https://gi
 
 #### MASQUE 注册端点
 
-MASQUE 输出结构核对当前核心 [`v1.15.0-beta.1` 的 `masque-client` 选项](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/option/masque.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/docs/configuration/endpoint/masque-client.md)。注册节点使用 `162.159.198.2:443`（注册接口返回的 `.1` 在 TCP 上是普通 CDN 边缘，不能用于 HTTP/2 MASQUE），写入目标与修订、服务应用和失败重试由 [Android 注册流程](app.md#配置服务应用与备份) 维护。
+MASQUE 输出结构核对当前核心 [`v1.15.0-beta.4` 的 `masque-client` 选项](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/option/masque.go)及[端点文档](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/docs/configuration/endpoint/masque-client.md)。注册节点使用 `162.159.198.2:443`（注册接口返回的 `.1` 在 TCP 上是普通 CDN 边缘，不能用于 HTTP/2 MASQUE），写入目标与修订、服务应用和失败重试由 [Android 注册流程](app.md#配置服务应用与备份) 维护。
 
 | 字段 | 注册结果 |
 | --- | --- |
@@ -233,7 +234,7 @@ HTTP/3 入站和上游 UDP 由独立生命周期管理；停服先尝试发送 Q
 
 [proxy.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/proxy.go) 也录制当前录制条件允许的本地错误响应：请求处理的 413/502、上游连接或响应处理的 502，以及 authority 校验的 400/421 和 nested CONNECT 的 501。保存实际写出的状态、显式响应头、客户端 HTTP 协议及响应写入器接受的字节，并沿用每方向正文保留上限；HEAD 保存空正文。短写、写入失败或取消不标记正文完整，脚本 abort 不合成响应；服务已停止时返回的 503 不重建录制记录。
 
-每条请求/响应记录保留独立 `id`，详情查询、正文文件和导出继续使用它。路由入口从 sing-box [trafficcontrol.Tracker](https://github.com/SagerNet/sing-box/blob/f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798/common/trafficcontrol/tracker.go) 读取原始客户端连接的 UUID，写入可选的 `metadata.connectionId`，与 libbox 连接列表的 ID 一致；读取会穿过嗅探缓存等连接包装。同一连接的 HTTP/1.1 请求、HTTP/2/3 流和 TCP/WebSocket 消息共享此关联，HTTPS 与 TLS/TCP 记录也保留它，跨目标改写不替换为新出站连接的 ID。
+每条请求/响应记录保留独立 `id`，详情查询、正文文件和导出继续使用它。路由入口从 sing-box [trafficcontrol.Tracker](https://github.com/SagerNet/sing-box/blob/cabe4b2386ce26fac20e9309bc1e59d45e84170d/common/trafficcontrol/tracker.go) 读取原始客户端连接的 UUID，写入可选的 `metadata.connectionId`，与 libbox 连接列表的 ID 一致；读取会穿过嗅探缓存等连接包装。同一连接的 HTTP/1.1 请求、HTTP/2/3 流和 TCP/WebSocket 消息共享此关联，HTTPS 与 TLS/TCP 记录也保留它，跨目标改写不替换为新出站连接的 ID。
 
 没有跟踪器的流、跟踪前的 QUIC 域名观察和旧记录可缺省该字段；旧 `captureId` 不作为连接 ID。关联以字符串随记录保存，连接关闭或从连接历史淘汰不删除请求记录，请求记录保留到明确清空；启停抓包接口不接收连接 ID。
 
@@ -275,7 +276,7 @@ HTTP/3 入站和上游 UDP 由独立生命周期管理；停服先尝试发送 Q
 
 `ReadUICaptureStatus` 保留抓包状态、计数和最近错误，并报告 `bodyBudgetReserved`/`bodyBudgetLimit`、`httpScriptsRunning`/`cronScriptsRunning`/`eventScriptsRunning`/`genericScriptsRunning`，供平台确认状态；请求页不展示配置已生效横幅。
 
-`CommandServer.StartUICapture(directory, config, certificate, signer)` 与核心重载/关闭串行；后两个参数保留生成调用兼容，解密策略及 CA 只取已启动配置的 MITM。`GenerateUICaptureCA(publicKeyDER, UICaptureSigner)` 只接收平台公钥和签名回调，不接收或导出根私钥。其他 `Open/Validate/Stop/Read/List/Clear/ExportUICapture*`、`ExtractUICaptureHosts` 提供本地访问；列表轮询传摘要，详情按需读取保存的正文。
+`CommandServer.StartUICapture(directory, config)` 与核心重载/关闭串行；删除未使用的 certificate/signer 兼容参数，解密策略及 CA 只取已启动配置的 MITM。`GenerateUICaptureCA(publicKeyDER, UICaptureSigner)` 只接收平台公钥和签名回调，不接收或导出根私钥。其他 `Open/Validate/Stop/Read/List/Clear/ExportUICapture*`、`ExtractUICaptureHosts` 提供本地访问；列表轮询传摘要，详情按需读取保存的正文。
 
 ### 独立 MITM 配置
 
@@ -635,7 +636,7 @@ HTTP 调试的 MITM 域名判断由 [mitm_hosts.go](https://github.com/giturass/
 
 ### 构建与工作流
 
-- [Release 工作流](.github/workflows/build-release.yml) 仅手动构建、不运行测试；通过共享构建 Action 使用 JDK 17、版本文件指定的 Go 和 NDK 28.0.13004108，执行上游 `make lib_install` 与 `build_libbox -target android -platform android/arm64`，与 Flutter Release AAR 并行准备。
+- [Release 工作流](.github/workflows/build-release.yml) 仅手动构建、不运行测试；通过共享构建 Action 使用 JDK 17、版本文件指定的 Go 和 NDK 28.0.13004108，使用 Kotlin 2.2.21（官方分发 SHA-256 校验）执行上游 `go tool sing-ffi build experimental/libbox/ffi.json --platform android-main --target android/arm64`，显式传入版本和输出目录，与 Flutter Release AAR 并行准备。
 - [统一测试工作流](.github/workflows/newui.yml) 的 Android job 使用同一构建 Action，核心目标为 `android/amd64`，用于 JVM 及 [Android 模拟器矩阵](app.md#模拟器-smoke-矩阵) 的回归。两种架构的构建均要求不存在 `libbox-legacy.aar`，再将标准产物放到 `app/libs/libbox.aar`。
 - 同一工作流的 core job 使用共享准备 Action 检出并核对核心子模块，不构建核心 AAR。所有生产扩展均参与编译，测试按名称前缀或目录自动纳入，不维护具体扩展名的筛选清单。该 job 另以 `go test -race -ldflags=-checklinkname=0 ./dns/transport ./option -count=1 -timeout=3m` 运行上游 DNS 连接复用与配置解码回归，核对坏复用连接重试、未知路由字段拒绝和 `fallback_delay` 兼容/弃用。B-box 回归依次运行：
   1. `go test -ldflags=-checklinkname=0 github.com/sagernet/sing-tun -run '^TestAndroidIngressDiscard' -count=1`：Android ingress-discard map 布局兼容。
@@ -649,7 +650,7 @@ HTTP 调试的 MITM 域名判断由 [mitm_hosts.go](https://github.com/giturass/
 
 - [ui_rule_set_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_rule_set_test.go) 覆盖真实服务的规则更新、ETag、304、非法内容保留旧规则、非远程条目拒绝、任务单次使用及取消/退出等待；[rule_set_manual_update_test.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_manual_update_test.go) 覆盖手动与自动更新串行、排队取消，以及缓存失败保留运行规则、ETag、更新时间和回调。统一工作流以 race 运行两组，实际结果见 [应用验证记录](app.md#当前验证记录)。
 
-下列文件按 core job 的入口分组，描述各文件断言的行为。Linux 上的回归不能代替 Android 系统 CA 模块、Keystore/gomobile 签名或目标应用的实机验收，后者的仪器测试范围见 [app.md](app.md#android-仪器测试)；大样本越过旧阈值只证明不再因该阈值拒绝，不代表 Android 容量测量。
+下列文件按 core job 的入口分组，描述各文件断言的行为。Linux 上的回归不能代替 Android 系统 CA 模块、Keystore/libbox FFI 签名或目标应用的实机验收，后者的仪器测试范围见 [app.md](app.md#android-仪器测试)；大样本越过旧阈值只证明不再因该阈值拒绝，不代表 Android 容量测量。
 
 **核心扩展（`./experimental/libbox`，步骤 2；路由、出口、HTTP、订阅、配置处理、规则集及正文读取另由步骤 4 以 race 运行）**
 
@@ -744,10 +745,10 @@ Cron：
 - [script_cron_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_cron_test.go)：脚本独立校验且校验不执行 Cron，Cron 语法/时区/DST，HTTP 回调与证书校验，仅含 Cron 的配置不拦截 HTTP，记录开关不重建调度，停服取消在途请求。
 - [script_cron_queue_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/httpdebug/script_cron_queue_test.go)：通过阻塞路由拨号控制脚本完成顺序，检查不同任务并行运行、同一任务未完成时的重复触发合并且不重叠、单次超时不影响其他任务和后续调度，以及关闭时取消并等待全部调用、不保留待运行任务。
 
-XHTTP 与 VLESS Encryption 的独立传输、加密与 race 回归由同一 core job 分别在 `with_xhttp` 和 `with_xhttp,with_quic,with_utls` 下运行 `./transport/v2rayxhttp ./protocol/vless/encryption`。同一步骤以 `with_utls` 和 race 运行 sing-vmess 的 `^TestBboxVision`，检查标准/uTLS 缓冲及非法字段布局。核心分支对当前固定 SagerNet/sing-vmess 版本应用最小指针补丁，副本位于 `core/.b-box/sing-vmess` 并由本地 replace 引用；依赖来源及版本不变，保留 Go `checkptr` 检查。具体来源及哈希见 [SOURCE.md](https://github.com/giturass/sing-box/blob/b-box/.b-box/xhttp/SOURCE.md)；传输范围见 [XHTTP 与 VLESS Encryption](#xhttp-与-vless-encryption)。
+XHTTP 与 VLESS Encryption 的独立传输、加密与 race 回归由同一 core job 分别在 `with_xhttp` 和 `with_xhttp,with_quic,with_utls` 下运行 `./transport/v2rayxhttp ./protocol/vless/encryption`。Vision 直接使用新版官方 sing-vmess 的指针实现与双向 splice，不再维护旧副本、指针补丁或 `TestBboxVision`；实际 VLESS/Vision 行为由现有 XHTTP/VLESS Encryption 回归检查，保留 Go `checkptr` 检查。具体来源及哈希见 [SOURCE.md](https://github.com/giturass/sing-box/blob/b-box/.b-box/xhttp/SOURCE.md)；传输范围见 [XHTTP 与 VLESS Encryption](#xhttp-与-vless-encryption)。
 
 ### 升级核心
 
 升级核心时在 fork 中将 `b-box` 分支在上游标签之后的提交变基到新标签，并同步更新 [version.properties](version.properties) 的 `CORE_VERSION_NAME`；setup-core 要求子模块提交以该标签为祖先。变基会改写提交：强制推送前先在 fork 以分支（如 `b-box-<旧核心版本>`）保留旧分支头，使已有 B-box 提交记录的子模块 SHA 仍可取得。
 
-变基时检查构建改动是否仍准确排除 legacy 分支，核对 HTTP 调试的路由/服务生命周期改动，再逐项核对扩展所依赖的路由、配置解析、HTTP 客户端和生成绑定。固定依赖的版本变化时，以新版本模块源码重建 `.b-box/` 中的副本、重新应用对应补丁，并更新 `verify.py` 中的版本和哈希；副本须用 `git add -f` 加入，因为 sing-tun 和 regexp2 自带的 `.gitignore` 会忽略它们自己发布的文件。Go 导出名与 gomobile 生成的 Java 方法名不能凭拼写推断，例如 `UIHTTPGet` 当前由 Kotlin 调用为 `Libbox.uihttpGet`。扩展增删后核对统一测试与 Release 两条工作流的调用，并核对本文档中指向 fork 当前源码的链接。
+变基时检查 `ffi.json` 是否仍准确排除 legacy 平台并保留 B-box 构建标签，核对 HTTP 调试的路由/服务生命周期改动，再逐项核对扩展所依赖的路由、配置解析、HTTP 客户端和生成绑定。固定依赖的版本变化时，以新版本模块源码重建 `.b-box/` 中的副本、重新应用对应补丁，并更新 `verify.py` 中的版本和哈希；副本须用 `git add -f` 加入，因为 sing-tun 和 regexp2 自带的 `.gitignore` 会忽略它们自己发布的文件。Go 导出名、sing-ffi 生成的 Kotlin 包级函数名、值类型及引用生命周期必须以固定版本生成器和核心源码核对；不要保留旧 `Libbox.*` 命名或迭代器包装。扩展增删后核对统一测试与 Release 两条工作流的调用，并核对本文档中指向 fork 当前源码的链接。

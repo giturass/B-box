@@ -1,6 +1,18 @@
 package io.nekohasekai.sfa.flutter
 
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.setUILANProxyEnabled
+import io.nekohasekai.libbox.setUIConfigNode
+import io.nekohasekai.libbox.removeUIRetiredCaptureOptions
+import io.nekohasekai.libbox.removeUIConfigNodes
+import io.nekohasekai.libbox.preserveUIConfigNodes
+import io.nekohasekai.libbox.getUIDefaultConfig
+import io.nekohasekai.libbox.formatConfig
+import io.nekohasekai.libbox.describeProfileModulePanels
+import io.nekohasekai.libbox.describeProfileModule
+import io.nekohasekai.libbox.decodeProfileContent
+import io.nekohasekai.libbox.checkConfig
+import io.nekohasekai.libbox.ProfileTypeRemote
+import io.nekohasekai.libbox.ProfileTypeLocal
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.constant.Status
 import io.nekohasekai.sfa.database.Profile
@@ -52,7 +64,7 @@ internal class BoxProfiles(
         }?.let { return it }
         return savePrepared(PreparedSave(
             id = 0L, name = "Profile file", url = "", interval = 60, autoUpdate = false,
-            content = Libbox.getUIDefaultConfig().value, updatedAt = null, expectedRevision = null, isDefault = true,
+            content = getUIDefaultConfig(), updatedAt = null, expectedRevision = null, isDefault = true,
         ))
     }
 
@@ -84,7 +96,7 @@ internal class BoxProfiles(
 
     private suspend fun configLocked(id: Long): Map<String, Any?> {
         val content = File(get(id).typed.path).readText()
-        val formatted = Libbox.formatConfig(content).value
+        val formatted = formatConfig(content)
         val root = JSONObject(formatted)
         return mapOf("content" to content, "formatted" to formatted, "revision" to revision(content), "stats" to statsFromRoot(root))
     }
@@ -103,7 +115,7 @@ internal class BoxProfiles(
 
     suspend fun moduleDetails(id: Long, expectedRevision: String, moduleId: String? = null): String {
         val content = withRevision(id, expectedRevision) { it }
-        return if (moduleId == null) Libbox.describeProfileModulePanels(content) else Libbox.describeProfileModule(content, moduleId)
+        return if (moduleId == null) describeProfileModulePanels(content) else describeProfileModule(content, moduleId)
     }
 
     suspend fun moduleCheck(id: Long, expectedRevision: String, modules: String, checkIds: List<String>) {
@@ -119,7 +131,7 @@ internal class BoxProfiles(
         require(tag.isNotEmpty()) { "A node name is required" }
         val previous = File(get(id).typed.path).readText()
         require(revision(previous) == expectedRevision) { "Configuration changed; reload it before saving" }
-        val edited = Libbox.setUIConfigNode(previous, tag, content).value
+        val edited = setUIConfigNode(previous, tag, content)
         writeContentLocked(id, edited, expectedRevision, normalizeTemplateAuto = true,
             renamedNode = tag to JSONObject(content).getString("tag"))
     }
@@ -129,8 +141,8 @@ internal class BoxProfiles(
         val profile = get(id)
         val previous = File(profile.typed.path).readText()
         require(revision(previous) == expectedRevision) { "Configuration changed; reload it before saving" }
-        val edited = Libbox.removeUIConfigNodes(previous, JSONArray(listOf(tag)).toString(),
-            ProfileDefaultTemplate.usesAutoGroup(profile, previous)).value
+        val edited = removeUIConfigNodes(previous, JSONArray(listOf(tag)).toString(),
+            ProfileDefaultTemplate.usesAutoGroup(profile, previous))
         writeContentLocked(id, edited, expectedRevision)
     }
 
@@ -232,7 +244,7 @@ internal class BoxProfiles(
         require(id == Settings.selectedProfile) { "Selected profile changed; reload it before saving" }
         val previous = File(get(id).typed.path).readText()
         require(revision(previous) == expectedRevision) { "Configuration changed; reload it before saving" }
-        val content = Libbox.setUILANProxyEnabled(previous, enabled, initialPort).value
+        val content = setUILANProxyEnabled(previous, enabled, initialPort)
         val saved = writeContentLocked(id, content, expectedRevision)
         if (previous == content && id == Settings.selectedProfile) applySelected(false)
         saved
@@ -285,9 +297,9 @@ internal class BoxProfiles(
         require(interval >= 15) { "Update interval must be at least 15 minutes" }
         val content = (args["content"] as? String)?.let(ProfileFormat::stripBom) ?: if (id == 0L) {
             require(url.isEmpty()) { "Import node subscriptions into the selected profile" }
-            Libbox.getUIDefaultConfig().value
+            getUIDefaultConfig()
         } else null
-        content?.let { validate(Libbox.removeUIRetiredCaptureOptions(it)) }
+        content?.let { validate(removeUIRetiredCaptureOptions(it)) }
         return PreparedSave(id, name, url, interval, url.isNotEmpty() && args["autoUpdate"] == true,
             content, (args["updatedAt"] as? Number)?.toLong()?.takeIf { it >= 0L && args["content"] is String },
             args["revision"] as? String)
@@ -305,8 +317,8 @@ internal class BoxProfiles(
             else File(previousProfile!!.typed.path)
         val oldContent = if (file.exists()) file.readText() else null
         val supplied = ProfileFormat.stripBom(request.content ?: oldContent ?: error("Profile file is missing"))
-        val cleaned = Libbox.preserveUIConfigNodes(supplied, Libbox.removeUIRetiredCaptureOptions(supplied)).value
-        val preserved = Libbox.preserveUIConfigNodes(oldContent.orEmpty(), cleaned).value
+        val cleaned = preserveUIConfigNodes(supplied, removeUIRetiredCaptureOptions(supplied))
+        val preserved = preserveUIConfigNodes(oldContent.orEmpty(), cleaned)
         val profileType = if (request.url.isEmpty()) TypedProfile.Type.Local else TypedProfile.Type.Remote
         val defaultProfile = previousProfile?.typed?.isDefault ?: request.isDefault
         val content = if (request.content != null) {
@@ -427,10 +439,10 @@ internal class BoxProfiles(
                 ProfileFormat.Result.NotConfig -> throw IllegalArgumentException("Not a complete sing-box configuration")
             }
         }
-        val profile = Libbox.decodeProfileContent(data)
+        val profile = decodeProfileContent(data)
         validate(profile.config)
-        require(profile.type == Libbox.ProfileTypeLocal || profile.type == Libbox.ProfileTypeRemote) { "Unsupported profile type" }
-        val remote = profile.type == Libbox.ProfileTypeRemote
+        require(profile.type == ProfileTypeLocal || profile.type == ProfileTypeRemote) { "Unsupported profile type" }
+        val remote = profile.type == ProfileTypeRemote
         val url = if (remote) validateUrl(profile.remotePath) else ""
         return mapOf("name" to profile.name, "content" to profile.config,
             "remote" to remote, "url" to url, "autoUpdate" to (remote && profile.autoUpdate),
@@ -457,10 +469,10 @@ internal class BoxProfiles(
                 if (id in checked) candidate.put("enabled", true)
             }
             require(seen.containsAll(checked)) { "A module selected for validation no longer exists" }
-            val temporary = JSONObject(Libbox.formatConfig(content).value)
+            val temporary = JSONObject(formatConfig(content))
             val experimental = temporary.optJSONObject("experimental") ?: JSONObject().also { temporary.put("experimental", it) }
             experimental.put("modules", candidates)
-            Libbox.checkConfig(temporary.toString())
+            checkConfig(temporary.toString())
         }
 
         private val managedResourceFile = Regex("^resource-[0-9a-fA-F-]+(?:\\.[A-Za-z0-9]+)?$")

@@ -2,7 +2,7 @@ package io.nekohasekai.sfa.flutter
 
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.*
 import io.nekohasekai.sfa.Application
 import io.nekohasekai.sfa.bg.BoxService
 import io.nekohasekai.sfa.constant.Status
@@ -33,12 +33,12 @@ import java.security.spec.ECGenParameterSpec
 @RunWith(AndroidJUnit4::class)
 class WarpRegistrationTest {
     private fun outbounds(content: String): List<JSONObject> {
-        val rows = JSONObject(Libbox.formatConfig(content).value).getJSONArray("outbounds")
+        val rows = JSONObject(formatConfig(content)).getJSONArray("outbounds")
         return (0 until rows.length()).map { rows.getJSONObject(it) }
     }
 
     private fun endpoints(content: String): List<JSONObject> {
-        val rows = JSONObject(Libbox.formatConfig(content).value).optJSONArray("endpoints") ?: JSONArray()
+        val rows = JSONObject(formatConfig(content)).optJSONArray("endpoints") ?: JSONArray()
         return (0 until rows.length()).map { rows.getJSONObject(it) }
     }
 
@@ -67,9 +67,9 @@ class WarpRegistrationTest {
             assertEquals(1, registrations)
             assertEquals("{}", profiles.read(other))
             val saved = profiles.read(id)
-            Libbox.checkConfig(saved)
-            val current = JSONObject(Libbox.formatConfig(saved).value)
-            val previous = JSONObject(Libbox.formatConfig(original).value)
+            checkConfig(saved)
+            val current = JSONObject(formatConfig(saved))
+            val previous = JSONObject(formatConfig(original))
             assertEquals(previous.getJSONObject("dns").toString(), current.getJSONObject("dns").toString())
             assertEquals(previous.getJSONObject("route").toString(), current.getJSONObject("route").toString())
             val credentials = warpTestClientKey(JSONObject(node))
@@ -82,7 +82,7 @@ class WarpRegistrationTest {
             subscription = """[{"type":"socks","tag":"upstream","server":"127.0.0.1","server_port":1081}]"""
             sources.update(id, sourceId)
             val updated = profiles.read(id)
-            Libbox.checkConfig(updated)
+            checkConfig(updated)
             val retained = endpoints(updated).single { it.getString("type") == "masque-client" }
             assertEquals("WARP 2", retained.getString("tag"))
             assertEquals(credentials, warpTestClientKey(retained))
@@ -106,7 +106,7 @@ class WarpRegistrationTest {
             "name" to "WireGuard preservation fixture", "url" to "https://fixture.invalid/wireguard-nodes", "autoUpdate" to false, "interval" to 60))
         val previousSources = ProfileManager.get(id)!!.typed.subscriptions
         val beforeRegistration = profiles.read(id)
-        val previous = JSONObject(Libbox.formatConfig(beforeRegistration).value)
+        val previous = JSONObject(formatConfig(beforeRegistration))
         val persistence = BoxWarpProfiles { assertEquals(Status.Stopped, BoxService.currentStatus) }
         val node = warpWireGuardRegistrationTestAccount()
         var registrations = 0
@@ -124,8 +124,8 @@ class WarpRegistrationTest {
             assertEquals(0, (result["skipped"] as Number).toInt())
             assertEquals(1, registrations)
             val saved = profiles.read(id)
-            Libbox.checkConfig(saved)
-            val current = JSONObject(Libbox.formatConfig(saved).value)
+            checkConfig(saved)
+            val current = JSONObject(formatConfig(saved))
             for (key in listOf("dns", "route")) {
                 assertEquals(previous.getJSONObject(key).toString(), current.getJSONObject(key).toString())
             }
@@ -150,7 +150,7 @@ class WarpRegistrationTest {
             subscription = """[{"type":"socks","tag":"upstream","server":"127.0.0.1","server_port":1081}]"""
             sources.update(id, previousSources.single().id)
             val updated = profiles.read(id)
-            Libbox.checkConfig(updated)
+            checkConfig(updated)
             assertEquals(registered.toString(), endpoints(updated).single { it.getString("tag") == "WARP 3" }.toString())
             assertEquals(listOf("WARP 3"), localTags(updated))
             assertEquals(listOf("upstream"), ProfileManager.get(id)!!.typed.subscriptions.single().tags)
@@ -209,12 +209,12 @@ class WarpRegistrationTest {
                 val result = warp.retry(pendingId, id, ProfileContent.revision(unchanged))
                 assertEquals("WARP", result["tag"])
                 val saved = profiles.read(id)
-                Libbox.checkConfig(saved)
+                checkConfig(saved)
                 assertEquals(JSONObject(node).getString("private_key"), endpoints(saved).single().getString("private_key"))
                 assertEquals(listOf("WARP"), localTags(saved))
                 assertFalse(outboundsOrEmpty(saved).any { it.optString("type") == "wireguard" })
                 if (conflict == "revision") {
-                    assertEquals("warn", JSONObject(Libbox.formatConfig(saved).value).getJSONObject("log").getString("level"))
+                    assertEquals("warn", JSONObject(formatConfig(saved)).getJSONObject("log").getString("level"))
                 }
                 assertEquals(1, registrations)
                 assertNull(warp.snapshot()["pending"])
@@ -259,12 +259,12 @@ class WarpRegistrationTest {
             warp.retry(pendingId, id, ProfileContent.revision(profiles.read(id)))
             assertEquals(1, registrations)
             assertEquals(1, endpoints(profiles.read(id)).count { it.optString("type") == "masque-client" })
-            assertEquals("warn", JSONObject(Libbox.formatConfig(profiles.read(id)).value).getJSONObject("log").getString("level"))
+            assertEquals("warn", JSONObject(formatConfig(profiles.read(id))).getJSONObject("log").getString("level"))
             assertEquals("{}", profiles.read(other))
         } finally { warp.close(); CommandTarget.setRemoteServer(null) }
     } }
 
-    private fun outboundsOrEmpty(content: String): List<JSONObject> = if (JSONObject(Libbox.formatConfig(content).value).has("outbounds")) outbounds(content) else emptyList()
+    private fun outboundsOrEmpty(content: String): List<JSONObject> = if (JSONObject(formatConfig(content)).has("outbounds")) outbounds(content) else emptyList()
 
     private fun withProfiles(block: suspend (BoxProfiles, Long, Long) -> Unit) = runBlocking(Dispatchers.IO) {
         Application.application.setupLibbox()
