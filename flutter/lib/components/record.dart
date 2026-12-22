@@ -66,6 +66,26 @@ class RecordListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final position = ItemPositionProvider.of(context)?.position;
+    if (position != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: DecorationListItem(
+          groupRadius: AppCorner.xl,
+          contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          minVerticalPadding: 0,
+          minHeight: 0,
+          horizontalTitleGap: 12,
+          alignment: ListRowAlignment.top,
+          onPressed: onTap,
+          title: header,
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: body,
+          ),
+        ),
+      );
+    }
     const shape = AppShape.xl;
     final level = context.raisedSurfaceLevel;
     return Padding(
@@ -276,6 +296,7 @@ class RecordUrlText extends StatelessWidget {
     this.domainMaxLines,
     this.pathMaxLines,
     this.overflow,
+    this.showHost = true,
   });
 
   final String url;
@@ -285,6 +306,7 @@ class RecordUrlText extends StatelessWidget {
   final int? domainMaxLines;
   final int? pathMaxLines;
   final TextOverflow? overflow;
+  final bool showHost;
 
   @override
   Widget build(BuildContext context) {
@@ -293,6 +315,27 @@ class RecordUrlText extends StatelessWidget {
     final parsed = parseRecordUrl(url);
     if (!parsed.hasScheme || parsed.authority.isEmpty) {
       return RecordEndpointText(url, style: base, maxLines: maxLines, overflow: overflow);
+    }
+    final tail = '${parsed.rawQuery}${parsed.rawFragment}';
+    final resolvedPathMaxLines = pathMaxLines ?? maxLines;
+    if (!showHost) {
+      final pathBase = pathStyle ?? AppTextStyle.subheadline.of(context, emphasized: true).toJetBrainsMono;
+      final pathText = parsed.path.isEmpty ? '/' : parsed.path;
+      final pathTextStyle = pathText.length > 1
+          ? pathBase.copyWith(color: colors.primary, fontWeight: FontWeight.w500)
+          : pathBase.copyWith(color: colors.onSurfaceVariant, fontWeight: FontWeight.w400);
+      final queryTextStyle = pathBase.copyWith(color: colors.onSurfaceVariant, fontWeight: FontWeight.w400);
+      return Text.rich(
+        TextSpan(
+          style: pathBase,
+          children: [
+            TextSpan(text: pathText, style: pathTextStyle),
+            if (tail.isNotEmpty) TextSpan(text: tail, style: queryTextStyle),
+          ],
+        ),
+        maxLines: resolvedPathMaxLines,
+        overflow: resolvedPathMaxLines == null ? null : (overflow ?? TextOverflow.ellipsis),
+      );
     }
     final baseSize = base.fontSize ?? 15;
     final schemePrefix = url.substring(0, url.indexOf('://') + 3);
@@ -308,7 +351,6 @@ class RecordUrlText extends StatelessWidget {
       fontSize: baseSize > 12 ? baseSize - 1 : baseSize,
     );
     final resolvedDomainMaxLines = domainMaxLines ?? (maxLines == null ? null : 1);
-    final resolvedPathMaxLines = pathMaxLines ?? maxLines;
     final domainWidget = Text.rich(
       TextSpan(
         style: base,
@@ -321,7 +363,6 @@ class RecordUrlText extends StatelessWidget {
       maxLines: resolvedDomainMaxLines,
       overflow: resolvedDomainMaxLines == null ? null : (overflow ?? TextOverflow.ellipsis),
     );
-    final tail = '${parsed.rawQuery}${parsed.rawFragment}';
     if (parsed.path.isEmpty && tail.isEmpty) {
       return domainWidget;
     }

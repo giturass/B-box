@@ -63,6 +63,14 @@ class _Activity {
   bool get loaded => snapshot != null;
 }
 
+/// One activity row nested inside an expanded host group.
+class _GroupedRow {
+  const _GroupedRow({required this.group, required this.entry, required this.position});
+  final HostActivityGroup group;
+  final ActivityEntry entry;
+  final ItemPosition position;
+}
+
 class _RequestsPageState extends State<RequestsPage> {
   static const _captureHint = 'Configure MITM domains and trust the CA to record HTTPS or TLS/TCP. '
       'Recording starts with new requests or streams. '
@@ -232,9 +240,18 @@ class _RequestsPageState extends State<RequestsPage> {
             if (index <= bodyCount) {
               if (grouped != null) {
                 final item = grouped[index - 1];
-                return item is HostActivityGroup
-                    ? _hostGroupHeader(context, item)
-                    : _row(context, view, item as ActivityEntry);
+                if (item is HostActivityGroup) return _hostGroupHeader(context, item);
+                final groupedRow = item as _GroupedRow;
+                return ItemPositionProvider(
+                  position: groupedRow.position,
+                  child: _row(
+                    context,
+                    view,
+                    groupedRow.entry,
+                    groupedHost: groupedRow.group.host,
+                    groupPosition: groupedRow.position,
+                  ),
+                );
               }
               return _row(context, view, view.entries[index - 1]);
             }
@@ -287,60 +304,116 @@ class _RequestsPageState extends State<RequestsPage> {
 
   Widget _header(BuildContext context, _Activity view) {
     final remote = view.box.remote;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(spacing: 6, children: [
-              for (final option in ['All', 'Active', if (!remote) 'Captured', 'Finished'])
-                _filterChip(context, option, selected: option == view.filter),
-              if (!remote) _structuredFiltersChip(context),
-            ]),
+    final segments = [
+      for (final option in ['All', 'Active', if (!remote) 'Captured', 'Finished'])
+        (option, context.tr(option)),
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 12),
+            child: Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: SegmentedControl<String>(
+                    key: const ValueKey('activity-filter-control'),
+                    segments: segments,
+                    value: view.filter,
+                    onChanged: (option) => _restart(() => _filter = option),
+                  ),
+                ),
+                if (!remote) _structuredFiltersButton(context),
+              ],
+            ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!remote && !_filters.isEmpty) _activeFilterChips(context),
-              if (remote) Padding(padding: const EdgeInsets.only(bottom: 12),
-                child: Text(context.tr('HTTP debugging is only available for the local service'), style: context.listSubtitleStyle))
-              else ..._captureStatus(context, view),
-              if ((remote || view.loaded) && view.entries.isEmpty) _emptyState(view),
-            ],
-          ),
-        ),
-      ],
+          if (!remote && !_filters.isEmpty) _activeFilterChips(context),
+          if (remote) Padding(padding: const EdgeInsets.only(bottom: 12),
+            child: Text(context.tr('HTTP debugging is only available for the local service'), style: context.listSubtitleStyle))
+          else ..._captureStatus(context, view),
+          if ((remote || view.loaded) && view.entries.isEmpty) _emptyState(view),
+        ],
+      ),
     );
   }
 
-  Widget _structuredFiltersChip(BuildContext context) {
+  Widget _structuredFiltersButton(BuildContext context) {
     final colors = context.colorScheme;
     final active = !_filters.isEmpty;
     final label = active ? '${context.tr('Filters')} (${_filters.count})' : context.tr('Filters');
-    return Semantics(selected: active, button: true, child: PressSurface(
-      key: const ValueKey('activity-structured-filters'), shape: AppShape.full,
-      fill: active ? colors.primary : context.raisedSurfaceLevel.colorOf(colors),
-      onPressed: _openFilters,
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        child: Text(label, style: context.listSubtitleStyle.copyWith(
-          color: active ? colors.onPrimary : colors.onSurface))),
-    ));
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: label,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            PressSurface(
+              key: const ValueKey('activity-structured-filters'),
+              shape: AppShape.circle,
+              fill: active ? colors.primary : context.raisedSurfaceLevel.colorOf(colors),
+              onPressed: _openFilters,
+              child: SizedBox.square(
+                dimension: viewSwitcherHeight,
+                child: Center(
+                  child: GlyphIcon(
+                    AppGlyphs.sliders,
+                    size: 20,
+                    color: active ? colors.onPrimary : colors.onSurface,
+                  ),
+                ),
+              ),
+            ),
+            if (active)
+              PositionedDirectional(
+                top: -2,
+                end: -2,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    key: const ValueKey('activity-structured-filters-badge'),
+                    decoration: BoxDecoration(
+                      color: colors.errorFill,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: SurfaceLevel.page.colorOf(colors),
+                        width: 2,
+                      ),
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Center(
+                          child: Text(
+                            '${_filters.count}',
+                            style: AppTextStyle.caption2.of(context, emphasized: true).toTabular.copyWith(
+                              color: colors.onErrorFill,
+                              height: 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _activeFilterChips(BuildContext context) {
     final colors = context.colorScheme;
-    Widget chip(String key, String label, VoidCallback onRemove) => PressSurface(
-      key: ValueKey('active-filter-$key'), shape: AppShape.full,
-      fill: SurfaceLevel.block.colorOf(colors),
-      onPressed: onRemove,
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Text('$label ×', style: context.listCaptionStyle.copyWith(color: colors.onSurface))),
+    Widget chip(String key, String label, VoidCallback onRemove) => Chip(
+      key: ValueKey('active-filter-$key'),
+      label: label,
+      onDeleted: onRemove,
     );
     return Padding(padding: const EdgeInsets.only(bottom: 12), child: Wrap(spacing: 8, runSpacing: 8, children: [
       if (_filters.method != null) chip('method', '${context.tr('Method')}: ${_filters.method}',
@@ -359,55 +432,96 @@ class _RequestsPageState extends State<RequestsPage> {
       if (_filters.body.trim().isNotEmpty) chip('body', '${context.tr('Body')}: ${_filters.body.trim()}',
         () => _restart(() => _filters = _filters.copyWith(body: ''))),
       PressSurface(
-        key: const ValueKey('active-filter-clear'), shape: AppShape.full,
-        fill: SurfaceLevel.block.colorOf(colors),
+        key: const ValueKey('active-filter-clear'),
+        shape: AppShape.full,
+        fill: colors.primary.opacity15,
         onPressed: () => _restart(() => _filters = const RequestFilters()),
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(context.tr('Clear filters'), style: context.listCaptionStyle.copyWith(color: colors.primary))),
+        child: SizedBox(
+          height: TonalButtonSize.section.button,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Center(
+              child: Text(
+                context.tr('Clear filters'),
+                style: AppTextStyle.subheadline.of(context, emphasized: true).copyWith(color: colors.primary),
+              ),
+            ),
+          ),
+        ),
       ),
     ]));
   }
 
-  Widget _filterChip(BuildContext context, String option, {required bool selected}) {
-    final colors = context.colorScheme;
-    return Semantics(selected: selected, button: true, child: PressSurface(
-      key: ValueKey('activity-filter-$option'), shape: AppShape.full,
-      fill: selected ? colors.primary : context.raisedSurfaceLevel.colorOf(colors),
-      onPressed: () => _restart(() => _filter = option),
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        child: Text(context.tr(option), style: context.listSubtitleStyle.copyWith(
-          color: selected ? colors.onPrimary : colors.onSurface))),
-    ));
-  }
-
   List<Widget> _captureStatus(BuildContext context, _Activity view) {
+    final colors = context.colorScheme;
     final box = view.box, page = view.page, capturing = view.capturing, error = view.error;
     final pageError = page['error'] as String? ?? '';
     final canToggle = !_busy && view.loaded && box.running && !box.transitioning;
     final state = json(view.snapshot?['state']);
     final rules = state['breakpointRules'] as num? ?? 0, paused = state['pausedMessages'] as num? ?? 0;
     final throttleActive = state['throttleActive'] == true;
+    final statusLabel = context.tr(capturing ? 'Capturing new requests and streams' : 'Capture stopped');
+    final captureSummary = view.loaded
+        ? '${page['capturedTotal'] ?? 0} ${context.tr('Captured')} · ${bytes(page['storedBytes'] as num? ?? 0)}'
+        : null;
     return [
-      generateGroup([
-        ListItem.toggle(key: const ValueKey('capture-toggle'), title: Text(context.tr('Capture requests')),
-          subtitle: Text(context.tr(capturing ? 'Capturing new requests and streams' : 'Capture stopped')), value: capturing,
-          onChanged: canToggle ? (_) => _act(capturing ? 'capture.stop' : 'capture.start') : null),
-        if (rules > 0 || paused > 0) ListItem(key: const ValueKey('capture-breakpoints'), title: Text(context.tr('Breakpoints')),
-          subtitle: Text('$rules ${context.tr('active rules')} · $paused ${context.tr('paused')}'), onTap: _breakpoints),
-        if (throttleActive) ListItem(key: const ValueKey('capture-throttle'), title: Text(context.tr('Network throttling')),
-          subtitle: Text(formatThrottleSummary(
-            context,
-            downloadKBps: (state['throttleDownloadKBps'] as num? ?? 0).toInt(),
-            uploadKBps: (state['throttleUploadKBps'] as num? ?? 0).toInt(),
-            latencyMs: (state['throttleLatencyMs'] as num? ?? 0).toInt(),
-          )), onTap: _throttle),
-      ]),
-      if (!box.running) Padding(padding: const EdgeInsets.all(12),
-        child: Text(context.tr('Start the local service before capturing requests'))),
-      if (view.loaded) Padding(padding: const EdgeInsets.all(12), child: Text(
-        '${page['capturedTotal'] ?? 0} ${context.tr('Captured')} · ${bytes(page['storedBytes'] as num? ?? 0)}',
-        style: context.listSubtitleStyle)),
-      if (pageError.isNotEmpty) Text(pageError, style: TextStyle(color: context.colorScheme.error)),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: generateGroup([
+          ListItem.toggle(
+            key: const ValueKey('capture-toggle'),
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (capturing)
+                  DecoratedBox(
+                    decoration: BoxDecoration(color: colors.errorFill, shape: BoxShape.circle),
+                    child: const SizedBox.square(dimension: 8),
+                  ),
+                Flexible(child: Text(context.tr('Capture requests'))),
+              ],
+            ),
+            subtitle: captureSummary == null
+                ? Text(statusLabel)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: [
+                      Text(statusLabel),
+                      Text(captureSummary, style: context.listCaptionStyle.toTabular),
+                    ],
+                  ),
+            value: capturing,
+            onChanged: canToggle ? (_) => _act(capturing ? 'capture.stop' : 'capture.start') : null,
+          ),
+          if (rules > 0 || paused > 0) ListItem(
+            key: const ValueKey('capture-breakpoints'),
+            leading: GlyphIcon(AppGlyphs.playPause(1), size: 20, color: colors.primary),
+            title: Text(context.tr('Breakpoints')),
+            subtitle: Text('$rules ${context.tr('active rules')} · $paused ${context.tr('paused')}'),
+            trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+            onTap: _breakpoints,
+          ),
+          if (throttleActive) ListItem(
+            key: const ValueKey('capture-throttle'),
+            leading: GlyphIcon(AppGlyphs.speed, size: 20, color: colors.primary),
+            title: Text(context.tr('Network throttling')),
+            subtitle: Text(formatThrottleSummary(
+              context,
+              downloadKBps: (state['throttleDownloadKBps'] as num? ?? 0).toInt(),
+              uploadKBps: (state['throttleUploadKBps'] as num? ?? 0).toInt(),
+              latencyMs: (state['throttleLatencyMs'] as num? ?? 0).toInt(),
+            )),
+            trailing: GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+            onTap: _throttle,
+          ),
+        ]),
+      ),
+      if (!box.running) Padding(padding: const EdgeInsets.only(bottom: 12),
+        child: Text(context.tr('Start the local service before capturing requests'), style: context.listSubtitleStyle)),
+      if (pageError.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12),
+        child: Text(pageError, style: TextStyle(color: colors.error))),
       if (error != null) ErrorState(error, retry: view.refresh),
       if (!view.loaded && error == null) const Center(child: ActivityIndicator()),
     ];
@@ -425,7 +539,14 @@ class _RequestsPageState extends State<RequestsPage> {
     for (final group in groups) {
       items.add(group);
       if (!_collapsedHosts.contains(group.host)) {
-        items.addAll(group.entries);
+        final count = group.entries.length;
+        for (var i = 0; i < count; i++) {
+          items.add(_GroupedRow(
+            group: group,
+            entry: group.entries[i],
+            position: ItemPosition.get(i, count),
+          ));
+        }
       }
     }
     return items;
@@ -434,48 +555,33 @@ class _RequestsPageState extends State<RequestsPage> {
   Widget _hostGroupHeader(BuildContext context, HostActivityGroup group) {
     final collapsed = _collapsedHosts.contains(group.host);
     final colors = context.colorScheme;
-    final styles = RecordTextStyles.of(context);
-    final subtitleParts = <String>[
-      '${group.entries.length}',
+    final summaryParts = <String>[
       if (group.activeCount > 0) '${group.activeCount} ${context.tr('Active')}',
       if (group.errorCount > 0) '${group.errorCount} ${context.tr('Error')}',
       if (group.totalBytes > 0) bytes(group.totalBytes),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: PressSurface(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: CollapsibleHeader(
         key: ValueKey('host-group:${group.host}'),
-        shape: AppShape.md,
-        fill: SurfaceLevel.block.colorOf(colors),
-        onPressed: () => setState(() {
+        label: group.host == 'Other' ? context.tr('Other') : group.host,
+        count: group.entries.length,
+        trailing: summaryParts.isEmpty
+            ? null
+            : Text(
+                summaryParts.join(' · '),
+                style: group.errorCount > 0
+                    ? AppTextStyle.caption1.of(context, emphasized: true).toTabular.copyWith(color: colors.error)
+                    : null,
+              ),
+        unfold: collapsed ? kAlwaysDismissedAnimation : kAlwaysCompleteAnimation,
+        onToggle: () => setState(() {
           if (collapsed) {
             _collapsedHosts.remove(group.host);
           } else {
             _collapsedHosts.add(group.host);
           }
         }),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              GlyphIcon(collapsed ? AppGlyphs.chevronForward : AppGlyphs.chevronDown, size: 16, color: colors.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  group.host == 'Other' ? context.tr('Other') : group.host,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: styles.title,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                subtitleParts.join(' · '),
-                style: styles.secondary.copyWith(color: group.errorCount > 0 ? colors.error : null),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -574,7 +680,13 @@ class _RequestsPageState extends State<RequestsPage> {
     return '';
   }
 
-  Widget _row(BuildContext context, _Activity view, ActivityEntry entry) {
+  Widget _row(
+    BuildContext context,
+    _Activity view,
+    ActivityEntry entry, {
+    String? groupedHost,
+    ItemPosition? groupPosition,
+  }) {
     final box = view.box, capture = entry.capture;
     void open() => openPage(context, RequestDetailPage(id: capture?['id']?.toString(), connection: entry.connection));
     void close() {
@@ -583,8 +695,9 @@ class _RequestsPageState extends State<RequestsPage> {
     final host = box.remote ? '' : _mitmHost(entry);
     final routeSeed = box.remote ? const RouteRuleSeed() : RouteRuleSeed.fromActivity(entry);
     final httpRule = !box.remote && _isHttpRuleCard(capture);
+    final showHost = groupedHost == null || groupedHost == 'Other';
     final card = capture != null
-      ? _RequestRecord(item: capture, onOpen: open, onKeyword: _keywords.add)
+      ? _RequestRecord(item: capture, onOpen: open, onKeyword: _keywords.add, showHost: showHost)
       : ConnectionRecord(connection: entry.connection!, onOpen: open,
           onKeyword: _keywords.add, onClose: entry.active && box.running ? close : null);
     final hasMenu = !box.remote && (routeSeed.hasAnyHint || host.isNotEmpty || httpRule);
@@ -622,15 +735,19 @@ class _RequestsPageState extends State<RequestsPage> {
       ],
       child: card,
     );
-    return Padding(key: ValueKey(entry.key), padding: const EdgeInsets.only(bottom: recordListGap), child: child);
+    final bottomGap = groupPosition == null
+        ? recordListGap
+        : (groupPosition == ItemPosition.end || groupPosition == ItemPosition.startAndEnd ? 8.0 : 0.0);
+    return Padding(key: ValueKey(entry.key), padding: EdgeInsets.only(bottom: bottomGap), child: child);
   }
 }
 
 class _RequestRecord extends StatelessWidget {
-  const _RequestRecord({required this.item, required this.onOpen, this.onKeyword});
+  const _RequestRecord({required this.item, required this.onOpen, this.onKeyword, this.showHost = true});
   final Json item;
   final VoidCallback onOpen;
   final ValueChanged<String>? onKeyword;
+  final bool showHost;
 
   int get _status => (item['status'] as num?)?.toInt() ?? 0;
   bool get _hasStatus => _status > 0;
@@ -662,24 +779,38 @@ class _RequestRecord extends StatelessWidget {
     final outbound = item['outbound'] as String? ?? '';
     final direction = item['direction'] as String? ?? '';
     final packages = item['packages'] as List? ?? const [];
+    final packageText = packages.join(', ');
+    final hasRoute = rule.isNotEmpty || outbound.isNotEmpty || item['originalUrl'] != null;
     final metaLine = domainOnly
-        ? '$protocol · ${item['durationMs'] ?? 0} ms'
-        : '$protocol${typeBadge == null ? '' : ' · $typeBadge'} · ${item['durationMs'] ?? 0} ms · '
+        ? protocol
+        : '$protocol${typeBadge == null ? '' : ' · $typeBadge'} · '
             '${context.tr('Body')} ${bytes(item['bytes'] as num? ?? 0)}';
-    return RecordListItem(onTap: onOpen, header: RecordHeader(children: [
-      RecordTimestamp(recordTime(item['startedAt'])),
-      if (method.isNotEmpty) RecordLabel(
-        label: method,
-        tone: httpMethodTone(method),
-        onPressed: onKeyword == null ? null : () => onKeyword!(method),
+    return RecordListItem(onTap: onOpen, header: RecordHeader(
+      children: [
+        RecordTimestamp(recordTime(item['startedAt'])),
+        if (method.isNotEmpty) RecordLabel(
+          label: method,
+          tone: httpMethodTone(method),
+          onPressed: onKeyword == null ? null : () => onKeyword!(method),
+        ),
+        RecordLabel(label: _state(context), tone: _stateTone),
+        if (item['complete'] != true && _hasStatus) RecordLabel(label: context.tr('Active'), tone: RecordTone.success),
+        if (item['injected'] == true) RecordLabel(label: context.tr('Injected'), tone: RecordTone.warning),
+        if (item['dropped'] == true) RecordLabel(label: context.tr('Dropped'), tone: RecordTone.error),
+      ],
+      trailing: Text(
+        '${item['durationMs'] ?? 0} ms',
+        style: AppTextStyle.caption1.of(context).toTabular.copyWith(color: colors.onSurfaceVariant),
       ),
-      RecordLabel(label: _state(context), tone: _stateTone),
-      if (item['complete'] != true && _hasStatus) RecordLabel(label: context.tr('Active'), tone: RecordTone.success),
-      if (item['injected'] == true) RecordLabel(label: context.tr('Injected'), tone: RecordTone.warning),
-      if (item['dropped'] == true) RecordLabel(label: context.tr('Dropped'), tone: RecordTone.error),
-    ]), body: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
-      RecordUrlText(item['url']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: styles.title),
-      Text(metaLine, style: styles.secondary.toTabular),
+    ), body: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
+      RecordUrlText(
+        item['url']?.toString() ?? '',
+        showHost: showHost,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: styles.title,
+      ),
+      if (metaLine.isNotEmpty) Text(metaLine, style: styles.secondary.toTabular),
       if (direction == 'client' || direction == 'server')
         Row(spacing: 4, children: [
           GlyphIcon(
@@ -695,19 +826,43 @@ class _RequestRecord extends StatelessWidget {
             style: styles.secondary,
           )),
         ]),
-      if (rule.isNotEmpty || outbound.isNotEmpty)
-        Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          if (item['originalUrl'] != null) Text(context.tr('Original connection'), style: styles.secondary),
-          if (rule.isNotEmpty) ...[Text(rule, style: styles.secondary), const RecordArrow()],
-          Text(
-            outbound.isEmpty ? '—' : outbound,
-            style: AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.primary),
+      if (hasRoute)
+        Row(spacing: 10, crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                if (item['originalUrl'] != null) TextSpan(
+                  text: '${context.tr('Original connection')}${rule.isNotEmpty || outbound.isNotEmpty ? ' · ' : ''}',
+                  style: styles.secondary,
+                ),
+                if (rule.isNotEmpty) ...[
+                  TextSpan(text: '$rule ', style: styles.secondary),
+                  TextSpan(text: '→ ', style: styles.secondary.toJetBrainsMono),
+                ],
+                TextSpan(
+                  text: outbound.isEmpty ? '—' : outbound,
+                  style: AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.primary),
+                ),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
-        ]),
-      if (packages.isNotEmpty)
+          if (packageText.isNotEmpty)
+            Flexible(
+              child: Text(
+                packageText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: styles.secondary,
+              ),
+            ),
+        ])
+      else if (packageText.isNotEmpty)
         Row(spacing: 5, children: [
           GlyphIcon(AppGlyphs.appsList, size: 12, color: colors.onSurfaceVariant),
-          Expanded(child: Text(packages.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.secondary)),
+          Expanded(child: Text(packageText, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.secondary)),
         ]),
       if (error.isNotEmpty)
         Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
@@ -2618,19 +2773,16 @@ class _RequestFiltersPageState extends State<_RequestFiltersPage> {
   void _apply() => context.safeNestedPop<RequestFilters>(_current());
 
   Widget _chipRow<T>(String title, String prefix, List<(T, String)> options, T? selected, ValueChanged<T?> onChanged) {
-    final colors = context.colorScheme;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ListHeader(title: context.tr(title)),
-      Card(shape: AppShape.xl, padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, runSpacing: 8, children: [
+      Card(shape: AppShape.xl, inert: true, padding: const EdgeInsets.all(14), child: Wrap(spacing: 8, runSpacing: 8, children: [
         for (final (value, label) in options)
-          Semantics(selected: selected == value, button: true, child: PressSurface(
-            key: ValueKey('filter-$prefix-$value'), shape: AppShape.full,
-            fill: selected == value ? colors.primary : SurfaceLevel.block.colorOf(colors),
+          Chip(
+            key: ValueKey('filter-$prefix-$value'),
+            label: context.tr(label),
+            selected: selected == value,
             onPressed: () => setState(() => onChanged(selected == value ? null : value)),
-            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text(context.tr(label), style: context.listSubtitleStyle.copyWith(
-                color: selected == value ? colors.onPrimary : colors.onSurface))),
-          )),
+          ),
       ])),
     ]);
   }

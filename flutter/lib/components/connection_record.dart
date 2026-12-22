@@ -61,16 +61,33 @@ class ConnectionRecord extends StatelessWidget {
       ),
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
         RecordEndpointText(destination, style: styles.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, runSpacing: 2, children: [
-          if (routeSource.isNotEmpty) ...[
-            Text(routeSource, style: styles.secondary),
-            const RecordArrow(),
-          ],
-          Text(outbound, style: AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.primary)),
-        ]),
-        Row(spacing: 5, children: [
-          GlyphIcon(packages.isNotEmpty ? AppGlyphs.appsList : AppGlyphs.devices, size: 12, color: colors.onSurfaceVariant),
-          Expanded(child: Text(sourceText, style: styles.secondary, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        Row(spacing: 10, crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                if (routeSource.isNotEmpty) ...[
+                  TextSpan(text: '$routeSource ', style: styles.secondary),
+                  TextSpan(text: '→ ', style: styles.secondary.toJetBrainsMono),
+                ],
+                TextSpan(
+                  text: outbound,
+                  style: AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.primary),
+                ),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (sourceText.isNotEmpty && sourceText != '—')
+            Flexible(
+              child: Text(
+                sourceText,
+                style: styles.secondary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+              ),
+            ),
         ]),
         Wrap(spacing: 14, runSpacing: 4, children: [
           for (final upload in [true, false]) _trafficItem(context, c, upload: upload, closed: closed, styles: styles),

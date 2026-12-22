@@ -415,7 +415,8 @@ void main() {
     expect(find.text('/one'), findsOneWidget);
     expect(find.text('/two'), findsOneWidget);
     await capture(tester, 'unified-http2-and-connections');
-    await tester.tap(find.byKey(const ValueKey('activity-filter-Active')));
+    final filterControl = find.byKey(const ValueKey('activity-filter-control'));
+    await tester.tap(find.descendant(of: filterControl, matching: find.text('Active')));
     await tester.pumpAndSettle();
     expect(find.text('/one'), findsNothing);
     expect(find.text('/two'), findsOneWidget);
@@ -1567,15 +1568,17 @@ void main() {
       'status': 502, 'contentType': 'application/json', 'durationMs': 640, 'bytes': 128, 'complete': true,
     }]};
     await open(tester, const RequestsPage());
-    expect(find.textContaining('HTTP/2.0 · JSON · 640 ms'), findsOneWidget);
+    expect(find.textContaining('HTTP/2.0 · JSON · Body 128 B'), findsOneWidget);
+    expect(find.text('640 ms'), findsOneWidget);
 
-    final filtersChip = find.byKey(const ValueKey('activity-structured-filters'));
+    final filterControl = find.byKey(const ValueKey('activity-filter-control'));
+    final filtersButton = find.byKey(const ValueKey('activity-structured-filters'));
     expect(
-      tester.getCenter(filtersChip).dy,
-      tester.getCenter(find.byKey(const ValueKey('activity-filter-All'))).dy,
+      tester.getCenter(filtersButton).dy,
+      tester.getCenter(filterControl).dy,
     );
-    await tester.ensureVisible(filtersChip);
-    await tester.tap(filtersChip);
+    await tester.ensureVisible(filtersButton);
+    await tester.tap(filtersButton);
     await tester.pumpAndSettle();
     final formScrollable = find.descendant(of: find.byType(FormPage), matching: find.byType(Scrollable)).first;
     Future<void> tapInForm(String key) async {
@@ -1596,21 +1599,25 @@ void main() {
     await tester.tap(find.byTooltip('Save').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Filters (6)'), findsOneWidget);
+    final badge = find.byKey(const ValueKey('activity-structured-filters-badge'));
+    expect(find.descendant(of: badge, matching: find.text('6')), findsOneWidget);
+    expect(find.byTooltip('Filters (6)'), findsOneWidget);
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'],
       'method:POST status:5xx type:json header:authorization body:"bad gateway" min-ms:500');
 
     await tester.ensureVisible(find.byKey(const ValueKey('active-filter-method')));
     await tester.tap(find.byKey(const ValueKey('active-filter-method')));
     await tester.pumpAndSettle();
-    expect(find.text('Filters (5)'), findsOneWidget);
+    expect(find.descendant(of: badge, matching: find.text('5')), findsOneWidget);
+    expect(find.byTooltip('Filters (5)'), findsOneWidget);
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'],
       'status:5xx type:json header:authorization body:"bad gateway" min-ms:500');
 
     await tester.ensureVisible(find.byKey(const ValueKey('active-filter-clear')));
     await tester.tap(find.byKey(const ValueKey('active-filter-clear')));
     await tester.pumpAndSettle();
-    expect(find.text('Filters'), findsOneWidget);
+    expect(badge, findsNothing);
+    expect(find.byTooltip('Filters'), findsOneWidget);
     expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'], '');
 
     Scaffold pageScaffold() => tester.widget<Scaffold>(
@@ -1631,14 +1638,15 @@ void main() {
   testWidgets('Chinese RequestsPage labels Captured as 请求 and keeps Filters on the same row', (tester) async {
     await mount(tester, language: 'zh');
     await open(tester, const RequestsPage());
+    final filterControl = find.byKey(const ValueKey('activity-filter-control'));
     expect(
-      find.descendant(of: find.byKey(const ValueKey('activity-filter-Captured')), matching: find.text('请求')),
+      find.descendant(of: filterControl, matching: find.text('请求')),
       findsOneWidget,
     );
     expect(find.text('抓取记录'), findsNothing);
     expect(
       tester.getCenter(find.byKey(const ValueKey('activity-structured-filters'))).dy,
-      tester.getCenter(find.byKey(const ValueKey('activity-filter-All'))).dy,
+      tester.getCenter(filterControl).dy,
     );
     expect(tester.takeException(), isNull);
   });
