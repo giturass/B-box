@@ -139,7 +139,16 @@ void main() {
     expect(find.byType(McpServerPage), findsOneWidget);
     expect(find.text('http://127.0.0.1:19080/mcp'), findsOneWidget);
     expect(find.text('bbox_mcp_••••••••abcd'), findsOneWidget);
-    expect(find.text('get_app_status'), findsOneWidget);
+
+    Future<void> scrollTo(Finder finder) async {
+      final scrollable = find.descendant(of: find.byType(McpServerPage), matching: find.byType(Scrollable)).first;
+      if (finder.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(finder, 200, scrollable: scrollable);
+        await tester.pumpAndSettle();
+      }
+      await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+      await tester.pumpAndSettle();
+    }
 
     // Start MCP server
     await tester.tap(find.byKey(const ValueKey('mcp-running-toggle')));
@@ -147,8 +156,7 @@ void main() {
     expect(calls.where((c) => c.method == 'mcp.start'), hasLength(1));
 
     // Rotate token requires confirmation
-    await Scrollable.ensureVisible(tester.element(find.byKey(const ValueKey('mcp-rotate-token'))), alignment: 0.5);
-    await tester.pumpAndSettle();
+    await scrollTo(find.byKey(const ValueKey('mcp-rotate-token')));
     await tester.tap(find.byKey(const ValueKey('mcp-rotate-token')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rotate'));
@@ -156,25 +164,28 @@ void main() {
     expect(calls.where((c) => c.method == 'mcp.rotateToken'), hasLength(1));
     expect(find.text('bbox_mcp_••••••••wxyz'), findsOneWidget);
 
-    // Enabling config write requires confirmation
-    await Scrollable.ensureVisible(tester.element(find.byKey(const ValueKey('mcp-config-write-toggle'))), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('mcp-config-write-toggle')));
-    await tester.pumpAndSettle();
-    expect(calls.where((c) => c.method == 'mcp.configure'), isEmpty);
-    await tester.tap(find.text('Enable'));
-    await tester.pumpAndSettle();
-    expect(calls.where((c) => c.method == 'mcp.configure'), hasLength(1));
-    expect(json(calls.last.arguments)['allowConfigWrite'], isTrue);
-
     // Disabling sensitive data redaction requires confirmation
-    await Scrollable.ensureVisible(tester.element(find.byKey(const ValueKey('mcp-redact-toggle'))), alignment: 0.5);
-    await tester.pumpAndSettle();
+    await scrollTo(find.byKey(const ValueKey('mcp-redact-toggle')));
     await tester.tap(find.byKey(const ValueKey('mcp-redact-toggle')));
     await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'mcp.configure'), isEmpty);
     await tester.tap(find.text('Disable'));
     await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'mcp.configure'), hasLength(1));
     expect(json(calls.last.arguments)['redactSensitiveData'], isFalse);
+
+    // Enabling config write requires confirmation
+    await scrollTo(find.byKey(const ValueKey('mcp-config-write-toggle')));
+    await tester.tap(find.byKey(const ValueKey('mcp-config-write-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable'));
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'mcp.configure'), hasLength(2));
+    expect(json(calls.last.arguments)['allowConfigWrite'], isTrue);
+
+    // Recent audit activity appears at the bottom section
+    await scrollTo(find.text('get_app_status'));
+    expect(find.text('get_app_status'), findsOneWidget);
 
     expect(tester.takeException(), isNull);
   });
