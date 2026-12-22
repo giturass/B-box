@@ -1154,7 +1154,6 @@ const _zh = <String, String>{
   "MCP clients will be able to modify local sing-box profiles.": "MCP 客户端将可修改本地 sing-box 配置文件。",
   "Recent activity": "近期活动",
   "No activity": "暂无活动",
-  "OK": "正常",
   "Denied": "已拒绝",
   "Unauthorized": "未授权",
 };
