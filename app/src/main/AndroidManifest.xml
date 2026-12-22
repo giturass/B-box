@@ -215,6 +215,14 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="taildrop" />
         </service>
+        <service
+            android:name=".bg.McpService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="mcp" />
+        </service>
 
         <receiver
             android:name=".bg.BootReceiver"

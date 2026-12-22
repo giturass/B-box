@@ -106,4 +106,7 @@
     <!-- Taildrop -->
     <string name="taildrop_to">发送至 %1$s</string>
     <string name="taildrop_notification_title">正在发送文件</string>
+
+    <string name="mcp_notification_title">MCP 服务器</string>
+    <string name="mcp_notification_text">正在监听 %1$s</string>
 </resources>

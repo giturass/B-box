@@ -231,6 +231,15 @@ CA 管理与服务启动共用 MitmCertificate.accessLock，加载签名器期�
 
 这些流程的 Android 仪器测试范围见 [验证与历史记录](#android-仪器测试)，核心回归文件见 [libbox.md](libbox.md#回归文件覆盖)。
 
+## MCP 服务器
+
+工具页新增本机 MCP（Model Context Protocol）服务器入口，供 AI Agent 参与本机应用状态查看、网络调试分析、抓包查看与 sing-box 配置文件修改；仅在本机会话下可用，远程控制会话拒绝全部 MCP 操作。
+
+- 传输与网络边界：[McpHttpServer.kt](app/src/main/java/io/nekohasekai/sfa/mcp/McpHttpServer.kt) 实现标准 MCP Streamable HTTP（JSON-RPC 2.0 over `POST /mcp`、`DELETE /mcp`），严格仅监听 `127.0.0.1` 回环地址（默认端口 `19080`，可配 `1024–65535`）；强制校验 `Host` 仅允许回环地址（防 DNS Rebinding）、拒绝浏览器跨站 `Origin`、拒绝查询参数传参、强制常量时间校验 256 位随机 `Authorization: Bearer` 令牌，并对认证失败执行窗口限流（`429`）与请求头/正文/并发/超时上限限制。
+- 生命周期与透明性：[McpServerManager.kt](app/src/main/java/io/nekohasekai/sfa/mcp/McpServerManager.kt) 与 [McpService.kt](app/src/main/java/io/nekohasekai/sfa/bg/McpService.kt) 运行在默认进程，默认关闭且绝不在重启或开机后自动启动；运行期间通过前台通知持续展示监听地址与一键停止按钮。配置与令牌通过 `AtomicFile` 以 `0600` 权限保存在 `noBackupFilesDir/mcp/config.json`，不进入 `bbox-1` 备份，界面快照仅返回脱敏令牌，明文令牌与客户端配置仅在用户显式复制时按需读取，支持随时轮换令牌并即时失效全部现有会话。
+- 分级权限与操作边界：[McpProtocol.kt](app/src/main/java/io/nekohasekai/sfa/mcp/McpProtocol.kt) 按权限域动态过滤 `tools/list` 并在 `tools/call` 二次强制校验。只读状态与网络诊断（应用状态、配置列表、代理组、连接、日志、路由匹配、DNS 查询、端点探测）随服务开启；抓包分析与配置读取默认开启；应用/服务控制（启停重载、切节点、测速、切模式、关连接、启停抓包、清 DNS 缓存）与配置文件修改默认关闭，需用户显式授权。端点探测禁止探测回环地址；配置写入禁止修改 `experimental.scripts` / `experimental.modules` 与路径穿越或应用私有敏感路径，全部写入经过 `expectedRevision` 冲突检查、`checkConfig` 校验、原子提交及运行服务重载/回滚，并记录有界审计日志（[McpAuditLog.kt](app/src/main/java/io/nekohasekai/sfa/mcp/McpAuditLog.kt)）。
+- 敏感数据脱敏：[McpRedactor.kt](app/src/main/java/io/nekohasekai/sfa/mcp/McpRedactor.kt) 默认开启，对 sing-box 配置凭据/私钥/UUID/密码/PSK/密钥、订阅 URL、HTTP 敏感请求/响应头（如 `Authorization`、`Cookie`、`Set-Cookie`、`X-API-Key`）、URL userinfo 与敏感查询参数、JSON/表单/二进制正文及日志中的 JWT/Bearer/PEM/API Key 实施脱敏。配置读取使用随机、路径绑定的不可逆占位符 `<<REDACTED:...>>`，支持 AI Agent 在不接触真实凭据的前提下安全修改路由、DNS、MITM 域名等非敏感配置；写回时仅在原路径原字段按原值还原，拒绝将占位符搬移至非敏感字段的窃密行为。
+
 ## 应用版本与应用内更新
 
 应用从 `v1.0.1` 开始独立编号。[version.properties](version.properties) 的 `VERSION_NAME` / `VERSION_CODE` 仅用于 Android 应用、APK 名称和发布元数据；`CORE_VERSION_NAME` / `GO_VERSION` 仅用于核心准备。应用升级依据递增的 versionCode：`v1.0.1` 使用 `749`，`v1.0.2` 使用 `750`，`v1.0.3` 使用 `751`，`v1.0.4` 使用 `752`，当前 `v1.0.5` 使用 `753`，可覆盖 `752`、`751`、`750`、`749` 及此前 `748` 的 B-box 安装；版本名称不与内核进行大小比较。Flutter 模块版本与应用一致，关于页仍单独显示实际 `version()`。

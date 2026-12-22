@@ -40,6 +40,7 @@ import io.nekohasekai.sfa.database.ProfileContent
 import io.nekohasekai.sfa.database.RemoteServer
 import io.nekohasekai.sfa.database.RemoteServerManager
 import io.nekohasekai.sfa.database.Settings
+import io.nekohasekai.sfa.mcp.McpServerManager
 import io.nekohasekai.sfa.utils.AppLifecycleObserver
 import io.nekohasekai.sfa.utils.CommandClient
 import io.nekohasekai.sfa.utils.CommandTarget
@@ -165,6 +166,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         dashboard.commandClient.addHandler(rates)
         ProfileManager.registerCallback(profileCallback)
         profileCallbackRegistered = true
+        McpServerManager.setOnProfilesChanged(profileCallback)
         RemoteControlManager.restore()
         scope.launch {
             activity.serviceStatus.collect {
@@ -244,6 +246,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                             launch { dashboard.uiState.collect { emit("dashboard", it.toWire()) } }
                             launch { groups.uiState.collect { emit("groups", it.groups.map { group -> group.toWire() }) } }
                             launch { BoxUpdates.state.collect { emit("updates", BoxUpdates.snapshot()) } }
+                            launch { McpServerManager.state.collect { if (it.isNotEmpty()) emit("mcp", it) } }
                             launch {
                                 val stream = ConnectionStream()
                                 combine(connections.uiState, connectionsVisible, AppLifecycleObserver.isForeground) { state, visible, foreground ->
@@ -322,6 +325,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             "backup", "webdav" -> invokeBackup(method, args)
             "reports" -> reports.invoke(method, args)
             "updates" -> invokeUpdates(method, args)
+            "mcp" -> invokeMcp(method, args)
             else -> invokeGeneral(method, args)
         }
     }
@@ -363,6 +367,19 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         "updates.cancel" -> BoxUpdates.cancel()
         "updates.install" -> BoxUpdates.install(args.long("versionCode"), activity::installUpdate)
         else -> error("Unknown update operation")
+    }
+
+    private suspend fun invokeMcp(method: String, args: Map<String, Any?>): Any? = withContext(Dispatchers.IO) {
+        when (method) {
+            "mcp.snapshot" -> McpServerManager.snapshot()
+            "mcp.start" -> McpServerManager.start()
+            "mcp.stop" -> McpServerManager.stop()
+            "mcp.configure" -> McpServerManager.updateConfig(args)
+            "mcp.rotateToken" -> McpServerManager.rotateToken()
+            "mcp.credentials" -> McpServerManager.readCredentials()
+            "mcp.clearAudit" -> McpServerManager.clearAudit()
+            else -> error("Unknown MCP operation")
+        }
     }
 
     private suspend fun invokeWarp(method: String, args: Map<String, Any?>): Any? = try {
@@ -1135,6 +1152,7 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
         sink = null
         if (::dashboard.isInitialized) cleanup { dashboard.commandClient.removeHandler(rates) }
         if (profileCallbackRegistered) cleanup { ProfileManager.unregisterCallback(profileCallback) }
+        cleanup { McpServerManager.setOnProfilesChanged(null) }
         if (::connections.isInitialized && connectionsVisible.value) cleanup { connections.setVisible(false) }
         if (::toolBridge.isInitialized) cleanup(toolBridge::close)
         if (::dashboardDetails.isInitialized) cleanup(dashboardDetails::close)

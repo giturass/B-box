@@ -50,6 +50,8 @@ class BoxController extends ChangeNotifier with WidgetsBindingObserver {
   Json dashboard = {}, settings = {}, preferences = {}, rates = {};
   Json toolState = {}, stun = {}, quality = {}, inbox = {}, ping = {};
   Json terminal = {};
+  Json mcp = {};
+  int get mcpRevision => _eventRevisions['mcp'] ?? 0;
   Json appUpdate = {'status': 'idle'};
   Json memory = {}, lan = {};
   /// The selected profile's nodes, stopped groups and revision, without credentials.
@@ -508,6 +510,9 @@ class BoxController extends ChangeNotifier with WidgetsBindingObserver {
         return const [BoxAspect.logs];
       case 'tools':
         toolState = json(value);
+        return const [BoxAspect.tools];
+      case 'mcp':
+        mcp = json(value);
         return const [BoxAspect.tools];
       case 'usbDevices':
         usbDevices = rows(value);

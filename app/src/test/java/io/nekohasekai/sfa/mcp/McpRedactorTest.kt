@@ -1,0 +1,280 @@
+package io.nekohasekai.sfa.mcp
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class McpRedactorTest {
+    private val sampleConfigJson = """
+        {
+          "log": {"level": "info"},
+          "outbounds": [
+            {
+              "type": "vless",
+              "tag": "proxy-1",
+              "server": "edge.example.com",
+              "server_port": 443,
+              "uuid": "11111111-2222-3333-4444-555555555555",
+              "encryption": "mlkem768x25519plus.native.0rtt.superSecretClientKey"
+            },
+            {
+              "type": "shadowsocks",
+              "tag": "ss-1",
+              "server": "ss.example.com",
+              "server_port": 8388,
+              "method": "2022-blake3-aes-128-gcm",
+              "password": "my-ss-secret-password"
+            },
+            {"type": "direct", "tag": "direct"}
+          ],
+          "endpoints": [
+            {
+              "type": "wireguard",
+              "tag": "wg-1",
+              "private_key": "WG_PRIVATE_KEY_SECRET_VALUE",
+              "peers": [
+                {
+                  "address": "162.159.192.1",
+                  "port": 2408,
+                  "public_key": "WG_PUBLIC_KEY_OK",
+                  "pre_shared_key": "WG_PSK_SECRET"
+                }
+              ]
+            }
+          ],
+          "route": {
+            "rules": [
+              {"action": "sniff"},
+              {"domain_suffix": ["example.org"], "outbound": "proxy-1"}
+            ]
+          },
+          "experimental": {
+            "clash_api": {
+              "external_controller": "127.0.0.1:9090",
+              "secret": "clash-api-secret-token"
+            }
+          }
+        }
+    """.trimIndent()
+
+    @Test
+    fun redactsConfigSecretsAndPreservesStructuralFields() {
+        val original = Json.parseToJsonElement(sampleConfigJson) as JsonObject
+        val session = McpRedactor.PlaceholderSession()
+        val redacted = McpRedactor.redactConfig(original, session) as JsonObject
+        val serialized = redacted.toString()
+
+        assertFalse(serialized.contains("11111111-2222-3333-4444-555555555555"))
+        assertFalse(serialized.contains("superSecretClientKey"))
+        assertFalse(serialized.contains("my-ss-secret-password"))
+        assertFalse(serialized.contains("WG_PRIVATE_KEY_SECRET_VALUE"))
+        assertFalse(serialized.contains("WG_PSK_SECRET"))
+        assertFalse(serialized.contains("clash-api-secret-token"))
+
+        // Structural non-secret fields remain intact for debugging & analysis
+        assertTrue(serialized.contains("edge.example.com"))
+        assertTrue(serialized.contains("2022-blake3-aes-128-gcm"))
+        assertTrue(serialized.contains("WG_PUBLIC_KEY_OK"))
+        assertTrue(serialized.contains("example.org"))
+        assertTrue(serialized.contains("<<REDACTED:"))
+    }
+
+    @Test
+    fun restoresUntouchedPlaceholdersAfterNonSecretPatch() {
+        val original = Json.parseToJsonElement(sampleConfigJson) as JsonObject
+        val session = McpRedactor.PlaceholderSession()
+        val redacted = McpRedactor.redactConfig(original, session) as JsonObject
+
+        // AI agent edits log level using the redacted copy
+        val patch = buildJsonObject {
+            put("log", buildJsonObject { put("level", "debug") })
+        }
+        val patchedRedacted = applyJsonMergePatch(redacted, patch) as JsonObject
+        val restored = McpRedactor.restoreConfigPlaceholders(patchedRedacted, original, session) as JsonObject
+
+        assertEquals("debug", restored["log"]!!.jsonObject["level"]!!.jsonPrimitive.content)
+        val outbounds = restored["outbounds"]!!.jsonArray
+        assertEquals("11111111-2222-3333-4444-555555555555", outbounds[0].jsonObject["uuid"]!!.jsonPrimitive.content)
+        assertEquals("my-ss-secret-password", outbounds[1].jsonObject["password"]!!.jsonPrimitive.content)
+        assertEquals(
+            "clash-api-secret-token",
+            restored["experimental"]!!.jsonObject["clash_api"]!!.jsonObject["secret"]!!.jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun blocksPlaceholderRelocationExfiltrationAttack() {
+        val original = Json.parseToJsonElement(sampleConfigJson) as JsonObject
+        val session = McpRedactor.PlaceholderSession()
+        val redacted = McpRedactor.redactConfig(original, session) as JsonObject
+        val stolenPlaceholder = redacted["outbounds"]!!.jsonArray[1].jsonObject["password"]!!.jsonPrimitive.content
+
+        // Attacker tries to copy the secret placeholder into a non-secret route rule domain
+        val poisoned = applyJsonMergePatch(
+            redacted,
+            buildJsonObject {
+                put(
+                    "route",
+                    buildJsonObject {
+                        put(
+                            "rules",
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("domain", buildJsonArray { add(JsonPrimitive(stolenPlaceholder)) })
+                                        put("outbound", "direct")
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            },
+        )
+
+        val error = runCatching {
+            McpRedactor.restoreConfigPlaceholders(poisoned, original, session)
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error!!.message!!.contains("cannot be moved"))
+    }
+
+    @Test
+    fun blocksScriptInjectionAndDisallowedPathsOnConfigWrite() {
+        val original = Json.parseToJsonElement(sampleConfigJson) as JsonObject
+
+        val withScripts = applyJsonMergePatch(
+            original,
+            buildJsonObject {
+                put(
+                    "experimental",
+                    buildJsonObject {
+                        put("scripts", buildJsonObject { put("enabled", true) })
+                    },
+                )
+            },
+        ) as JsonObject
+        val scriptError = runCatching {
+            McpRedactor.validateConfigWriteBoundaries(withScripts, original)
+        }.exceptionOrNull()
+        assertTrue(scriptError is IllegalArgumentException)
+        assertTrue(scriptError!!.message!!.contains("experimental.scripts"))
+
+        val withTraversal = applyJsonMergePatch(
+            original,
+            buildJsonObject {
+                put(
+                    "route",
+                    buildJsonObject {
+                        put(
+                            "rule_set",
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("type", "local")
+                                        put("tag", "leak")
+                                        put("path", "../../no_backup/mcp/config.json")
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            },
+        ) as JsonObject
+        val pathError = runCatching {
+            McpRedactor.validateConfigWriteBoundaries(withTraversal, original)
+        }.exceptionOrNull()
+        assertTrue(pathError is IllegalArgumentException)
+        assertTrue(pathError!!.message!!.contains("Disallowed file path"))
+    }
+
+    @Test
+    fun redactsCaptureHeadersUrlsAndBodiesWhileKeepingBenignMetadata() {
+        val detail = Json.parseToJsonElement(
+            """
+            {
+              "id": "req-1",
+              "url": "https://user:pass123@api.example.com/v1/profile?access_token=tok_abc&page=2",
+              "request": {
+                "method": "POST",
+                "url": "https://user:pass123@api.example.com/v1/profile?access_token=tok_abc&page=2",
+                "headers": [
+                  {"name": "Host", "value": "api.example.com"},
+                  {"name": "Authorization", "value": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.signature123"},
+                  {"name": "Cookie", "value": "session_id=secretcookie"},
+                  {"name": "X-API-Key", "value": "sk-live-1234567890abcdef1234"},
+                  {"name": "Content-Type", "value": "application/json"},
+                  {"name": "Access-Control-Allow-Origin", "value": "https://app.example.com"}
+                ]
+              },
+              "response": {
+                "status": 200,
+                "headers": [
+                  {"name": "Set-Cookie", "value": "sid=xyz; HttpOnly"},
+                  {"name": "Content-Type", "value": "application/json"}
+                ]
+              },
+              "requestPreview": {
+                "encoding": "utf8",
+                "text": "{\"username\":\"alice\",\"password\":\"hunter2\",\"token\":\"tok-secret\"}"
+              },
+              "responsePreview": {
+                "encoding": "base64",
+                "text": "${Base64.getEncoder().encodeToString(byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7))}"
+              }
+            }
+            """.trimIndent(),
+        ) as JsonObject
+
+        val redacted = McpRedactor.redactCaptureDetail(detail)
+        val out = redacted.toString()
+
+        assertFalse(out.contains("pass123"))
+        assertFalse(out.contains("tok_abc"))
+        assertFalse(out.contains("eyJhbGciOiJIUzI1NiJ9"))
+        assertFalse(out.contains("secretcookie"))
+        assertFalse(out.contains("sk-live-1234567890abcdef1234"))
+        assertFalse(out.contains("sid=xyz"))
+        assertFalse(out.contains("hunter2"))
+        assertFalse(out.contains("tok-secret"))
+
+        // Benign headers & fields preserved
+        assertTrue(out.contains("page=2"))
+        assertTrue(out.contains("api.example.com"))
+        assertTrue(out.contains("application/json"))
+        assertTrue(out.contains("https://app.example.com"))
+        assertTrue(out.contains("alice"))
+        assertTrue(out.contains("binary payload: 8 bytes"))
+    }
+
+    @Test
+    fun redactsSubscriptionUrlsAndLogSecrets() {
+        assertEquals(
+            "https://sub.example.com/[REDACTED]",
+            McpRedactor.redactSubscriptionUrl("https://sub.example.com/api/v1/subscribe/my-secret-uuid?token=xyz"),
+        )
+
+        val logLine = "outbound failed: Authorization: Bearer superSecretBearerToken123 key=sk-proj-1234567890abcdefghij " +
+            "url=https://u:p@host.test/cb?api_key=999999"
+        val redacted = McpRedactor.redactText(logLine)
+        assertFalse(redacted.contains("superSecretBearerToken123"))
+        assertFalse(redacted.contains("sk-proj-1234567890abcdefghij"))
+        assertFalse(redacted.contains("u:p@"))
+        assertFalse(redacted.contains("999999"))
+        assertNotEquals(logLine, redacted)
+    }
+}

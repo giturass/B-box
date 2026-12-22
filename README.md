@@ -8,6 +8,7 @@
 - 配置使用 sing-box JSON。代理组、可选节点、测速和路由模式来自 libbox，自动组由内核选择。
 - 支持 XHTTP（SplitHTTP）传输和 VLESS Encryption；[配置、来源与验证范围](libbox.md#xhttp-与-vless-encryption)。
 - 工具页支持 WARP MASQUE 注册，注册节点直接写入当前所选配置；[注册与协议说明](libbox.md#cloudflare-warp-masque)。
+- 工具页提供本机回环 MCP 服务器（含 Bearer 令牌鉴权、分级权限边界、敏感数据脱敏与审计日志），方便 AI Agent 参与状态查看、网络调试分析与配置文件修改；[安全边界与脱敏说明](app.md#mcp-服务器)。
 - 保留 VPN、分应用代理、Root/Shizuku 应用查询、远程控制、连接管理和日志。
 - 工具中的“连接与请求”支持连接管理、HTTP 抓取、HTTPS MITM、域名筛选、请求详情及 HAR/cURL 导出；[支持范围和限制](libbox.md#httphttps-请求调试)。
 - JSON 配置支持 MITM、Map Remote、Header/URL/Body Rewrite、Map Local/API Mock 和 JavaScript 请求/响应改写；[配置说明与示例](libbox.md#json-配置中的-http-改写)。

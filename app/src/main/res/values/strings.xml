@@ -109,6 +109,9 @@
         <item quantity="other">Sharing %1$d USB devices</item>
     </plurals>
 
+    <string name="mcp_notification_title">MCP server</string>
+    <string name="mcp_notification_text">Listening on %1$s</string>
+
     <string name="endpoint_globalprotect_sso_unsupported_android">GlobalProtect SAML browser authentication is not supported on Android.</string>
     <string name="endpoint_browser_cookie_missing">Browser authentication completed without the required VPN cookie.</string>
     <string name="endpoint_browser_navigation_failed">Browser navigation failed: %1$s</string>
