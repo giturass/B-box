@@ -1865,4 +1865,55 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('connection and request cards place app info on its own wrapping line below the route', (tester) async {
+    await mount(tester);
+    final longPackages = ['com.example.very.long.package.one', 'com.example.very.long.package.two'];
+    final expectedPackageText = longPackages.join(', ');
+    snapshot['page'] = {'items': [
+      {
+        'id': 'req-app-wrap',
+        'startedAt': 1700000000002,
+        'url': 'https://api.example.test/v1/items',
+        'method': 'GET',
+        'status': 200,
+        'protocol': 'HTTP/2.0',
+        'rule': 'domain_suffix=example.test',
+        'outbound': 'proxy-req',
+        'packages': longPackages,
+        'bytes': 512,
+        'durationMs': 42,
+      },
+    ], 'total': 1};
+    events.add({'type': 'connections', 'value': [
+      {
+        'id': 'conn-app-wrap',
+        'network': 'tcp',
+        'displayDestination': 'stream.example.test:443',
+        'rule': 'domain_suffix=example.test',
+        'outbound': 'proxy-conn',
+        'process': {'packages': longPackages},
+        'createdAt': 1700000000001,
+        'uploadTotal': 100,
+        'downloadTotal': 200,
+      },
+    ]});
+    await tester.pumpAndSettle();
+
+    await open(tester, const RequestsPage());
+    final reqRoute = find.textContaining('proxy-req');
+    final connRoute = find.textContaining('proxy-conn');
+    final appTexts = find.text(expectedPackageText);
+    expect(reqRoute, findsOneWidget);
+    expect(connRoute, findsOneWidget);
+    expect(appTexts, findsNWidgets(2));
+
+    expect(tester.getRect(appTexts.at(0)).top, greaterThanOrEqualTo(tester.getRect(reqRoute).bottom));
+    expect(tester.getRect(appTexts.at(1)).top, greaterThanOrEqualTo(tester.getRect(connRoute).bottom));
+    for (var i = 0; i < 2; i++) {
+      final widget = tester.widget<Text>(appTexts.at(i));
+      expect(widget.maxLines, isNull);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
 }

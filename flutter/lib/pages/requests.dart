@@ -827,42 +827,28 @@ class _RequestRecord extends StatelessWidget {
           )),
         ]),
       if (hasRoute)
-        Row(spacing: 10, crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Expanded(
-            child: Text.rich(
-              TextSpan(children: [
-                if (item['originalUrl'] != null) TextSpan(
-                  text: '${context.tr('Original connection')}${rule.isNotEmpty || outbound.isNotEmpty ? ' · ' : ''}',
-                  style: styles.secondary,
-                ),
-                if (rule.isNotEmpty) ...[
-                  TextSpan(text: '$rule ', style: styles.secondary),
-                  TextSpan(text: '→ ', style: styles.secondary.toJetBrainsMono),
-                ],
-                TextSpan(
-                  text: outbound.isEmpty ? '—' : outbound,
-                  style: AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.primary),
-                ),
-              ]),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+        Text.rich(
+          TextSpan(children: [
+            if (item['originalUrl'] != null) TextSpan(
+              text: '${context.tr('Original connection')}${rule.isNotEmpty || outbound.isNotEmpty ? ' · ' : ''}',
+              style: styles.secondary,
             ),
-          ),
-          if (packageText.isNotEmpty)
-            Flexible(
-              child: Text(
-                packageText,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: styles.secondary,
-              ),
+            if (rule.isNotEmpty) ...[
+              TextSpan(text: '$rule ', style: styles.secondary),
+              TextSpan(text: '→ ', style: styles.secondary.toJetBrainsMono),
+            ],
+            TextSpan(
+              text: outbound.isEmpty ? '—' : outbound,
+              style: AppTextStyle.footnote.of(context, emphasized: true).copyWith(color: colors.primary),
             ),
-        ])
-      else if (packageText.isNotEmpty)
-        Row(spacing: 5, children: [
-          GlyphIcon(AppGlyphs.appsList, size: 12, color: colors.onSurfaceVariant),
-          Expanded(child: Text(packageText, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.secondary)),
+          ]),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      if (packageText.isNotEmpty)
+        Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
+          Padding(padding: const EdgeInsets.only(top: 2), child: GlyphIcon(AppGlyphs.appsList, size: 12, color: colors.onSurfaceVariant)),
+          Expanded(child: Text(packageText, style: styles.secondary)),
         ]),
       if (error.isNotEmpty)
         Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
