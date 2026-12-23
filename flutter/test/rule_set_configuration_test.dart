@@ -164,7 +164,6 @@ void main() {
         expect(find.text('Disconnect remote session to edit local profiles'), findsOneWidget);
       } else {
         expect(_menu(tester, 'Update').onPressed, isNull);
-        if (state != 'applying') expect(find.text('Select and start this profile to update remote rule sets.'), findsOneWidget);
       }
       expect(harness.updates, isEmpty);
     });

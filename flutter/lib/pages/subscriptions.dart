@@ -197,12 +197,7 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
               hintText: context.tr(_nodesOnly ? 'Node subscription URL' : 'Configuration or subscription URL'),
               keyboardType: TextInputType.url, textInputAction: TextInputAction.next,
               autocorrect: false, enableSuggestions: false, onChanged: _changed)),
-        ], footer: [
-          context.tr(_nodesOnly
-            ? 'Supports Clash, sing-box JSON, node links and Base64. Only proxy nodes are imported from the URL; updates keep other profile settings.'
-            : 'sing-box JSON imports as a new remote profile; Clash, links and Base64 import proxy nodes into the selected profile.'),
-          context.tr('Supported nodes are imported. Unsupported node counts and reasons are shown after importing or updating.'),
-        ].join(' ')),
+        ]),
         generateSection(items: [
           FormRow(title: context.tr('Auto update'), onPressed: () => setState(() => _auto = !_auto),
             trailing: Switch(value: _auto, onChanged: (value) => setState(() => _auto = value))),
@@ -213,9 +208,7 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly], onChanged: _changed)),
               Text(context.tr('minutes'), style: AppTextStyle.subheadline.of(context)),
             ])),
-        ], footer: context.tr(_nodesOnly
-          ? 'Updates replace this subscription\'s nodes and keep other sources and profile settings.'
-          : 'Remote sing-box JSON updates the full config; node subscriptions update their nodes.')),
+        ]),
         if (_editing) generateSection(items: [
           ListItem(title: Text(context.tr('Last updated')), subtitle: Text(
             (_initial['updatedAt'] as num? ?? 0) <= 0 ? context.tr('Unknown') : localDate(_initial['updatedAt']))),
@@ -324,8 +317,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
         IconButtonData(glyph: AppGlyphs.sync, tooltip: context.tr('Refresh'), onPressed: _loading ? null : _load),
       ], children: [
         if (_error != null) ErrorState(_error!, retry: _load)
-        else if (_sources != null && _sources!.isEmpty) const EmptyState('No node subscriptions',
-          message: 'Import a URL into the selected profile to keep its subscription source.')
+        else if (_sources != null && _sources!.isEmpty) const EmptyState('No node subscriptions')
         else if (_sources != null) generateSection(items: [
           for (final source in _sources!) ListItem(
             title: Text(source['name'].toString()),

@@ -70,13 +70,6 @@ class _GroupedRow {
 }
 
 class _RequestsPageState extends State<RequestsPage> {
-  static const _captureHint = 'Configure MITM domains and trust the CA to record HTTPS or TLS/TCP. '
-      'Recording starts with new requests or streams. '
-      'Reconnect the target app if its connection was not already intercepted. '
-      'Stopping recording keeps existing connections running.';
-  static const _activityHint = 'Recent connections appear while the service is running. '
-      'Capture saves HTTP messages, WebSocket messages and TCP streams separately.';
-
   final _list = ActivityList();
   late final _keywords = RecordKeywords()..addListener(_restart);
   String _query = '', _filter = 'All', _sort = 'Created';
@@ -448,9 +441,7 @@ class _RequestsPageState extends State<RequestsPage> {
 
   Widget _emptyState(_Activity view) {
     if (view.query.isNotEmpty) return const EmptyState('No results');
-    final captured = _filter == 'Captured';
-    return EmptyState(captured ? 'No captured requests' : 'No network activity',
-      message: view.box.remote ? null : captured ? _captureHint : _activityHint);
+    return EmptyState(_filter == 'Captured' ? 'No captured requests' : 'No network activity');
   }
 
   List<Object> _flattenGroups(List<HostActivityGroup> groups) {
@@ -2083,7 +2074,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
               stacked: _stackedRows.contains(row.key),
               monospace: _monospaceRows.contains(row.key),
             ),
-      ], footer: context.tr('The original connection is no longer in recent history. Saved request information remains available.')),
+      ]),
       _RelatedRequests(connectionId: capture.connectionId, connection: connection, currentId: widget.id),
     ];
   }

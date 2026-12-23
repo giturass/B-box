@@ -335,7 +335,10 @@ void main() {
     expect(find.byType(BreakpointRulePage), findsNothing);
     expect(find.text('api.test/login'), findsOneWidget);
     expect(find.text('POST · Response'), findsOneWidget);
-    expect(find.text('Matching messages wait here for a decision'), findsOneWidget);
+    expect(tester.widget<Switch>(find.descendant(
+      of: find.byKey(const ValueKey('breakpoints-enabled')),
+      matching: find.byType(Switch),
+    )).value, isTrue);
 
     await tester.tap(find.text('Pause matching messages'));
     await tester.pumpAndSettle();

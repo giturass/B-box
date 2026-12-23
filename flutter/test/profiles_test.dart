@@ -813,7 +813,6 @@ void main() {
     openForm(tester.element(find.byType(HomePage)), const NodeImportPage(parsed: parsed));
     await tester.pumpAndSettle();
     expect(find.textContaining('Profile: Remote A'), findsOneWidget);
-    expect(find.textContaining('Imported nodes are appended to this profile.'), findsOneWidget);
     events.add({'type': 'dashboard', 'value': {'status': 'Stopped', 'selectedProfileId': 2}});
     events.add({'type': 'nodes', 'value': {'profileId': 2, 'profileRevision': 'other-r', 'nodes': []}});
     await tester.pumpAndSettle();
@@ -1236,7 +1235,6 @@ void main() {
     expect(find.byType(SubscriptionForm), findsOneWidget);
     expect(find.byType(ProfileForm), findsNothing);
     expect(find.descendant(of: find.byType(SubscriptionForm), matching: find.text('Profile file')), findsOneWidget);
-    expect(find.textContaining('sing-box JSON imports as a new remote profile;'), findsOneWidget);
     expect(find.text('This URL must serve a sing-box JSON configuration.'), findsNothing);
     const url = 'https://example.org/subscribe?token=a%26b';
     await tester.enterText(find.byType(TextFormField).at(0), '  Node subscription  ');

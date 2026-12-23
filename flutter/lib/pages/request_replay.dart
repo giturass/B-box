@@ -342,9 +342,6 @@ class _RequestReplayPageState extends State<RequestReplayPage> {
         ListItem.toggle(
           key: const ValueKey('replay-repeat-toggle'),
           title: Text(context.tr('Repeat multiple times')),
-          subtitle: Text(context.tr(_repeatEnabled
-            ? 'Run multiple iterations with concurrency and interval control'
-            : 'Send once and open the new request')),
           value: _repeatEnabled,
           onChanged: (value) => setState(() {
             _repeatEnabled = value;
@@ -458,12 +455,10 @@ class _RequestReplayPageState extends State<RequestReplayPage> {
           ListItem<String>.options(key: const ValueKey('replay-body-source'), title: Text(context.tr('Body')),
             options: const [_capturedBody, ...byteInputFormats], value: _source,
             textBuilder: context.tr, onChanged: _setSource),
-        ], footer: context.tr('A replacement body is sent as entered: Content-Length is recalculated and Content-Encoding is removed.'))),
+        ])),
         if (_source != _capturedBody) _field('Replacement body', 'replay-body', _body, multiline: true, isBody: true),
         _repeatSection(),
         ..._batchSections(),
-        ListFooter(text: context.tr('The request is sent through the routing of the running service and saved as a new record. '
-            'Rewrites, scripts and breakpoints are not applied, and redirects are not followed.')),
       ]));
   }
 }

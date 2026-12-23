@@ -97,11 +97,8 @@ class _BreakpointsPageState extends State<BreakpointsPage> {
           if (value != null) ...[
             generateSection(items: [
               ListItem.toggle(key: const ValueKey('breakpoints-enabled'), title: Text(context.tr('Pause matching messages')),
-                subtitle: Text(context.tr(enabled ? 'Matching messages wait here for a decision' : 'Messages are forwarded without pausing')),
                 value: enabled, onChanged: ready ? (value) => _apply(value, rules) : null),
-            ], footer: context.tr('Only HTTP messages that are being recorded can pause, so start capturing first. '
-                'Stopping the capture or turning this off forwards held messages unchanged. '
-                'A held message is also dropped when its client gives up waiting.')),
+            ]),
             generateSection(title: context.tr('Paused messages'), items: [
               if (paused.isEmpty) ListItem(title: Text(context.tr('No paused messages'), style: context.listSubtitleStyle)),
               for (final message in paused) ListItem(key: ValueKey('paused:${message['id']}'),
@@ -117,7 +114,7 @@ class _BreakpointsPageState extends State<BreakpointsPage> {
                   maxLines: 2, overflow: TextOverflow.ellipsis),
                 subtitle: Text(_ruleSummary(rule)),
                 onTap: ready ? () => _editRule(enabled, rules, index) : null),
-            ], footer: context.tr('Rules are saved on this device. Pausing turns off automatically after an app restart.')),
+            ]),
           ],
         ]);
       });
@@ -191,9 +188,7 @@ class _BreakpointRulePageState extends State<BreakpointRulePage> {
 
   @override Widget build(BuildContext context) => BoxEditGuard(dirty: _dirty, child: FormPage(title: 'Breakpoint rule',
     onSave: _save, error: _issue == null ? null : context.tr(_issue!), children: [
-      generateSection(footer: context.tr(_regex
-          ? 'A rule matches when the request URL matches the regular expression. Leave a field empty to match everything.'
-          : 'A rule matches when the request URL contains the text, ignoring case. Leave a field empty to match everything.'), items: [
+      generateSection(items: [
         FormRow(title: context.tr(_regex ? 'URL regex' : 'URL contains'), invalid: _issue == 'Enter a valid regular expression',
           trailing: FormRowTextField(key: const ValueKey('breakpoint-url'), controller: _url,
             hintText: context.tr('Any URL'), keyboardType: TextInputType.url, textInputAction: TextInputAction.next,
@@ -393,7 +388,6 @@ class _PausedMessagePageState extends State<PausedMessagePage> {
           DetailRow.text(title: context.tr('Paused at'), value: '${context.tr(_phaseLabel(message))} · ${localDate(message['pausedAt'])}'),
           if (_response || _respondLocally) DetailRow.text(title: context.tr('Request'), value: '${message['method']} ${message['url']}', stacked: true),
           if (!_response) ListItem.toggle(key: const ValueKey('paused-respond-locally'), title: Text(context.tr('Respond locally')),
-            subtitle: Text(context.tr('Return a mock response without contacting the upstream server')),
             value: _respondLocally, onChanged: _busy ? null : (value) => setState(() { _respondLocally = value; _dirty = true; _error = null; })),
         ]),
         if (!_response && _respondLocally) ...[
@@ -404,7 +398,6 @@ class _PausedMessagePageState extends State<PausedMessagePage> {
               options: byteInputFormats, value: _mockFormat, textBuilder: context.tr, onChanged: _setMockFormat),
           ])),
           _field('Body', 'paused-mock-body', _mockBody, multiline: true),
-          ListFooter(text: context.tr('The upstream server is not contacted and this response is recorded in the capture list.')),
         ] else ...[
           if (_response) _field('Status', 'paused-status', _status, keyboardType: TextInputType.number)
           else ...[_field('Method', 'paused-method', _method), _field('URL', 'paused-url', _url)],
@@ -415,10 +408,9 @@ class _PausedMessagePageState extends State<PausedMessagePage> {
                 options: byteInputFormats, value: _format, textBuilder: context.tr, onChanged: _setFormat),
             ])),
             _field('Body', 'paused-body', _body, multiline: true),
-          ],
-          ListFooter(text: context.tr(_bodyShown ? 'The body is shown decoded. Content-Length, Transfer-Encoding and Content-Encoding follow the forwarded body and cannot be edited.'
-            : _bodyEditable ? 'This body is too large to edit here and is forwarded unchanged'
-            : 'This body is streamed unchanged and cannot be edited')),
+          ] else
+            ListFooter(text: context.tr(_bodyEditable ? 'This body is too large to edit here and is forwarded unchanged'
+              : 'This body is streamed unchanged and cannot be edited')),
         ],
       ]));
   }

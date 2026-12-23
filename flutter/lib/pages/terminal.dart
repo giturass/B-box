@@ -94,7 +94,7 @@ class _TerminalPageState extends State<TerminalPage> {
           BoxField(label: context.tr('Terminal type'), child: TextField(
             controller: _terminalType, autocorrect: false, enableSuggestions: false, onSubmitted: (_) => _start())),
           const SizedBox(height: 16),
-          ListItem.toggle(title: Text(context.tr('Quick connect')), subtitle: Text(context.tr('Remember options and connect directly next time')),
+          ListItem.toggle(title: Text(context.tr('Quick connect')),
             value: _remember, onChanged: (value) => setState(() => _remember = value)),
           if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Text(_error!, style: TextStyle(color: context.colorScheme.error))),
           const SizedBox(height: 20), FilledButton(onPressed: _busy ? null : _start, child: Text(context.tr('Connect'))),
@@ -211,7 +211,7 @@ class TerminalPeerPicker extends StatelessWidget {
             if ((peer['sshHostKeys'] as List? ?? []).isNotEmpty) {...peer, 'endpoint': endpoint['endpointTag']},
     ];
     return BoxDataSubscription(data: BoxData.tools, child: BoxPage(title: 'New session', children: [
-      if (peers.isEmpty) const EmptyState('No SSH peers', message: 'Start a Tailscale endpoint with SSH-enabled peers.'),
+      if (peers.isEmpty) const EmptyState('No SSH peers'),
       generateGroup([for (final peer in peers) ListItem(title: Text(peer['hostName'].toString()),
         subtitle: Text((peer['tailscaleIPs'] as List? ?? []).join(' · ')),
         onTap: () => context.safeNestedPop({'id': peer['id'], 'endpoint': peer['endpoint'], 'name': peer['hostName']}))]),

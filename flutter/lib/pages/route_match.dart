@@ -307,7 +307,6 @@ class _RouteMatchPageState extends State<RouteMatchPage> {
             ),
             ListItem.toggle(
               title: Text(context.tr('Resolve DNS')),
-              subtitle: Text(context.tr('Resolve domain via active DNS router to match IP and GeoIP rules')),
               value: _resolveDns,
               onChanged: _busy ? null : (value) => setState(() => _resolveDns = value),
             ),

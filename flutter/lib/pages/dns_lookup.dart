@@ -294,7 +294,6 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
               ),
             ListItem.toggle(
               title: Text(context.tr('Disable cache')),
-              subtitle: Text(context.tr('Bypass DNS cache for this query')),
               value: _disableCache,
               onChanged: _busy ? null : (value) => setState(() => _disableCache = value),
             ),

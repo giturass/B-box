@@ -1566,12 +1566,12 @@ void main() {
       await open(tester, const MitmCertificatePage());
       await capture(tester, 'mitm-certificate-$variant');
       final install = find.textContaining(language == 'zh' ? 'Android 11 及以上' : 'On Android 11 or later'),
-        privacy = find.textContaining(language == 'zh' ? '签名私钥保留' : 'The private signing key stays');
+        moduleButton = find.byKey(const ValueKey('mitm-ca-module'));
       final scrollable = find.descendant(of: find.byType(MitmCertificatePage), matching: find.byType(Scrollable)).first;
-      await tester.scrollUntilVisible(privacy, 200, scrollable: scrollable);
+      await tester.scrollUntilVisible(install, 200, scrollable: scrollable);
       await tester.pumpAndSettle();
-      expect(tester.getRect(privacy).top, greaterThan(tester.getRect(install).bottom));
-      expect(tester.getRect(privacy).bottom, lessThanOrEqualTo(tester.getRect(scrollable).bottom + 1));
+      expect(tester.getRect(install).top, greaterThan(tester.getRect(moduleButton).bottom));
+      expect(tester.getRect(install).bottom, lessThanOrEqualTo(tester.getRect(scrollable).bottom + 1));
       await capture(tester, 'mitm-certificate-export-$variant');
       expect(tester.takeException(), isNull);
     });

@@ -107,7 +107,6 @@ class _ProfilesPageState extends State<ProfilesPage> {
     final profiles = box.profiles;
     final emptyState = NullStatus(
       label: context.tr('No profiles yet'), illustration: NullStatusIllustration.profile,
-      description: context.tr('Import a node subscription or sing-box JSON configuration to get started.'),
       action: AddProfileMenu(builder: (open) => TonalButton(size: TonalButtonSize.bar, glyph: AppGlyphs.addCircle,
         label: context.tr('Add profile'), onPressed: open)),
     );
@@ -511,7 +510,7 @@ class _AddProfilePageState extends State<AddProfilePage> {
           ListItem(leading: GlyphIcon(item.$2), title: Text(context.tr(item.$1)), onTap: _loading ? null : () => _import(item.$1)),
         ListItem(leading: const GlyphIcon(AppGlyphs.add), title: Text(context.tr('New profile')),
           onTap: _loading ? null : () => _createProfile(context)),
-      ], footer: context.tr('sing-box JSON imports as a new remote profile; Clash, links and Base64 import proxy nodes into the selected profile.')),
+      ]),
     ],
   );
 }
@@ -593,7 +592,7 @@ class _ProfileFormState extends State<ProfileForm> {
             trailing: FormRowTextField(controller: _url, hintText: context.tr('Configuration or subscription URL'),
               keyboardType: TextInputType.url, textInputAction: TextInputAction.next,
               autocorrect: false, enableSuggestions: false, onChanged: _changed)),
-        ], footer: _remote ? context.tr('Remote sing-box JSON updates the full config; node subscriptions update their nodes.') : null),
+        ]),
         if (_remote) generateSection(items: [
           FormRow(title: context.tr('Auto update'), onPressed: () => setState(() => _auto = !_auto),
             trailing: Switch(value: _auto, onChanged: (value) => setState(() => _auto = value))),

@@ -215,7 +215,6 @@ class _ProxiesPageState extends State<ProxiesPage> {
     final body = groups.isEmpty && widget.emptyState != null ? widget.emptyState! : groups.isEmpty ? NullStatus(
       label: context.tr(box.remote && !box.running ? 'Start the service to view proxy groups' : 'No proxy groups in this configuration'),
       illustration: NullStatusIllustration.proxies,
-      description: widget.idleAction == null ? null : context.tr('Add nodes to the selected profile.'),
       action: widget.idleAction,
     ) : list ? ProxyListView(
       key: ValueKey(profileKey),

@@ -120,9 +120,7 @@ class _NodeSharePageState extends State<NodeSharePage> {
             segments: [(true, context.tr('Standard links')), (false, context.tr('sing-box JSON'))],
             value: standard,
             onChanged: (value) => setState(() => _standard = value),
-          )
-        else
-          Text(context.tr('These nodes are available as sing-box JSON.'), style: context.listSubtitleStyle),
+          ),
         if (standard && links.length < entries.length)
           Padding(padding: const EdgeInsets.only(top: 12), child: Text(
             context.tr('Standard links available for {available} of {total} nodes.')
@@ -225,15 +223,15 @@ class _NodeImportPageState extends State<NodeImportPage> {
 
   @override Widget build(BuildContext context) {
     final nodes = rows(_result['nodes']), skipped = rows(_result['skipped']);
+    final footerLines = [
+      if (nodes.length > _shown) '+${nodes.length - _shown}',
+      if (_result['hint'] == 'providers') context.tr('Nodes served by proxy providers are not included.'),
+      if (_profileName != null) '${context.tr('Profile')}: $_profileName',
+    ];
     return FormPage(title: 'Import nodes', saving: _saving, onSave: _save, children: [
       generateSection(title: '${context.tr('Nodes')} (${nodes.length})', items: [
         for (final node in nodes.take(_shown)) ListItem(title: Text(node['tag'].toString()), subtitle: Text(nodeSummary(node))),
-      ], footer: [
-        if (nodes.length > _shown) '+${nodes.length - _shown}',
-        if (_result['hint'] == 'providers') context.tr('Nodes served by proxy providers are not included.'),
-        if (_profileName != null) '${context.tr('Profile')}: $_profileName',
-        context.tr('Imported nodes are appended to this profile.'),
-      ].join('\n')),
+      ], footer: footerLines.isEmpty ? null : footerLines.join('\n')),
       if (skipped.isNotEmpty) generateSection(title: '${context.tr('Skipped')} (${skipped.length})', items: [
         for (final entry in skipped.take(_shown)) ListItem(title: Text(entry['name'].toString()), subtitle: Text(entry['reason'].toString())),
       ]),

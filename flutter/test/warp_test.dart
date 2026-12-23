@@ -140,11 +140,9 @@ void main() {
     await _open(tester);
     expect(find.text('HTTP/3'), findsOneWidget);
     expect(find.text('HTTP/3 can fall back to HTTP/2.'), findsNothing);
-    expect(find.text('MASQUE is saved as an endpoint in the current configuration.'), findsOneWidget);
     await _chooseProtocol(tester, 'MASQUE', 'WireGuard');
     expect(find.text('MASQUE transport'), findsNothing);
     expect(find.text('HTTP/3 can fall back to HTTP/2.'), findsNothing);
-    expect(find.text('WireGuard is saved as an endpoint in the current configuration.'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('warp-name')), 'WARP WireGuard');
     final action = find.byKey(const ValueKey('warp-register'));
     await _reveal(tester, action);
@@ -263,8 +261,6 @@ void main() {
       await tester.tap(action);
       await tester.pumpAndSettle();
       expect(find.text('WARP node awaiting save'), findsOneWidget);
-      expect(find.byKey(const ValueKey('warp-registration-description')), findsNothing,
-        reason: 'Retrying an existing account does not create another device.');
       expect(find.text(transport == 'wireguard' ? 'WireGuard' : 'MASQUE'), findsOneWidget);
       if (transport == 'wireguard') {
         expect(find.text('MASQUE transport'), findsNothing);
@@ -400,16 +396,9 @@ void main() {
     await _reveal(tester, action);
     expect(action.hitTestable(), findsOneWidget);
     expect(tester.getSize(action).width, lessThanOrEqualTo(288));
-    final description = find.byKey(const ValueKey('warp-registration-description'));
-    await _reveal(tester, description);
-    expect(find.text('注册将在 Cloudflare 创建设备账号，并写入当前配置文件。'), findsOneWidget);
-    expect(tester.getRect(description).top, greaterThan(tester.getRect(action).bottom));
-    expect(tester.getRect(description).left, greaterThanOrEqualTo(16));
-    expect(tester.getRect(description).right, lessThanOrEqualTo(304));
-    expect(find.text('注册将在 Cloudflare 创建设备账号。'), findsNothing);
     final terms = find.text('Cloudflare WARP 服务条款');
     await _reveal(tester, terms);
-    expect(tester.getRect(terms).top, greaterThan(tester.getRect(description).bottom));
+    expect(tester.getRect(terms).top, greaterThan(tester.getRect(action).bottom));
     await tester.tap(terms);
     await tester.pumpAndSettle();
     expect(json(calls.singleWhere((call) => call.method == 'url.open').arguments), {'url': 'https://www.cloudflare.com/application/terms/'});

@@ -190,9 +190,6 @@ class _WarpPageState extends State<WarpPage> {
     final transportTitle = Text(context.tr('MASQUE transport'));
     return generateSection(
       title: context.tr('Node settings'),
-      footer: context.tr(_protocol == 'wireguard'
-          ? 'WireGuard is saved as an endpoint in the current configuration.'
-          : 'MASQUE is saved as an endpoint in the current configuration.'),
       items: [
         ListItem(
           title: Text(context.tr('Current profile')),
@@ -294,8 +291,7 @@ class _WarpPageState extends State<WarpPage> {
         ]),
         if (pending != null)
           generateSection(
-            footer: context.tr(targetAvailable ? 'Retry saves the registered node to its original configuration.'
-              : 'Select the original profile before retrying WARP'),
+            footer: targetAvailable ? null : context.tr('Select the original profile before retrying WARP'),
             items: [
               Semantics(liveRegion: true, child: ListItem(
                 leading: GlyphIcon(AppGlyphs.warning, color: context.colorScheme.warning),
@@ -329,15 +325,6 @@ class _WarpPageState extends State<WarpPage> {
               onPressed: canSave ? _registerOrRetry : null,
               icon: GlyphIcon(pending == null ? AppGlyphs.cloudDownload : AppGlyphs.check),
               label: Text(context.tr(pending == null ? 'Register and save' : 'Retry saving'), textAlign: TextAlign.center),
-            ),
-            if (pending == null) Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: Text(
-                context.tr('Registration creates a device account with Cloudflare and writes it to the current configuration file.'),
-                key: const ValueKey('warp-registration-description'),
-                style: context.listSubtitleStyle,
-                textAlign: TextAlign.center,
-              ),
             ),
             if (_busy && _requestId != null && !_retrying) TextButton(
               key: const ValueKey('warp-cancel'),

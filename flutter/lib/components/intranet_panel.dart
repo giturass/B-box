@@ -181,7 +181,5 @@ class _NewLANProxyState extends State<NewLANProxy> {
           final port = int.tryParse(value ?? '');
           return port != null && port >= 1 && port <= 65535 ? null : context.tr('Invalid proxy port');
         }))),
-      const SizedBox(height: 16),
-      Text(context.tr('Adds an HTTP and SOCKS proxy to the selected profile.'), style: context.listCaptionStyle),
     ]);
 }

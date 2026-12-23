@@ -221,7 +221,7 @@ class _CodecToolsPageState extends State<CodecToolsPage> {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  context.tr('Enter text above to convert'),
+                  '—',
                   style: context.listSubtitleStyle,
                 ),
               )

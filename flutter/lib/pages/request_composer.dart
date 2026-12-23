@@ -401,10 +401,6 @@ class _RequestComposerPageState extends State<RequestComposerPage> {
             ),
           ),
           if (_bodyFormat != _noBody) _field('Body', 'compose-body', _body, multiline: true),
-          ListFooter(
-            text: context.tr('The request is sent through the routing of the running service and saved as a new record. '
-                'Rewrites, scripts and breakpoints are not applied, and redirects are not followed.'),
-          ),
         ],
       ),
     );
@@ -481,9 +477,6 @@ class _CurlImportPageState extends State<CurlImportPage> {
             },
           ),
         ),
-      ),
-      ListFooter(
-        text: context.tr('Supports -X, -H, -d/--data-raw/--json, -G, -u, -A, -b, and multiline commands.'),
       ),
     ],
   );

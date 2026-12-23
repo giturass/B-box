@@ -264,9 +264,6 @@ class _RequestThrottlePageState extends State<RequestThrottlePage> {
             ListItem.toggle(
               key: const ValueKey('throttle-enabled'),
               title: Text(context.tr('Enable network throttling')),
-              subtitle: Text(context.tr(_enabled
-                  ? 'Routed connections follow these limits'
-                  : 'Routed connections run at full speed')),
               value: _enabled,
               onChanged: (value) => setState(() {
                 _enabled = value;
@@ -274,10 +271,6 @@ class _RequestThrottlePageState extends State<RequestThrottlePage> {
               }),
             ),
           ],
-          footer: context.tr(
-            'Applies to new routed TCP connections. Turning this off wakes waiting transfers immediately. '
-            'Settings are saved disabled across restarts.',
-          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
@@ -330,7 +323,6 @@ class _RequestThrottlePageState extends State<RequestThrottlePage> {
               ),
             ),
           ],
-          footer: context.tr('Set 0 for no limit on download, upload, or added round-trip latency.'),
         ),
         Padding(
           padding: const EdgeInsets.only(top: 16),

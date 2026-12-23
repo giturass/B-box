@@ -714,7 +714,6 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
 
   @override Widget build(BuildContext context) {
     final footers = <String>[
-      context.tr('Captured regex groups like \$1 can be referenced in the target URL.'),
       if (widget.httpsTarget && !widget.mitmEnabled) context.tr('HTTPS URLs require MITM decryption for this host to match.'),
     ];
     return BoxEditGuard(
@@ -727,7 +726,7 @@ class _QuickMapRemotePageState extends State<QuickMapRemotePage> {
         error: _saveError ?? (_issue == null ? null : context.tr(_issue!)),
         children: [
           generateSection(
-            footer: footers.join('\n'),
+            footer: footers.isEmpty ? null : footers.join('\n'),
             items: [
               FormRow(
                 title: context.tr('URL regex'),

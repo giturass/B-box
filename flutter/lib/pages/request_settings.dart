@@ -52,8 +52,8 @@ class _RequestSettingsPageState extends State<RequestSettingsPage> {
 
   @override void dispose() { _ports.dispose(); _bodyLimit.dispose(); super.dispose(); }
 
-  Widget _field(TextEditingController controller, String label, {String? footer, String? hint, bool multiline = true}) => generateSection(
-    title: context.tr(label), footer: footer == null ? null : context.tr(footer),
+  Widget _field(TextEditingController controller, String label, {String? hint, bool multiline = true}) => generateSection(
+    title: context.tr(label),
     items: [DecorationListItem(title: TextField(
       key: ValueKey(label), controller: controller, minLines: multiline ? 2 : 1, maxLines: multiline ? 4 : 2,
       keyboardType: multiline ? TextInputType.multiline : TextInputType.text,
@@ -68,14 +68,10 @@ class _RequestSettingsPageState extends State<RequestSettingsPage> {
   @override Widget build(BuildContext context) {
     if (context.box.remote) return const BoxPage(title: 'Capture settings', children: [EmptyState('HTTP debugging is only available for the local service')]);
     return BoxEditGuard(dirty: _dirty, busy: _busy, child: FormPage(title: 'Capture settings', saving: _busy, error: _error, onSave: _save, children: [
-      ListFooter(text: context.tr('Saved on this device. Capture stops when the local service restarts.')),
-      generateSection(items: [ListItem.open(leading: const GlyphIcon(AppGlyphs.lock), title: const Text('MITM'),
-        subtitle: Text(context.tr('HTTPS and TLS/TCP decryption use the selected profile.')), widget: const MitmPage())]),
+      generateSection(items: [ListItem.open(leading: const GlyphIcon(AppGlyphs.lock), title: const Text('MITM'), widget: const MitmPage())]),
       generateSection(items: [ListItem.toggle(title: Text(context.tr('Extract TLS/QUIC domains')), value: _extract,
-        subtitle: Text(context.tr('Collect visible TLS/QUIC hostnames through the local service. These records contain names only.')),
         onChanged: (value) => setState(() { _extract = value; _dirty = true; })),
         ListItem.toggle(key: const ValueKey('capture-raw-tcp'), title: Text(context.tr('Record raw TCP')), value: _rawTCP,
-          subtitle: Text(context.tr('Save non-HTTP TCP bytes in both directions. TLS traffic uses the profile decryption settings.')),
           onChanged: (value) => setState(() { _rawTCP = value; _dirty = true; })),
       ]),
       generateSection(title: context.tr('Filters and storage'), items: [
@@ -89,8 +85,7 @@ class _RequestSettingsPageState extends State<RequestSettingsPage> {
           onChanged: (value) => setState(() { _completeBodies = value; _dirty = true; })),
       ]),
       if (!_completeBodies) _field(_bodyLimit, 'Body limit per message (bytes)', multiline: false),
-      _field(_ports, 'Capture ports', hint: '80, 443, 8080, 8443', multiline: false,
-        footer: 'Records stay until you clear them. Body limits affect saved content only. Port filters use the connection destination.'),
+      _field(_ports, 'Capture ports', hint: '80, 443, 8080, 8443', multiline: false),
     ]));
   }
 }
@@ -123,7 +118,6 @@ class _CaptureAppsPageState extends State<CaptureAppsPage> {
       return ListView.builder(padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 24 + context.bottomInset),
         itemCount: visible.length + 1, itemBuilder: (context, index) {
           if (index == 0) return Column(children: [
-            Padding(padding: const EdgeInsets.all(12), child: Text(context.tr('An empty selection captures all applications routed through the local service. Unknown owners do not match a selected application. Applications sharing a UID share the same filter.'))),
             if (snapshot.hasError) ErrorState(snapshot.error!, retry: () => setState(() => _apps = context.box.call('apps.list', {'system': true, 'refresh': true}).then(rows))),
             if (!snapshot.hasData && !snapshot.hasError) const Center(child: ActivityIndicator()),
           ]);

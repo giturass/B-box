@@ -252,7 +252,7 @@ class _WebDAVFormState extends State<WebDAVForm> {
     final issue = _attempted ? _issue() : null;
     return BoxEditGuard(dirty: _dirty, busy: _saving, child: FormPage(title: 'WebDAV configuration', onSave: _save,
       saving: _saving, error: _error ?? (issue == null ? null : context.tr(issue)), children: [
-        generateSection(footer: context.tr('Enter the WebDAV directory URL. Backups are stored in its B-box folder.'), items: [
+        generateSection(items: [
           FormRow(title: context.tr('Address'), invalid: issue == 'Enter a WebDAV HTTP or HTTPS directory address',
             trailing: FormRowTextField(controller: _uri, hintText: context.tr('Required'), keyboardType: TextInputType.url,
               textInputAction: TextInputAction.next, autocorrect: false, enableSuggestions: false,

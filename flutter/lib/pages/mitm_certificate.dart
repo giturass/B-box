@@ -83,11 +83,9 @@ class _MitmCertificatePageState extends State<MitmCertificatePage> with WidgetsB
     return BoxPage(title: 'MITM certificate', loading: _busy, actions: [
       IconButtonData(glyph: AppGlyphs.refresh, tooltip: context.tr('Refresh trust'), onPressed: _busy ? null : _refresh),
     ], children: [
-      ListFooter(last: true, text: context.tr('HTTPS decryption requires the target app to trust this CA. Apps with certificate pinning or their own trust store may reject it; remove those domains from the MITM domain list.')),
       if (_error != null) ErrorState(_error!, retry: _refresh),
       if (_state != null) generateSection(title: context.tr('Certificate'), items: [
-        ListItem(title: Text(context.tr(exists ? trust : 'No MITM certificate')),
-          subtitle: Text(context.tr('Trust status describes this app process. It does not prove that every target app trusts the CA.'))),
+        ListItem(title: Text(context.tr(exists ? trust : 'No MITM certificate'))),
         if (exists) ...[
           DetailRow.text(title: context.tr('Subject'), value: _state!['subject']?.toString() ?? '—', stacked: true),
           DetailRow.text(title: 'SHA-256', value: _state!['fingerprint']?.toString() ?? '—', stacked: true),
@@ -107,7 +105,6 @@ class _MitmCertificatePageState extends State<MitmCertificatePage> with WidgetsB
           onTap: _busy || !usable ? null : () => _run('capture.ca.module')),
       ]),
       if (exists) ListFooter(last: true, text: context.tr('On Android 11 or later, export the certificate first, then choose CA certificate in Android security settings. For system trust, install the exported module with Magisk, KernelSU or APatch and reboot.')),
-      ListFooter(last: true, text: context.tr('The private signing key stays on this device. Exports contain only the public CA. Regeneration requires replacing installed certificates; remove system modules in the root manager and reboot.')),
     ]);
   }
 }

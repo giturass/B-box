@@ -320,9 +320,6 @@ class _RequestCollectionPageState extends State<RequestCollectionPage> {
           if (_items != null && filtered.isEmpty)
             EmptyState(
               searching ? 'No matching saved requests' : 'No saved requests yet',
-              message: searching
-                  ? 'Try a different keyword or folder filter'
-                  : 'Save requests from the composer or from any captured HTTP request to reuse them anytime',
               glyph: AppGlyphs.star,
               action: searching
                   ? null

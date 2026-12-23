@@ -319,7 +319,6 @@ class _EndpointProbePageState extends State<EndpointProbePage> {
               ListItem.toggle(
                 key: const ValueKey('endpoint-probe-insecure'),
                 title: Text(context.tr('Allow invalid TLS certificate')),
-                subtitle: Text(context.tr('Inspect self-signed or mismatched certificates')),
                 value: _insecure,
                 onChanged: _busy ? null : (value) => setState(() => _insecure = value),
               ),

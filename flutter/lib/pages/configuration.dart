@@ -542,7 +542,6 @@ class _RewriteLimitsEditorState extends State<_RewriteLimitsEditor> {
   @override Widget build(BuildContext context) => BoxEditGuard(dirty: _dirty, busy: _busy, child: FormPage(
     title: 'Body size limits', saving: _busy, error: _error, onSave: _save, children: [
       generateSection(
-        footer: context.tr('Maximum body bytes buffered for rewriting. Leave empty for default.'),
         items: [
           FormRow(title: context.tr('Max body bytes'), trailing: FormRowTextField(
             key: const ValueKey('rewrite-max-body'), controller: _maxBody, keyboardType: TextInputType.number,
@@ -1516,8 +1515,6 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
     if (context.box.remote) return BoxPage(title: title, children: const [EmptyState('Disconnect remote session to edit local profiles')]);
     final entries = store.items(path);
     final blocked = !store.ready || store.saving || store.loading || store.updatingRuleSets || _editing;
-    final needsStart = _ruleSetEntries && entries.any((entry) => json(entry)['type'] == 'remote') &&
-      (!store.box.running || store.box.selectedProfileId != store.profile['id']);
     return PopScope(onPopInvokedWithResult: (didPop, _) {
       if (didPop) { _visible = false; _invalidateRuns(); }
     }, child: Scaffold(title: context.tr(title), isLoading: store.saving || store.loading,
@@ -1529,13 +1526,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
       ],
       body: entries.isEmpty ? NullStatus(label: context.tr('No results'), illustration: NullStatusIllustration.profile,
         action: TonalButton(size: TonalButtonSize.bar, glyph: AppGlyphs.add, label: context.tr('Add'), onPressed: blocked ? null : () => _edit(context)))
-        : Column(children: [
-          if (needsStart)
-            Padding(padding: EdgeInsets.fromLTRB(32, context.contentTopPadding, 32, 8),
-              child: Text(context.tr('Select and start this profile to update remote rule sets.'), style: context.listCaptionStyle)),
-          Expanded(child: ListView.separated(padding: EdgeInsets.fromLTRB(16,
-            needsStart ? 8 : context.contentTopPadding,
-            16, 16 + context.bottomInset),
+        : ListView.separated(padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 16 + context.bottomInset),
             itemCount: entries.length, separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final entry = entries[index];
@@ -1590,8 +1581,7 @@ class _ConfigListPageState extends State<ConfigListPage> with WidgetsBindingObse
                 ]),
               )));
             },
-          )),
-        ]),
+          ),
     ));
   }
 }

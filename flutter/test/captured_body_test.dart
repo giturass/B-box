@@ -610,7 +610,6 @@ void main() {
     expect(_text(tester, _body), shown);
     expect(_in(_body, find.text('gRPC')), findsOneWidget);
     expect(_in(_body, find.text('JSON')), findsNothing);
-    expect(_in(_body, find.text('Field numbers are shown without a Protobuf schema.')), findsNothing);
     expect(_in(_body, find.byTooltip('Show original')), findsNothing);
     expect(harness.calls.where((call) => call.method == 'capture.body.view')
       .map((call) => json(call.arguments)['format']), ['grpc']);

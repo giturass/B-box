@@ -1007,10 +1007,6 @@ class _QuickRouteRulePageState extends State<QuickRouteRulePage> {
     final actionFooter = switch (_action) {
       RouteRuleActionType.route when widget.outbounds.isEmpty =>
         context.tr('No outbounds or endpoints are defined in this profile.'),
-      RouteRuleActionType.bypass =>
-        context.tr('Skips sing-box in auto_redirect pre-match; optional outbound is used when matched normally.'),
-      RouteRuleActionType.reject =>
-        context.tr('Drops or rejects matching connections according to sing-box reject method.'),
       _ => null,
     };
 

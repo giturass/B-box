@@ -73,9 +73,7 @@ class _MemoryDetailsState extends State<MemoryDetails> {
         tooltip: context.tr('Release memory'), onPressed: _releasing ? null : _release),
     ], children: [
       const SizedBox(height: 8), Text(context.tr('Total'), style: AppTextStyle.headline.of(context)), const SizedBox(height: 4),
-      MemorySummary(snapshot: memory), const SizedBox(height: 12),
-      Text(context.tr(memory['remote'] == true ? 'Memory reported by the remote core. Detailed accounting is unavailable.'
-        : 'App and core share one process. Core runtime memory is separated from process RSS, not added twice.'), style: context.listCaptionStyle),
+      MemorySummary(snapshot: memory),
       if (memory['remote'] != true) generateSection(title: context.tr('App'), items: [
         ListItem(title: Text(context.tr('Process RSS')), trailing: Text(bytes(memory['rss'] as num? ?? 0))),
         ListItem(title: Text(context.tr('App and shared memory')), trailing: Text(bytes(memory['app'] as num? ?? 0))),

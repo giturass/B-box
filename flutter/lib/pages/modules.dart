@@ -16,7 +16,6 @@ const _scriptRisk = 'Its scripts can read and change traffic for matching hosts,
 const _scriptsOff = 'New or changed module scripts are off. Review the source before enabling the module.';
 const _noLines = 'This module has no configuration entries.';
 const _unsupported = 'Only B-box JSON modules (.bbmd) are supported.';
-const _attachmentHelp = 'Reference local attachments with script_path or a resource using data_type: file and its file name in data.';
 typedef _PreparedModule = ({Json item, bool scriptsOff});
 const _sections = {
   'dns servers': 'DNS servers', 'dns rules': 'DNS rules', 'rule sets': 'Rule sets', 'rule': 'Routing rules',
@@ -376,7 +375,7 @@ class _ModuleEditorState extends State<_ModuleEditor> {
             decoration: InputDecoration(hintText: context.tr('Search'), suffixIcon: IconButton(icon: const GlyphIcon(AppGlyphs.arrowDown), onPressed: _nextMatch))))),
         Expanded(child: CodeEditor(controller: text, undoController: undo, readOnly: busy)),
         if ((widget.item?['url'] as String? ?? '').isEmpty) SizedBox(height: min(attachments.isEmpty ? 128.0 : 180.0, constraints.maxHeight * .3), child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12), children: [generateSection(title: context.tr('Attachments'), footer: context.tr(_attachmentHelp), items: [
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12), children: [generateSection(title: context.tr('Attachments'), items: [
             for (final name in attachments.keys) ContextMenuRegion(menuItems: busy ? null : [PopupMenuItem(danger: true,
               glyph: AppGlyphs.delete, label: context.tr('Delete'), onPressed: () => _attachment(remove: name))], child: ListItem(title: Text(name))),
             ListItem(key: const ValueKey('module-draft-add-attachment'), title: Text(context.tr('Add local file')),
@@ -455,8 +454,7 @@ class _ModuleDetailState extends State<_ModuleDetail> {
               onTap: busy ? null : () => remote ? actions.update(context, item, revision) : actions.edit(context, item, revision)),
             if (remote) ListItem(title: Text(context.tr('Edit module content')), onTap: busy ? null : () => actions.edit(context, item, revision)),
           ]),
-          if (!remote) generateSection(title: context.tr('Attachments'),
-            footer: context.tr(_attachmentHelp), items: [
+          if (!remote) generateSection(title: context.tr('Attachments'), items: [
             for (final name in json(item['attachments']).keys) ContextMenuRegion(menuItems: busy ? null : [PopupMenuItem(danger: true, glyph: AppGlyphs.delete,
               label: context.tr('Delete'), onPressed: () => _attachment(item, revision, remove: name))], child: ListItem(title: Text(name))),
             ListItem(title: Text(context.tr('Add local file')), onTap: busy ? null : () => _attachment(item, revision)),

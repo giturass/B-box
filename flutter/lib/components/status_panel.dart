@@ -987,7 +987,6 @@ class EgressDetails extends StatelessWidget {
                       ),
                   ],
           ),
-        ListFooter(text: context.tr('Detection results are for reference only.'), last: true),
       ],
     );
   }

@@ -249,10 +249,6 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
     final reader = _reader, message = reader.message, page = reader.shownPage;
     final caption = context.listCaptionStyle, subtitle = context.listSubtitleStyle;
     return [
-      if (reader.usingDerived)
-        Text(context.tr('The original body page is kept for copying and byte views.'), style: caption),
-      if (reader.view == CapturedBodyView.content && reader.showsProtobufFields)
-        Text(context.tr('Field numbers are shown without a Protobuf schema.'), style: caption),
       if (message['bodyTruncated'] == true) Text(context.tr('Captured body was truncated.'), style: subtitle),
       if (page['truncated'] == true && message['bodyTruncated'] != true)
         Text(context.tr('Body could not be fully decoded.'), style: subtitle),

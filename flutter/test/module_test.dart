@@ -22,7 +22,6 @@ const _integrationSource = r'{"format":"b-box-module","version":1,"scripts":{"ge
 const _attachmentSource = r'{"format":"b-box-module","version":1,"scripts":{"generic":[{"name":"helper","script_path":"local.js"}]}}';
 const _unsupportedSource = '[Rule]\nDOMAIN,example.test,REJECT';
 const _routeText = '{"domain":["example.test"],"action":"reject"}';
-const _attachmentHelp = 'Reference local attachments with script_path or a resource using data_type: file and its file name in data.';
 const _fullSource = r'''{
   "format": "b-box-module",
   "version": 1,
@@ -96,8 +95,7 @@ class _ModuleDetailReference extends StatelessWidget {
         const ListItem(title: SelectableText('Test module'), minVerticalPadding: 12)]),
       generateSection(items: [const ListItem(title: Text('Source'), subtitle: Text('Local')),
         ListItem(title: const Text('Last updated'), trailing: Text('', style: context.listCaptionStyle)), ListItem(title: const Text('Edit'), onTap: () {})]),
-      generateSection(title: 'Attachments', items: [ListItem(title: const Text('Add local file'), onTap: () {})],
-        footer: _attachmentHelp),
+      generateSection(title: 'Attachments', items: [ListItem(title: const Text('Add local file'), onTap: () {})]),
       generateSection(title: 'Configuration entries', items: [ListItem.open(title: const Text('Routing rules'), subtitle: const Text('1 item'), widget: const _ModuleLinesReference())]),
     ])));
 }
