@@ -156,11 +156,24 @@ $ curl 'https://api.example.com/v1/users?active=1' \
     });
   });
 
-  testWidgets('RequestsPage opens Composer, imports cURL, validates URL, and sends via capture.compose', (tester) async {
+  testWidgets('RequestsPage hides Compose request toolbar action', (tester) async {
     await mount(tester);
     await open(tester, const RequestsPage());
 
-    await tester.tap(find.byTooltip('Compose request').last);
+    expect(find.byTooltip('Compose request'), findsNothing);
+    final scaffold = tester.widget<Scaffold>(
+      find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first,
+    );
+    expect(scaffold.iconActions.any((action) => action.tooltip == 'Compose request'), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('RequestComposerPage imports cURL, validates URL, and sends via capture.compose', (tester) async {
+    await mount(tester);
+    final result = openPage<String>(
+      tester.element(find.byType(HomePage, skipOffstage: false)),
+      const RequestComposerPage(),
+    );
     await tester.pumpAndSettle();
     expect(find.byType(RequestComposerPage), findsOneWidget);
 
@@ -189,7 +202,7 @@ $ curl 'https://api.example.com/v1/users?active=1' \
     expect(fieldText(tester, 'compose-headers'), 'Content-Type: application/json');
     expect(fieldText(tester, 'compose-body'), '{"hello":"world"}');
 
-    // Send calls capture.compose and opens RequestDetailPage for the returned ID.
+    // Send calls capture.compose and pops with the returned record ID.
     await tester.tap(find.byTooltip('Send').last);
     await tester.pumpAndSettle();
 
@@ -199,7 +212,8 @@ $ curl 'https://api.example.com/v1/users?active=1' \
     expect(options['url'], 'https://api.example.com/v1/items');
     expect(options['headers'], [{'name': 'Content-Type', 'value': 'application/json'}]);
     expect(options['body'], base64.encode(utf8.encode('{"hello":"world"}')));
-    expect(find.byType(RequestDetailPage), findsOneWidget);
+    expect(await result, 'composed-1');
+    expect(find.byType(RequestComposerPage), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

@@ -204,13 +204,26 @@ void main() {
     expect(find.text('Profile HTTP rewriting is active'), findsNothing);
     expect(find.text('Capture stopped'), findsNothing);
     expect(find.text('Capturing new requests and streams'), findsNothing);
+    expect(find.byTooltip('Compose request'), findsNothing);
+    final scaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first);
+    expect(scaffold.iconActions.any((action) => action.tooltip == 'Compose request'), isFalse);
+    expect(
+      scaffold.menuItems.map((item) => item.label),
+      ['Sort', 'Close all connections', 'Capture settings', 'Breakpoints', 'Export HAR', 'Clear captured requests'],
+    );
     expect(tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('capture-toggle')), matching: find.byType(Switch))).value, isFalse);
     await tester.tap(find.byTooltip('More').last);
     await tester.pumpAndSettle();
     expect(find.text('MITM'), findsNothing);
     expect(find.text('Capture logs'), findsNothing);
-    expect(find.text('Export HAR'), findsNothing);
-    Navigator.pop(tester.element(find.text('Clear captured requests').last));
+    expect(find.text('Tools'), findsNothing);
+    expect(find.text('Saved requests'), findsNothing);
+    expect(find.text('Traffic analytics'), findsNothing);
+    expect(find.text('Network throttling'), findsNothing);
+    expect(find.text('Codec workbench'), findsNothing);
+    expect(find.text('Import HAR'), findsNothing);
+    expect(find.text('Export HAR'), findsOneWidget);
+    Navigator.pop(tester.element(find.text('Export HAR').last));
     await tester.pumpAndSettle();
     expect(calls.where((call) => call.method == 'capture.start'), isEmpty);
     await capture(tester, 'requests-recording-off');
@@ -367,8 +380,7 @@ void main() {
     expect(find.text('https://history.test'), findsOneWidget);
     expect(find.text('/record-300'), findsOneWidget);
     tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first)
-      .menuItems.singleWhere((item) => item.label == 'Tools')
-      .subItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
+      .menuItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
     await tester.pumpAndSettle();
     expect(json(json(calls.lastWhere((call) => call.method == 'capture.export').arguments)['selection'])['query'], 'record-300');
   });
@@ -381,8 +393,7 @@ void main() {
     final scaffold = tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first);
     scaffold.searchState!.onSearch('api.test'); await tester.pumpAndSettle();
     tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first)
-      .menuItems.singleWhere((item) => item.label == 'Tools')
-      .subItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
+      .menuItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
     await tester.pumpAndSettle();
     final exports = calls.where((call) => call.method == 'capture.export').map((call) => json(call.arguments)).toList();
     expect(exports.single, {'format': 'har', 'selection': {'query': 'api.test', 'filter': 'All', 'sort': 'Created', 'parents': {}}});
@@ -424,8 +435,7 @@ void main() {
     expect(find.text('/two'), findsOneWidget);
     expect(find.text('udp.test:123'), findsOneWidget);
     tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first)
-      .menuItems.singleWhere((item) => item.label == 'Tools')
-      .subItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
+      .menuItems.singleWhere((item) => item.label == 'Export HAR').onPressed!();
     await tester.pumpAndSettle();
     expect(json(json(calls.lastWhere((call) => call.method == 'capture.export').arguments)['selection'])['filter'], 'Active');
     await tester.tap(find.text('Capture requests')); await tester.pumpAndSettle();
@@ -1586,8 +1596,6 @@ void main() {
     await tester.ensureVisible(filtersButton);
     await tester.tap(filtersButton);
     await tester.pumpAndSettle();
-    expect(find.textContaining('You can also type'), findsNothing);
-    expect(find.text('Match'), findsOneWidget);
     final formScrollable = find.descendant(of: find.byType(FormPage), matching: find.byType(Scrollable)).first;
     Future<void> tapInForm(String key) async {
       final target = find.byKey(ValueKey(key));
@@ -1600,9 +1608,12 @@ void main() {
     await tapInForm('filter-status-5xx');
     await tapInForm('filter-type-json');
     await tapInForm('filter-min-ms-500');
+    await tester.scrollUntilVisible(find.text('Match'), 160, scrollable: formScrollable);
+    expect(find.text('Match'), findsOneWidget);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('filter-header')), 160, scrollable: formScrollable);
     await tester.enterText(find.byKey(const ValueKey('filter-header')), 'authorization');
     await tester.scrollUntilVisible(find.byKey(const ValueKey('filter-body')), 160, scrollable: formScrollable);
+    expect(find.textContaining('You can also type'), findsNothing);
     await tester.enterText(find.byKey(const ValueKey('filter-body')), 'bad gateway');
     await tester.tap(find.byTooltip('Save').last);
     await tester.pumpAndSettle();

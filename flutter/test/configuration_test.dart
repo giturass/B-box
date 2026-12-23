@@ -650,9 +650,14 @@ void main() {
     expect(find.text('Last updated'), findsOneWidget);
     expect(find.text('Network'), findsNothing);
     final detailsScroll = find.descendant(of: find.byType(ProfileDetailsPage), matching: find.byType(Scrollable)).first;
+    final detailsListItem = find.descendant(
+      of: find.byType(ProfileDetailsPage),
+      matching: find.byWidgetPredicate((widget) => widget is ListItem),
+    );
     for (final label in ['NTP', 'Certificate', 'Certificate providers', 'HTTP clients', 'Network namespaces', 'Inbounds', 'Outbounds', 'Endpoints', 'Services', 'Modules']) {
-      await tester.scrollUntilVisible(find.text(label), 200, scrollable: detailsScroll);
-      expect(find.text(label), findsOneWidget);
+      final item = find.descendant(of: detailsListItem, matching: find.text(label));
+      await tester.scrollUntilVisible(item, 200, scrollable: detailsScroll);
+      expect(item, findsOneWidget);
     }
     expect(find.text('2 items'), findsNothing);
     tester.element(find.byType(ProfileDetailsPage)).safeNestedPop();

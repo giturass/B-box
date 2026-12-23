@@ -21,9 +21,7 @@ import 'breakpoints.dart';
 import 'codec_tools.dart';
 import 'dns_lookup.dart';
 import 'endpoint_probe.dart';
-import 'request_analytics.dart';
 import 'request_collection.dart';
-import 'request_composer.dart';
 import 'request_diff.dart';
 import 'request_throttle.dart';
 import 'request_replay.dart';
@@ -129,16 +127,6 @@ class _RequestsPageState extends State<RequestsPage> {
     if (mounted) setState(() => _revision++);
   }
 
-  Future<void> _analytics(_Activity view) async {
-    if (view.box.remote || view.session != view.box.sessionRevision) return;
-    await openPage(context, RequestAnalyticsPage(
-      query: view.query,
-      filter: view.filter,
-      parents: _parents(view.box, view.query),
-    ));
-    if (mounted) setState(() => _revision++);
-  }
-
   Future<void> _settings() async {
     final box = context.box, session = context.box.sessionRevision;
     setState(() => _busy = true);
@@ -158,41 +146,9 @@ class _RequestsPageState extends State<RequestsPage> {
     }});
   }
 
-  Future<void> _importHar(_Activity view) async {
-    final box = view.box;
-    if (box.remote || view.session != box.sessionRevision) return;
-    setState(() => _busy = true);
-    try {
-      final raw = await box.call('capture.import.har');
-      if (raw == null || !mounted || box.remote || view.session != box.sessionRevision) return;
-      final result = json(raw);
-      final imported = (result['imported'] as num?)?.toInt() ?? 0;
-      final skipped = (result['skipped'] as num?)?.toInt() ?? 0;
-      final template = skipped > 0
-          ? context.tr('Imported {count} requests ({skipped} skipped)')
-          : context.tr('Imported {count} requests');
-      box.messages.add(template.replaceAll('{count}', '$imported').replaceAll('{skipped}', '$skipped'));
-    } catch (error) {
-      if (mounted) box.messages.add(BoxController.describe(error));
-    } finally {
-      if (mounted) setState(() { _busy = false; _revision++; });
-    }
-  }
-
   Future<void> _clearCaptures(_Activity view) async {
     if (await confirm(context, 'Clear captured requests?', action: 'Clear') &&
         mounted && !view.box.remote && view.session == view.box.sessionRevision) await _act('capture.clear');
-  }
-
-  Future<void> _compose() async {
-    final box = context.box;
-    if (box.remote) return;
-    final session = box.sessionRevision;
-    final id = await openPage<String>(context, const RequestComposerPage());
-    if (id != null && mounted && !box.remote && session == box.sessionRevision) {
-      setState(() => _revision++);
-      openPage(context, RequestDetailPage(id: id));
-    }
   }
 
   @override Widget build(BuildContext context) {
@@ -224,7 +180,6 @@ class _RequestsPageState extends State<RequestsPage> {
       searchState: AppBarSearchState(onSearch: (query) => _restart(() => _query = query)),
       iconActions: [
         if (refresh != null) IconButtonData(glyph: AppGlyphs.refresh, tooltip: context.tr('Refresh'), onPressed: refresh),
-        if (!view.box.remote) IconButtonData(glyph: AppGlyphs.compose, tooltip: context.tr('Compose request'), onPressed: _compose),
       ],
       menuItems: _menuItems(context, view),
       body: Builder(builder: (context) {
@@ -278,25 +233,8 @@ class _RequestsPageState extends State<RequestsPage> {
       PopupMenuItem(glyph: AppGlyphs.sliders, label: context.tr('Capture settings'),
         onPressed: _busy || view.capturing || !view.loaded ? null : _settings),
       PopupMenuItem(glyph: AppGlyphs.playPause(1), label: context.tr('Breakpoints'), onPressed: _breakpoints),
-      PopupMenuItem(glyph: AppGlyphs.tools, label: context.tr('Tools'), subItems: [
-        PopupMenuItem(glyph: AppGlyphs.star, label: context.tr('Saved requests'),
-          onPressed: _busy ? null : () => openPage(context, RequestCollectionPage(
-            onOpenRecord: (ctx, recordId) {
-              if (!view.box.remote && view.session == view.box.sessionRevision) {
-                openPage(ctx, RequestDetailPage(id: recordId));
-              }
-            },
-          ))),
-        PopupMenuItem(glyph: AppGlyphs.info, label: context.tr('Traffic analytics'),
-          onPressed: _busy || !view.loaded ? null : () => _analytics(view)),
-        PopupMenuItem(glyph: AppGlyphs.speed, label: context.tr('Network throttling'), onPressed: _throttle),
-        PopupMenuItem(glyph: AppGlyphs.code, label: context.tr('Codec workbench'),
-          onPressed: () => openPage(context, const CodecToolsPage())),
-        PopupMenuItem(glyph: AppGlyphs.importFile, label: context.tr('Import HAR'),
-          onPressed: _busy ? null : () => _importHar(view)),
-        PopupMenuItem(glyph: AppGlyphs.arrowDown, label: context.tr('Export HAR'),
-          onPressed: _busy || (view.page['harCount'] as num? ?? 0) == 0 ? null : () => _exportHar(view)),
-      ]),
+      PopupMenuItem(glyph: AppGlyphs.arrowDown, label: context.tr('Export HAR'),
+        onPressed: _busy || (view.page['harCount'] as num? ?? 0) == 0 ? null : () => _exportHar(view)),
       PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Clear captured requests'),
         onPressed: _busy || !view.loaded ? null : () => _clearCaptures(view)),
     ],
