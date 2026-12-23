@@ -202,7 +202,9 @@ void main() {
     snapshot['state'] = {'active': false, 'rewriteActive': true, 'rewriteRules': 3};
     await open(tester, const RequestsPage());
     expect(find.text('Profile HTTP rewriting is active'), findsNothing);
-    expect(find.text('Capture stopped'), findsOneWidget);
+    expect(find.text('Capture stopped'), findsNothing);
+    expect(find.text('Capturing new requests and streams'), findsNothing);
+    expect(tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('capture-toggle')), matching: find.byType(Switch))).value, isFalse);
     await tester.tap(find.byTooltip('More').last);
     await tester.pumpAndSettle();
     expect(find.text('MITM'), findsNothing);
@@ -427,7 +429,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(json(json(calls.lastWhere((call) => call.method == 'capture.export').arguments)['selection'])['filter'], 'Active');
     await tester.tap(find.text('Capture requests')); await tester.pumpAndSettle();
-    expect(find.text('Capture stopped'), findsOneWidget);
+    expect(tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('capture-toggle')), matching: find.byType(Switch))).value, isFalse);
     expect(find.text('api.test:443'), findsOneWidget, reason: 'The keep-alive socket remains active when recording stops.');
     await tester.tap(find.byTooltip('More').last); await tester.pumpAndSettle();
     await tester.tap(find.text('Clear captured requests').last); await tester.pumpAndSettle();
@@ -527,7 +529,7 @@ void main() {
     Scaffold scaffold() => tester.widget<Scaffold>(find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scaffold)).first);
     scaffold().searchState!.onSearch('match');
     await tester.pumpAndSettle();
-    expect(find.text('Capture stopped'), findsOneWidget);
+    expect(tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('capture-toggle')), matching: find.byType(Switch))).value, isFalse);
     expect(find.text('https://match-0.test'), findsOneWidget);
     final scrollable = find.descendant(of: find.byType(RequestsPage), matching: find.byType(Scrollable)).first;
     await tester.scrollUntilVisible(find.text('Show more'), 600, scrollable: scrollable);
@@ -626,11 +628,15 @@ void main() {
     await tester.tap(find.text('Capture requests'));
     await tester.pump();
     expect(calls.where((call) => call.method == 'capture.start'), hasLength(1));
-    expect(find.text('Capture stopped'), findsOneWidget);
+    expect(tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('capture-toggle')), matching: find.byType(Switch))).value, isFalse);
     snapshot['state'] = {'active': true};
     started.complete(null);
     await tester.pumpAndSettle();
-    expect(find.text('Capturing new requests and streams'), findsOneWidget);
+    expect(tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('capture-toggle')), matching: find.byType(Switch))).value, isTrue);
+    expect(find.text('Capturing new requests and streams'), findsNothing);
+    expect(find.text('Capture stopped'), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('capture-toggle')),
+      matching: find.byWidgetPredicate((w) => w is SizedBox && w.width == 8 && w.height == 8)), findsNothing);
     snapshot['state'] = {'active': false};
     events.add({'type': 'dashboard', 'value': {'status': 'Stopped'}});
     await tester.pumpAndSettle();
@@ -1580,6 +1586,8 @@ void main() {
     await tester.ensureVisible(filtersButton);
     await tester.tap(filtersButton);
     await tester.pumpAndSettle();
+    expect(find.textContaining('You can also type'), findsNothing);
+    expect(find.text('Match'), findsOneWidget);
     final formScrollable = find.descendant(of: find.byType(FormPage), matching: find.byType(Scrollable)).first;
     Future<void> tapInForm(String key) async {
       final target = find.byKey(ValueKey(key));
@@ -1865,7 +1873,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('connection and request cards place app info on its own wrapping line below the route', (tester) async {
+  testWidgets('connection and request cards place app info on its own single line with ellipsis below the route', (tester) async {
     await mount(tester);
     final longPackages = ['com.example.very.long.package.one', 'com.example.very.long.package.two'];
     final expectedPackageText = longPackages.join(', ');
@@ -1911,7 +1919,8 @@ void main() {
     expect(tester.getRect(appTexts.at(1)).top, greaterThanOrEqualTo(tester.getRect(connRoute).bottom));
     for (var i = 0; i < 2; i++) {
       final widget = tester.widget<Text>(appTexts.at(i));
-      expect(widget.maxLines, isNull);
+      expect(widget.maxLines, 1);
+      expect(widget.overflow, TextOverflow.ellipsis);
     }
     expect(tester.takeException(), isNull);
   });

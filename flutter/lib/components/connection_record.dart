@@ -77,12 +77,12 @@ class ConnectionRecord extends StatelessWidget {
         ),
         if (sourceText.isNotEmpty && sourceText != '—')
           if (packages.isNotEmpty)
-            Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
-              Padding(padding: const EdgeInsets.only(top: 2), child: GlyphIcon(AppGlyphs.appsList, size: 12, color: colors.onSurfaceVariant)),
-              Expanded(child: Text(sourceText, style: styles.secondary)),
+            Row(spacing: 5, children: [
+              GlyphIcon(AppGlyphs.appsList, size: 12, color: colors.onSurfaceVariant),
+              Expanded(child: Text(sourceText, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.secondary)),
             ])
           else
-            Text(sourceText, style: styles.secondary),
+            Text(sourceText, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.secondary),
         Wrap(spacing: 14, runSpacing: 4, children: [
           for (final upload in [true, false]) _trafficItem(context, c, upload: upload, closed: closed, styles: styles),
         ]),

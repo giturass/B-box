@@ -246,6 +246,7 @@ class _McpServerPageState extends State<McpServerPage> {
             ),
             ListItem.input(
               key: const ValueKey('mcp-port'),
+              leading: const GlyphIcon(AppGlyphs.sliders),
               title: Text(context.tr('Port')),
               dialogTitle: context.tr('Port'),
               value: '$port',
@@ -263,6 +264,7 @@ class _McpServerPageState extends State<McpServerPage> {
             ),
             ListItem(
               key: const ValueKey('mcp-sessions'),
+              leading: const GlyphIcon(AppGlyphs.connections),
               title: Text(context.tr('Active sessions')),
               trailing: Text('$activeSessions'),
             ),

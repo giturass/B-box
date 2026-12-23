@@ -257,8 +257,6 @@ const _zh = <String, String>{
   "Original URL": "原始 URL",
   "Connections and requests": "连接与请求",
   "Capture requests": "抓取请求",
-  "Capturing new requests and streams": "正在抓取新请求和数据流",
-  "Capture stopped": "抓包已停止",
   "Capture settings": "抓包设置",
   "Export HAR": "导出 HAR",
   "Clear captured requests": "清空抓取记录",

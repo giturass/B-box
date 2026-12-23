@@ -460,7 +460,6 @@ class _RequestsPageState extends State<RequestsPage> {
     final state = json(view.snapshot?['state']);
     final rules = state['breakpointRules'] as num? ?? 0, paused = state['pausedMessages'] as num? ?? 0;
     final throttleActive = state['throttleActive'] == true;
-    final statusLabel = context.tr(capturing ? 'Capturing new requests and streams' : 'Capture stopped');
     final captureSummary = view.loaded
         ? '${page['capturedTotal'] ?? 0} ${context.tr('Captured')} · ${bytes(page['storedBytes'] as num? ?? 0)}'
         : null;
@@ -470,28 +469,10 @@ class _RequestsPageState extends State<RequestsPage> {
         child: generateGroup([
           ListItem.toggle(
             key: const ValueKey('capture-toggle'),
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                if (capturing)
-                  DecoratedBox(
-                    decoration: BoxDecoration(color: colors.errorFill, shape: BoxShape.circle),
-                    child: const SizedBox.square(dimension: 8),
-                  ),
-                Flexible(child: Text(context.tr('Capture requests'))),
-              ],
-            ),
+            title: Text(context.tr('Capture requests')),
             subtitle: captureSummary == null
-                ? Text(statusLabel)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 2,
-                    children: [
-                      Text(statusLabel),
-                      Text(captureSummary, style: context.listCaptionStyle.toTabular),
-                    ],
-                  ),
+                ? null
+                : Text(captureSummary, style: context.listCaptionStyle.toTabular),
             value: capturing,
             onChanged: canToggle ? (_) => _act(capturing ? 'capture.stop' : 'capture.start') : null,
           ),
@@ -846,9 +827,9 @@ class _RequestRecord extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
       if (packageText.isNotEmpty)
-        Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
-          Padding(padding: const EdgeInsets.only(top: 2), child: GlyphIcon(AppGlyphs.appsList, size: 12, color: colors.onSurfaceVariant)),
-          Expanded(child: Text(packageText, style: styles.secondary)),
+        Row(spacing: 5, children: [
+          GlyphIcon(AppGlyphs.appsList, size: 12, color: colors.onSurfaceVariant),
+          Expanded(child: Text(packageText, maxLines: 1, overflow: TextOverflow.ellipsis, style: styles.secondary)),
         ]),
       if (error.isNotEmpty)
         Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
@@ -2758,10 +2739,10 @@ class _RequestFiltersPageState extends State<_RequestFiltersPage> {
 
   void _apply() => context.safeNestedPop<RequestFilters>(_current());
 
-  Widget _chipRow<T>(String title, String prefix, List<(T, String)> options, T? selected, ValueChanged<T?> onChanged) {
+  Widget _chipGroup<T>(String title, String prefix, List<(T, String)> options, T? selected, ValueChanged<T?> onChanged) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ListHeader(title: context.tr(title)),
-      Card(shape: AppShape.xl, inert: true, padding: const EdgeInsets.all(14), child: Wrap(spacing: 8, runSpacing: 8, children: [
+      Wrap(spacing: 8, runSpacing: 8, children: [
         for (final (value, label) in options)
           Chip(
             key: ValueKey('filter-$prefix-$value'),
@@ -2769,34 +2750,34 @@ class _RequestFiltersPageState extends State<_RequestFiltersPage> {
             selected: selected == value,
             onPressed: () => setState(() => onChanged(selected == value ? null : value)),
           ),
-      ])),
+      ]),
     ]);
   }
 
   @override Widget build(BuildContext context) {
     final hasAny = !_current().isEmpty;
     return FormPage(title: 'Filter requests', onSave: _apply, children: [
-      _chipRow<String>('Method', 'method', [for (final m in _methods) (m, m)], _method, (v) => _method = v),
-      _chipRow<String>('Status', 'status', _statuses, _status, (v) => _status = v),
-      _chipRow<String>('Type', 'type', _types, _type, (v) => _type = v),
-      _chipRow<int>('Slow requests', 'min-ms', _slowThresholds, _minMs, (v) => _minMs = v),
+      _chipGroup<String>('Method', 'method', [for (final m in _methods) (m, m)], _method, (v) => _method = v),
+      _chipGroup<String>('Status', 'status', _statuses, _status, (v) => _status = v),
+      _chipGroup<String>('Type', 'type', _types, _type, (v) => _type = v),
+      _chipGroup<int>('Slow requests', 'min-ms', _slowThresholds, _minMs, (v) => _minMs = v),
       generateSection(
-        footer: context.tr('You can also type method:, status:, type:, host:, header:, body:, min-ms: or -term in search.'),
+        title: context.tr('Match'),
         items: [
           FormRow(title: context.tr('Host'), trailing: FormRowTextField(
             key: const ValueKey('filter-host'), controller: _host,
-            hintText: context.tr('e.g. api.example.com'), keyboardType: TextInputType.url,
+            hintText: 'api.example.com', keyboardType: TextInputType.url,
             textInputAction: TextInputAction.next, autocorrect: false, enableSuggestions: false,
             onChanged: (_) => setState(() {}),
           )),
           FormRow(title: context.tr('Header'), trailing: FormRowTextField(
             key: const ValueKey('filter-header'), controller: _header,
-            hintText: context.tr('Name or Name: Value'), textInputAction: TextInputAction.next,
+            hintText: 'Name: Value', textInputAction: TextInputAction.next,
             autocorrect: false, enableSuggestions: false, onChanged: (_) => setState(() {}),
           )),
           FormRow(title: context.tr('Body'), trailing: FormRowTextField(
             key: const ValueKey('filter-body'), controller: _body,
-            hintText: context.tr('Text in request or response body'), textInputAction: TextInputAction.done,
+            hintText: context.tr('Text'), textInputAction: TextInputAction.done,
             autocorrect: false, enableSuggestions: false, onChanged: (_) => setState(() {}),
           )),
         ],

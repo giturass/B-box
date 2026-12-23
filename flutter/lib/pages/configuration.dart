@@ -254,7 +254,9 @@ enum ProfileConfigSection {
   certificateProviders('Certificate providers', AppGlyphs.verified),
   httpClients('HTTP clients', AppGlyphs.exchanges),
   networkNamespaces('Network namespaces', AppGlyphs.layers),
-  network('Network', AppGlyphs.key),
+  inbounds('Inbounds', AppGlyphs.devices),
+  outbounds('Outbounds', AppGlyphs.proxies),
+  endpoints('Endpoints', AppGlyphs.devices),
   routing('Routing rules', AppGlyphs.rules),
   ruleSets('Rule sets', AppGlyphs.resources),
   services('Services', AppGlyphs.computer),
@@ -266,6 +268,62 @@ enum ProfileConfigSection {
   const ProfileConfigSection(this.title, this.glyph);
   final String title;
   final Glyph glyph;
+
+  Widget page(ProfileConfigStore store) => switch (this) {
+    ProfileConfigSection.logs => LogConfigPage(store: store),
+    ProfileConfigSection.dns => DnsConfigPage(store: store),
+    ProfileConfigSection.ntp => NtpConfigPage(store: store),
+    ProfileConfigSection.certificate => CertificateConfigPage(store: store),
+    ProfileConfigSection.certificateProviders => ConfigListPage(
+      store: store,
+      title: 'Certificate providers',
+      path: const ['certificate_providers'],
+      initial: const {'type': 'acme', 'tag': 'new-certificate-provider', 'domain': []},
+    ),
+    ProfileConfigSection.httpClients => ConfigListPage(
+      store: store,
+      title: 'HTTP clients',
+      path: const ['http_clients'],
+      initial: const {'tag': 'new-http-client'},
+    ),
+    ProfileConfigSection.networkNamespaces => ConfigListPage(
+      store: store,
+      title: 'Network namespaces',
+      path: const ['network_namespaces'],
+      initial: const {'type': 'default', 'tag': 'new-netns', 'path': ''},
+    ),
+    ProfileConfigSection.inbounds => ConfigListPage(
+      store: store,
+      title: 'Inbounds',
+      path: const ['inbounds'],
+      initial: const {'type': 'socks', 'tag': 'new-socks', 'listen': '127.0.0.1', 'listen_port': 2080},
+    ),
+    ProfileConfigSection.outbounds => ConfigListPage(
+      store: store,
+      title: 'Outbounds',
+      path: const ['outbounds'],
+      initial: const {'type': 'direct', 'tag': 'new-direct'},
+    ),
+    ProfileConfigSection.endpoints => ConfigListPage(
+      store: store,
+      title: 'Endpoints',
+      path: const ['endpoints'],
+      initial: const {},
+    ),
+    ProfileConfigSection.routing => RouteConfigPage(store: store),
+    ProfileConfigSection.ruleSets => ConfigListPage(store: store, title: 'Rule sets', path: const ['route', 'rule_set'],
+      initial: const {'type': 'inline', 'tag': 'new-rules', 'rules': []}),
+    ProfileConfigSection.services => ConfigListPage(
+      store: store,
+      title: 'Services',
+      path: const ['services'],
+      initial: const {'type': 'resolved', 'tag': 'new-service', 'listen': '127.0.0.53', 'listen_port': 53},
+    ),
+    ProfileConfigSection.mitm => MitmConfigPage(store: store),
+    ProfileConfigSection.httpRewrite => HttpRewriteConfigPage(store: store),
+    ProfileConfigSection.scripts => ScriptsConfigPage(store: store),
+    ProfileConfigSection.modules => BBoxModulesPage(store: store),
+  };
 }
 
 class ProfileConfigurationPage extends StatefulWidget {
@@ -298,44 +356,7 @@ class _ProfileConfigurationPageState extends State<ProfileConfigurationPage> {
     return ListenableBuilder(listenable: store, builder: (context, _) {
       if (!store.ready) return Scaffold(title: context.tr(title),
         body: store.error == null ? const Center(child: ActivityIndicator.page()) : ErrorState(store.error!, retry: store.load));
-      return switch (widget.section) {
-        ProfileConfigSection.logs => LogConfigPage(store: store),
-        ProfileConfigSection.dns => DnsConfigPage(store: store),
-        ProfileConfigSection.ntp => NtpConfigPage(store: store),
-        ProfileConfigSection.certificate => CertificateConfigPage(store: store),
-        ProfileConfigSection.certificateProviders => ConfigListPage(
-          store: store,
-          title: 'Certificate providers',
-          path: const ['certificate_providers'],
-          initial: const {'type': 'acme', 'tag': 'new-certificate-provider', 'domain': []},
-        ),
-        ProfileConfigSection.httpClients => ConfigListPage(
-          store: store,
-          title: 'HTTP clients',
-          path: const ['http_clients'],
-          initial: const {'tag': 'new-http-client'},
-        ),
-        ProfileConfigSection.networkNamespaces => ConfigListPage(
-          store: store,
-          title: 'Network namespaces',
-          path: const ['network_namespaces'],
-          initial: const {'type': 'default', 'tag': 'new-netns', 'path': ''},
-        ),
-        ProfileConfigSection.network => NetworkConfigPage(store: store),
-        ProfileConfigSection.routing => RouteConfigPage(store: store),
-        ProfileConfigSection.ruleSets => ConfigListPage(store: store, title: 'Rule sets', path: const ['route', 'rule_set'],
-          initial: const {'type': 'inline', 'tag': 'new-rules', 'rules': []}),
-        ProfileConfigSection.services => ConfigListPage(
-          store: store,
-          title: 'Services',
-          path: const ['services'],
-          initial: const {'type': 'resolved', 'tag': 'new-service', 'listen': '127.0.0.53', 'listen_port': 53},
-        ),
-        ProfileConfigSection.mitm => MitmConfigPage(store: store),
-        ProfileConfigSection.httpRewrite => HttpRewriteConfigPage(store: store),
-        ProfileConfigSection.scripts => ScriptsConfigPage(store: store),
-        ProfileConfigSection.modules => BBoxModulesPage(store: store),
-      };
+      return widget.section.page(store);
     });
   }
 }
@@ -932,21 +953,6 @@ class RouteConfigPage extends StatelessWidget {
         onSave: (value) => store.set(const ['route'], value, expectedRevision: revision, rethrowFailure: true)))]),
     ]);
   });
-}
-
-class NetworkConfigPage extends StatelessWidget {
-  const NetworkConfigPage({super.key, required this.store});
-  final ProfileConfigStore store;
-  @override Widget build(BuildContext context) => ListenableBuilder(listenable: store, builder: (context, _) => BoxPage(title: 'Network', loading: store.saving, children: [
-    generateSection(items: [
-      ListItem.open(leading: const GlyphIcon(AppGlyphs.devices), title: Text(context.tr('Inbounds')),
-        widget: ConfigListPage(store: store, title: 'Inbounds', path: const ['inbounds'], initial: const {'type': 'socks', 'tag': 'new-socks', 'listen': '127.0.0.1', 'listen_port': 2080})),
-      ListItem.open(leading: const GlyphIcon(AppGlyphs.proxies), title: Text(context.tr('Outbounds')),
-        widget: ConfigListPage(store: store, title: 'Outbounds', path: const ['outbounds'], initial: const {'type': 'direct', 'tag': 'new-direct'})),
-      ListItem.open(leading: const GlyphIcon(AppGlyphs.devices), title: Text(context.tr('Endpoints')),
-        widget: ConfigListPage(store: store, title: 'Endpoints', path: const ['endpoints'], initial: const {})),
-    ]),
-  ]));
 }
 
 class LogConfigPage extends StatelessWidget {

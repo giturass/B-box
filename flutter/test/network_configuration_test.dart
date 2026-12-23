@@ -26,9 +26,9 @@ Json _config({List<Json> outbounds = const [_outbound, _group],
 };
 
 const _sections = [
-  (title: 'Outbounds', path: 'outbounds', tag: 'old-outbound', entry: _outbound,
+  (title: 'Outbounds', section: ProfileConfigSection.outbounds, path: 'outbounds', tag: 'old-outbound', entry: _outbound,
     renamed: <String, dynamic>{'type': 'direct', 'tag': 'renamed-outbound'}, remaining: 'choice'),
-  (title: 'Endpoints', path: 'endpoints', tag: 'old-endpoint', entry: _endpoint,
+  (title: 'Endpoints', section: ProfileConfigSection.endpoints, path: 'endpoints', tag: 'old-endpoint', entry: _endpoint,
     renamed: <String, dynamic>{'type': 'tailscale', 'tag': 'renamed-endpoint'}, remaining: 'other-endpoint'),
 ];
 
@@ -114,17 +114,12 @@ Future<_NetworkHarness> _mount(WidgetTester tester, {Json? config,
     await harness.events.close();
     messenger.setMockMethodCallHandler(channel, null);
   });
-  openPage(tester.element(find.byType(HomePage)), NetworkConfigPage(store: harness.store));
-  await tester.pumpAndSettle();
   expect(harness.box.selectedProfileId, 8);
   return harness;
 }
 
-Future<void> _openList(WidgetTester tester, String title) async {
-  final row = find.descendant(of: find.byType(NetworkConfigPage), matching: find.text(title));
-  await tester.ensureVisible(row);
-  await tester.pumpAndSettle();
-  await tester.tap(row.hitTestable());
+Future<void> _openList(WidgetTester tester, _NetworkHarness harness, ProfileConfigSection section) async {
+  openPage(tester.element(find.byType(HomePage)), section.page(harness.store));
   await tester.pumpAndSettle();
   expect(find.byType(ConfigListPage), findsOneWidget);
 }
@@ -207,7 +202,7 @@ void main() {
         if (call.method == 'profiles.removeNode') return harness.response(removed, 'revision-3', removedStats);
         return null;
       });
-      await _openList(tester, section.title);
+      await _openList(tester, harness, section.section);
       await _edit(tester, section.renamed);
       await _save(tester);
       expect(harness.mutations.map((call) => call.method), ['profiles.setNode']);
@@ -246,7 +241,7 @@ void main() {
         if (call.method == 'profiles.removeNode') throw PlatformException(code: 'config', message: failure);
         return null;
       });
-      await _openList(tester, section.title);
+      await _openList(tester, harness, section.section);
       await _edit(tester, section.renamed);
       await _save(tester);
       expect(harness.mutations.map((call) => call.method), ['profiles.setNode']);
@@ -277,7 +272,7 @@ void main() {
 
     testWidgets('${section.title} stale menu edit cannot target an item shifted into its old index', (tester) async {
       final harness = await _mount(tester);
-      await _openList(tester, section.title);
+      await _openList(tester, harness, section.section);
       final menu = tester.widget<ContextMenuRegion>(find.byKey(const ValueKey('config-entry-0'))).menuItems!;
       final staleEdit = menu.singleWhere((item) => item.label == 'Edit').onPressed!;
       harness.response(_removedConfig(section.path), 'reloaded', {'groups': 1});
@@ -294,7 +289,7 @@ void main() {
 
     testWidgets('${section.title} reload during deletion confirmation prevents submitting an outdated delete', (tester) async {
       final harness = await _mount(tester);
-      await _openList(tester, section.title);
+      await _openList(tester, harness, section.section);
       await _requestDelete(tester);
       final latest = _removedConfig(section.path);
       harness.response(latest, 'reloaded', {'groups': 1});
@@ -311,7 +306,7 @@ void main() {
 
     testWidgets('${section.title} reload after opening an editor rejects its captured revision and preserves the draft', (tester) async {
       final harness = await _mount(tester);
-      await _openList(tester, section.title);
+      await _openList(tester, harness, section.section);
       await _edit(tester, section.renamed);
       final latest = _removedConfig(section.path);
       harness.response(latest, 'reloaded', {'groups': 1});
@@ -339,7 +334,7 @@ void main() {
         expected[section.path] = entries;
         final harness = await _mount(tester, config: original, handler: (call, harness) async =>
           call.method == 'profiles.write' ? harness.response(expected, 'revision-2', {'groups': 1}) : null);
-        await _openList(tester, section.title);
+        await _openList(tester, harness, section.section);
         if (mode == 'new') {
           await tester.tap(find.byTooltip('Add').last.hitTestable());
           await tester.pumpAndSettle();
@@ -365,7 +360,7 @@ void main() {
       final expected = _unreferencedConfig(section.path, []);
       final harness = await _mount(tester, config: original, handler: (call, harness) async =>
         call.method == 'profiles.write' ? harness.response(expected, 'revision-2', {'groups': 1}) : null);
-      await _openList(tester, section.title);
+      await _openList(tester, harness, section.section);
       await _requestDelete(tester);
       await _confirmDelete(tester);
       expect(harness.mutations.map((call) => call.method), ['profiles.write']);

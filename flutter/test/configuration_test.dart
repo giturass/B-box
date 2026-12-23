@@ -624,7 +624,7 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    // ProfileDetailsPage exposes all six added sing-box sections.
+    // ProfileDetailsPage exposes top-level sing-box sections including inbounds, outbounds, and endpoints.
     expect(
       ProfileConfigSection.values,
       containsAllInOrder([
@@ -635,7 +635,9 @@ void main() {
         ProfileConfigSection.certificateProviders,
         ProfileConfigSection.httpClients,
         ProfileConfigSection.networkNamespaces,
-        ProfileConfigSection.network,
+        ProfileConfigSection.inbounds,
+        ProfileConfigSection.outbounds,
+        ProfileConfigSection.endpoints,
         ProfileConfigSection.routing,
         ProfileConfigSection.ruleSets,
         ProfileConfigSection.services,
@@ -645,8 +647,10 @@ void main() {
     );
     openForm(tester.element(find.byType(HomePage)), const ProfileDetailsPage(profile: {'id': 7, 'name': 'Profile', 'remote': false}));
     await tester.pumpAndSettle();
+    expect(find.text('Last updated'), findsOneWidget);
+    expect(find.text('Network'), findsNothing);
     final detailsScroll = find.descendant(of: find.byType(ProfileDetailsPage), matching: find.byType(Scrollable)).first;
-    for (final label in ['NTP', 'Certificate', 'Certificate providers', 'HTTP clients', 'Network namespaces', 'Services', 'Modules']) {
+    for (final label in ['NTP', 'Certificate', 'Certificate providers', 'HTTP clients', 'Network namespaces', 'Inbounds', 'Outbounds', 'Endpoints', 'Services', 'Modules']) {
       await tester.scrollUntilVisible(find.text(label), 200, scrollable: detailsScroll);
       expect(find.text(label), findsOneWidget);
     }

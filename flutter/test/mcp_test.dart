@@ -139,6 +139,8 @@ void main() {
     expect(find.byType(McpServerPage), findsOneWidget);
     expect(find.text('http://127.0.0.1:19080/mcp'), findsOneWidget);
     expect(find.text('bbox_mcp_••••••••abcd'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('mcp-port')), matching: find.byType(GlyphIcon)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('mcp-sessions')), matching: find.byType(GlyphIcon)), findsOneWidget);
 
     Future<void> scrollTo(Finder finder) async {
       final scrollable = find.descendant(of: find.byType(McpServerPage), matching: find.byType(Scrollable)).first;
