@@ -367,6 +367,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('about page shows UI row with prism_ui version', (tester) async {
+    final fixture = await _mount(tester);
+    await tester.scrollUntilVisible(find.text('UI'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('UI'), findsOneWidget);
+    expect(find.text('prism_ui 0.1.3'), findsOneWidget);
+    expect(find.text('FlClash interface'), findsNothing);
+    await tester.tap(find.text('UI'));
+    await tester.pumpAndSettle();
+    expect(json(fixture.calls.lastWhere((call) => call.method == 'url.open').arguments), {
+      'url': 'https://github.com/chen08209/prism_ui',
+    });
+    expect(tester.takeException(), isNull);
+  });
+
   for (final locale in [const Locale('en'), const Locale('zh', 'CN')]) {
     testWidgets('update dialog keeps progress and controls reachable on a narrow phone in $locale', (tester) async {
       await _narrowStates(tester, locale);

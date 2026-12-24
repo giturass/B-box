@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
 
+import '../components/diagnostic_panel.dart';
+import '../components/form.dart';
+import '../components/record.dart';
 import '../widgets.dart';
 import 'endpoint_probe.dart';
 import 'route_match.dart';
@@ -137,19 +140,40 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
     if (mounted) box.messages.add(context.tr('Copied'));
   }
 
-  List<Widget> _recordItems(BuildContext context, List<Json> records, String prefix) => [
-    for (var i = 0; i < records.length; i++)
-      ListItem(
-        key: ValueKey('dns-$prefix-$i'),
-        title: SelectableText(
-          (records[i]['value'] ?? '—').toString(),
-          style: AppTextStyle.body.of(context).copyWith(fontFamily: 'JetBrainsMono', fontSize: 13),
+  Future<void> _copyText(String text) async {
+    final box = context.box;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) box.messages.add(context.tr('Copied'));
+  }
+
+  RecordTone _rcodeTone(String rcode) => switch (rcode.toUpperCase()) {
+    'NOERROR' => RecordTone.success,
+    'NXDOMAIN' => RecordTone.warning,
+    _ => RecordTone.error,
+  };
+
+  List<Widget> _recordItems(BuildContext context, List<Json> records, String prefix) {
+    final colors = context.colorScheme;
+    return [
+      for (var i = 0; i < records.length; i++)
+        DecorationListItem(
+          key: ValueKey('dns-$prefix-$i'),
+          onPressed: () => _copyText((records[i]['value'] ?? '').toString()),
+          title: Text(
+            (records[i]['value'] ?? '—').toString(),
+            style: AppTextStyle.subheadline.of(context, emphasized: true).toJetBrainsMono,
+          ),
+          subtitle: Text(
+            '${records[i]['type'] ?? ''} · TTL ${records[i]['ttl'] ?? 0}s · ${records[i]['name'] ?? ''}',
+            style: AppTextStyle.caption1.of(context).toTabular.copyWith(color: colors.onSurfaceVariant),
+          ),
+          trailing: RecordLabel(
+            label: (records[i]['type'] ?? '').toString(),
+            tone: RecordTone.accent,
+          ),
         ),
-        subtitle: Text(
-          '${records[i]['type'] ?? ''} · TTL ${records[i]['ttl'] ?? 0}s · ${records[i]['name'] ?? ''}',
-        ),
-      ),
-  ];
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -185,6 +209,7 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
       if (result?['recursionAvailable'] == true) 'RA',
       if (result?['truncated'] == true) 'TC',
     ];
+    final rcode = (result?['rcode'] ?? '—').toString();
     final serverTag = (result?['server'] ?? '').toString();
     final serverType = (result?['serverType'] ?? '').toString();
     final durationMs = (result?['durationMs'] as num?)?.toInt() ?? 0;
@@ -197,6 +222,7 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
 
     return BoxPage(
       title: 'DNS lookup',
+      loading: _busy,
       actions: [
         if (localRunning)
           IconButtonData(
@@ -232,51 +258,53 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
         ],
       ],
       children: [
-        if (!localRunning)
-          Card(
+        if (!localRunning) ...[
+          DiagnosticBanner(
             key: const ValueKey('dns-lookup-unavailable'),
-            shape: AppShape.xl,
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              context.tr(
-                box.remote
-                    ? 'DNS lookup is only available for the local service'
-                    : 'Start the local service before running DNS queries',
-              ),
-              style: context.listSubtitleStyle,
+            tone: RecordTone.warning,
+            glyph: AppGlyphs.info,
+            message: context.tr(
+              box.remote
+                  ? 'DNS lookup is only available for the local service'
+                  : 'Start the local service before running DNS queries',
             ),
           ),
+          const SizedBox(height: 12),
+        ],
         generateSection(
           title: context.tr('Query'),
+          atTop: localRunning,
           items: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: BoxField(
-                label: context.tr('Domain or IP (for PTR)'),
-                child: TextField(
+            AbsorbPointer(
+              absorbing: _busy,
+              child: FormRow(
+                title: context.tr('Domain'),
+                trailing: FormRowTextField(
                   key: const ValueKey('dns-lookup-domain'),
                   controller: _domain,
-                  enabled: !_busy,
                   autocorrect: false,
                   enableSuggestions: false,
                   textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: _recordType == 'PTR' ? '1.1.1.1' : 'example.com',
-                  ),
-                  onSubmitted: (_) {
+                  hintText: _recordType == 'PTR' ? '1.1.1.1' : 'example.com',
+                  onFieldSubmitted: (_) {
                     if (canRun) _query();
                   },
                 ),
               ),
             ),
-            ListItem<String>.options(
-              title: Text(context.tr('Record type')),
-              options: _recordTypes,
-              value: _recordType,
-              textBuilder: (value) => value,
-              onChanged: (value) {
-                if (!_busy) setState(() => _recordType = value);
-              },
+            DecorationListItem(
+              title: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final type in _recordTypes)
+                    Chip(
+                      label: type,
+                      selected: _recordType == type,
+                      onPressed: _busy ? null : () => setState(() => _recordType = type),
+                    ),
+                ],
+              ),
             ),
             if (localRunning)
               ListItem<String>.options(
@@ -301,61 +329,75 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
-          child: FilledButton(
+          child: DiagnosticRunButton(
             key: const ValueKey('dns-lookup-run'),
+            label: context.tr(_busy ? 'Querying' : 'Run query'),
+            busy: _busy,
             onPressed: canRun ? _query : null,
-            child: Text(context.tr(_busy ? 'Querying' : 'Run query')),
           ),
         ),
-        if (_busy) const LinearProgressIndicator(),
         if (_error != null)
-          Card(
+          DiagnosticBanner(
             key: const ValueKey('dns-lookup-error'),
-            shape: AppShape.xl,
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              context.tr(_error!),
-              style: context.listSubtitleStyle.copyWith(color: colors.error),
-            ),
+            tone: RecordTone.error,
+            glyph: AppGlyphs.error,
+            message: context.tr(_error!),
           ),
         if (result != null) ...[
-          generateSection(
-            title: context.tr('Summary'),
-            items: [
-              ListItem(
-                key: const ValueKey('dns-lookup-rcode'),
-                title: Text(context.tr('Status')),
-                subtitle: SelectableText(
-                  '${result['rcode'] ?? '—'} · ${durationMs < 1 ? '< 1' : '$durationMs'} ms'
-                  '${flags.isEmpty ? '' : ' · ${flags.join(' ')}'}',
+          BoxPanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  spacing: 10,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        (result['domain'] ?? '—').toString(),
+                        style: AppTextStyle.headline.of(context, emphasized: true).toJetBrainsMono,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    RecordLabel(
+                      label: (result['recordType'] ?? _recordType).toString(),
+                      tone: RecordTone.accent,
+                    ),
+                  ],
                 ),
-              ),
-              ListItem(
-                title: Text(context.tr('Question')),
-                subtitle: SelectableText(
-                  '${result['domain'] ?? '—'} · ${result['recordType'] ?? _recordType}',
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    RecordLabel(
+                      key: const ValueKey('dns-lookup-rcode'),
+                      label: '$rcode · ${durationMs < 1 ? '< 1' : '$durationMs'} ms'
+                          '${flags.isEmpty ? '' : ' · ${flags.join(' ')}'}',
+                      tone: _rcodeTone(rcode),
+                    ),
+                    Text(
+                      serverTag.isEmpty
+                          ? context.tr('Auto (DNS router)')
+                          : serverType.isEmpty
+                              ? serverTag
+                              : '$serverTag ($serverType)',
+                      style: AppTextStyle.footnote.of(context).copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ],
                 ),
-              ),
-              ListItem(
-                title: Text(context.tr('DNS server')),
-                subtitle: Text(
-                  serverTag.isEmpty
-                      ? context.tr('Auto (DNS router)')
-                      : serverType.isEmpty
-                          ? serverTag
-                          : '$serverTag ($serverType)',
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           generateSection(
             title: '${context.tr('Answers')} (${answers.length})',
             items: [
               if (answers.isEmpty)
-                Padding(
+                DecorationListItem(
                   key: const ValueKey('dns-lookup-empty'),
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
+                  title: Text(
                     context.tr('No records returned'),
                     style: context.listSubtitleStyle,
                   ),

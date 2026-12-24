@@ -2,6 +2,9 @@ import 'package:flutter/services.dart';
 
 import '../common/diagnostic_target.dart';
 import '../components/data_subscription.dart';
+import '../components/diagnostic_panel.dart';
+import '../components/form.dart';
+import '../components/record.dart';
 import '../widgets.dart';
 import 'dns_lookup.dart';
 import 'route_match.dart';
@@ -188,11 +191,42 @@ class _EndpointProbePageState extends State<EndpointProbePage> {
         : (result['resolvedIps'] as List? ?? const []).map((e) => e.toString()).toList();
     final host = (result?['host'] ?? '').toString();
     final port = (result?['port'] as num?)?.toInt() ?? 0;
+    final httpStatus = (result?['httpStatus'] as num?)?.toInt() ?? 0;
+
+    final timingStages = result == null
+        ? const <DiagnosticTimingStage>[]
+        : [
+            if (result['dnsMs'] != null)
+              DiagnosticTimingStage(
+                label: 'DNS',
+                ms: (result['dnsMs'] as num).toInt(),
+                color: colors.tertiary,
+              ),
+            if (result['tcpMs'] != null)
+              DiagnosticTimingStage(
+                label: 'TCP',
+                ms: (result['tcpMs'] as num).toInt(),
+                color: colors.primary,
+              ),
+            if (result['tlsMs'] != null)
+              DiagnosticTimingStage(
+                label: 'TLS',
+                ms: (result['tlsMs'] as num).toInt(),
+                color: colors.success,
+              ),
+            if (result['httpMs'] != null)
+              DiagnosticTimingStage(
+                label: 'HTTP',
+                ms: (result['httpMs'] as num).toInt(),
+                color: colors.warning,
+              ),
+          ];
 
     return BoxDataSubscription(
       data: BoxData.outbounds,
       child: BoxPage(
         title: 'Endpoint & TLS probe',
+        loading: _busy,
         actions: [
           if (host.isNotEmpty) ...[
             IconButtonData(
@@ -226,73 +260,63 @@ class _EndpointProbePageState extends State<EndpointProbePage> {
             ),
         ],
         children: [
-          if (!localRunning)
-            Card(
+          if (!localRunning) ...[
+            DiagnosticBanner(
               key: const ValueKey('endpoint-probe-unavailable'),
-              shape: AppShape.xl,
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                context.tr(
-                  box.remote
-                      ? 'Endpoint probe is only available for the local service'
-                      : 'Start the local service before probing endpoints',
-                ),
-                style: AppTextStyle.body.of(context).copyWith(color: colors.onSurfaceVariant),
+              tone: RecordTone.warning,
+              glyph: AppGlyphs.info,
+              message: context.tr(
+                box.remote
+                    ? 'Endpoint probe is only available for the local service'
+                    : 'Start the local service before probing endpoints',
               ),
             ),
-          if (!localRunning) const SizedBox(height: 12),
+            const SizedBox(height: 12),
+          ],
           generateSection(
+            title: context.tr('Target'),
+            atTop: localRunning,
             items: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    BoxField(
-                      label: context.tr('Target host or URL'),
-                      child: TextField(
-                        key: const ValueKey('endpoint-probe-target'),
-                        controller: _target,
-                        readOnly: _busy,
-                        textInputAction: TextInputAction.search,
-                        decoration: const InputDecoration(
-                          hintText: 'https://example.com or 1.1.1.1:443',
-                        ),
-                        onSubmitted: (_) {
-                          if (canRun) _probe();
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: BoxField(
-                            label: context.tr('Port'),
-                            child: TextField(
-                              key: const ValueKey('endpoint-probe-port'),
-                              controller: _port,
-                              readOnly: _busy,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(hintText: 'Auto'),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: BoxField(
-                            label: 'SNI',
-                            child: TextField(
-                              key: const ValueKey('endpoint-probe-sni'),
-                              controller: _sni,
-                              readOnly: _busy,
-                              decoration: const InputDecoration(hintText: 'Auto'),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+              AbsorbPointer(
+                absorbing: _busy,
+                child: FormRow(
+                  title: context.tr('Target'),
+                  trailing: FormRowTextField(
+                    key: const ValueKey('endpoint-probe-target'),
+                    controller: _target,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textInputAction: TextInputAction.search,
+                    hintText: 'https://example.com',
+                    onFieldSubmitted: (_) {
+                      if (canRun) _probe();
+                    },
+                  ),
+                ),
+              ),
+              AbsorbPointer(
+                absorbing: _busy,
+                child: FormRow(
+                  title: context.tr('Port'),
+                  trailing: FormRowTextField(
+                    key: const ValueKey('endpoint-probe-port'),
+                    controller: _port,
+                    keyboardType: TextInputType.number,
+                    hintText: context.tr('Auto'),
+                  ),
+                ),
+              ),
+              AbsorbPointer(
+                absorbing: _busy,
+                child: FormRow(
+                  title: 'SNI',
+                  trailing: FormRowTextField(
+                    key: const ValueKey('endpoint-probe-sni'),
+                    controller: _sni,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    hintText: context.tr('Auto'),
+                  ),
                 ),
               ),
               ListItem<String>.options(
@@ -326,187 +350,261 @@ class _EndpointProbePageState extends State<EndpointProbePage> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
-            child: FilledButton(
+            child: DiagnosticRunButton(
               key: const ValueKey('endpoint-probe-run'),
+              label: context.tr(_busy ? 'Probing…' : 'Probe endpoint'),
+              busy: _busy,
               onPressed: canRun ? _probe : null,
-              child: Text(context.tr(_busy ? 'Probing…' : 'Probe endpoint')),
             ),
           ),
-          if (_busy) const LinearProgressIndicator(),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Card(
+          if (_error != null)
+            DiagnosticBanner(
               key: const ValueKey('endpoint-probe-error'),
-              shape: AppShape.xl,
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                context.tr(_error!),
-                style: AppTextStyle.body.of(context).copyWith(color: colors.error),
-              ),
+              tone: RecordTone.error,
+              glyph: AppGlyphs.error,
+              message: context.tr(_error!),
             ),
-          ],
           if (result != null) ...[
-            const SizedBox(height: 12),
-            Card(
+            BoxPanel(
               key: const ValueKey('endpoint-probe-summary'),
-              shape: AppShape.xl,
-              padding: const EdgeInsets.all(16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    spacing: 12,
                     children: [
                       Expanded(
                         child: Text(
                           '$host:$port',
-                          style: AppTextStyle.headline.of(context, emphasized: true),
+                          style: AppTextStyle.headline.of(context, emphasized: true).toJetBrainsMono,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       Text(
                         '${result['totalMs'] ?? 0} ms',
-                        style: AppTextStyle.caption1.of(context).copyWith(color: colors.onSurfaceVariant),
+                        style: AppTextStyle.subheadline.of(context, emphasized: true).toTabular.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      _ProbeTag(
+                      RecordLabel(
                         label: success
                             ? context.tr('Reachable')
                             : '${context.tr('Failed')} · ${(result['stage'] ?? 'probe').toString().toUpperCase()}',
-                        color: success ? colors.primary : colors.error,
+                        tone: success ? RecordTone.success : RecordTone.error,
                       ),
-                      _ProbeTag(
+                      RecordLabel(
                         label: (result['mode'] ?? '').toString().toUpperCase(),
-                        color: colors.secondary,
+                        tone: RecordTone.neutral,
                       ),
                       if ((result['outbound'] ?? '').toString().isNotEmpty)
-                        _ProbeTag(
+                        RecordLabel(
                           label: (result['outbound'] ?? '').toString(),
-                          color: colors.primary,
+                          tone: RecordTone.accent,
                         ),
                       if ((result['tlsVersion'] ?? '').toString().isNotEmpty)
-                        _ProbeTag(
+                        RecordLabel(
                           label: (result['tlsVersion'] ?? '').toString(),
-                          color: result['verified'] == true ? colors.primary : colors.error,
+                          tone: result['verified'] == true ? RecordTone.success : RecordTone.warning,
                         ),
-                      if ((result['httpStatus'] as num?) != null && (result['httpStatus'] as num) > 0)
-                        _ProbeTag(
-                          label: 'HTTP ${result['httpStatus']}',
-                          color: colors.secondary,
+                      if (httpStatus > 0)
+                        RecordLabel(
+                          label: 'HTTP $httpStatus',
+                          tone: httpStatusTone(httpStatus),
                         ),
                     ],
                   ),
-                  if ((result['error'] ?? '').toString().isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    SelectableText(
-                      (result['error'] ?? '').toString(),
-                      style: AppTextStyle.body.of(context).copyWith(
-                        color: colors.error,
-                        fontFamily: 'JetBrainsMono',
-                        fontSize: 12,
+                  if (timingStages.isNotEmpty)
+                    DiagnosticTimingBar(stages: timingStages),
+                  if ((result['error'] ?? '').toString().isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: ShapeDecoration(
+                        color: colors.errorContainer,
+                        shape: AppShape.lg,
+                      ),
+                      child: SelectableText(
+                        (result['error'] ?? '').toString(),
+                        style: AppTextStyle.footnote.of(context).toJetBrainsMono.copyWith(
+                          color: colors.onErrorContainer,
+                        ),
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            DetailRows({
-              'Outbound': (result['outboundType'] ?? '').toString().isEmpty
-                  ? (result['outbound'] ?? '—')
-                  : '${result['outbound']} (${result['outboundType']})',
-              if ((result['matchedRule'] ?? '').toString().isNotEmpty) 'Matched rule': result['matchedRule'],
-              if ((result['remoteAddr'] ?? '').toString().isNotEmpty) 'Remote address': result['remoteAddr'],
-              if (resolvedIps.isNotEmpty) 'Resolved IPs': resolvedIps.join(', '),
-              if (result['dnsMs'] != null) 'DNS timing': '${result['dnsMs']} ms',
-              if (result['tcpMs'] != null) 'TCP connect': '${result['tcpMs']} ms',
-              if (result['tlsMs'] != null) 'TLS handshake': '${result['tlsMs']} ms',
-              if (result['httpMs'] != null) 'HTTP response': '${result['httpMs']} ms',
-              'Total duration': '${result['totalMs'] ?? 0} ms',
-            }),
-            if ((result['tlsVersion'] ?? '').toString().isNotEmpty || cert != null) ...[
-              const SizedBox(height: 12),
+            generateSection(
+              title: context.tr('Connection'),
+              items: [
+                DetailRow.text(
+                  title: context.tr('Outbound'),
+                  value: (result['outboundType'] ?? '').toString().isEmpty
+                      ? (result['outbound'] ?? '—').toString()
+                      : '${result['outbound']} (${result['outboundType']})',
+                ),
+                if ((result['matchedRule'] ?? '').toString().isNotEmpty)
+                  DetailRow.text(
+                    title: context.tr('Matched rule'),
+                    value: (result['matchedRule'] ?? '').toString(),
+                    stacked: true,
+                    monospace: true,
+                  ),
+                if ((result['remoteAddr'] ?? '').toString().isNotEmpty)
+                  DetailRow.text(
+                    title: context.tr('Remote address'),
+                    value: (result['remoteAddr'] ?? '').toString(),
+                    monospace: true,
+                  ),
+                if (resolvedIps.isNotEmpty)
+                  DetailRow.text(
+                    title: context.tr('Resolved IPs'),
+                    value: resolvedIps.join(', '),
+                    stacked: resolvedIps.length > 1,
+                    monospace: true,
+                  ),
+                DetailRow.text(
+                  title: context.tr('Total duration'),
+                  value: '${result['totalMs'] ?? 0} ms',
+                ),
+              ],
+            ),
+            if ((result['tlsVersion'] ?? '').toString().isNotEmpty || cert != null)
               generateSection(
                 title: context.tr('TLS & Certificate'),
                 items: [
-                  for (final entry in <String, dynamic>{
-                    if ((result['tlsVersion'] ?? '').toString().isNotEmpty) 'TLS version': result['tlsVersion'],
-                    if ((result['cipherSuite'] ?? '').toString().isNotEmpty) 'Cipher suite': result['cipherSuite'],
-                    if ((result['alpn'] ?? '').toString().isNotEmpty) 'ALPN': result['alpn'],
-                    if ((result['sni'] ?? '').toString().isNotEmpty) 'SNI': result['sni'],
-                    'Certificate verification': result['verified'] == true
+                  if ((result['tlsVersion'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('TLS version'),
+                      value: (result['tlsVersion'] ?? '').toString(),
+                    ),
+                  if ((result['cipherSuite'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Cipher suite'),
+                      value: (result['cipherSuite'] ?? '').toString(),
+                      stacked: true,
+                      monospace: true,
+                    ),
+                  if ((result['alpn'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: 'ALPN',
+                      value: (result['alpn'] ?? '').toString(),
+                      monospace: true,
+                    ),
+                  if ((result['sni'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: 'SNI',
+                      value: (result['sni'] ?? '').toString(),
+                      monospace: true,
+                    ),
+                  DetailRow.text(
+                    title: context.tr('Certificate verification'),
+                    value: result['verified'] == true
                         ? context.tr('Verified')
                         : context.tr('Skipped (insecure)'),
-                    if (cert != null && (cert['commonName'] ?? '').toString().isNotEmpty)
-                      'Common name': cert['commonName'],
-                    if (cert != null && (cert['subject'] ?? '').toString().isNotEmpty)
-                      'Subject': cert['subject'],
-                    if (cert != null && (cert['issuer'] ?? '').toString().isNotEmpty)
-                      'Issuer': cert['issuer'],
-                    if (cert != null && (cert['notBefore'] ?? '').toString().isNotEmpty)
-                      'Valid from': cert['notBefore'],
-                    if (cert != null && (cert['notAfter'] ?? '').toString().isNotEmpty)
-                      'Valid until': cert['notAfter'],
-                    if (cert != null && (cert['chainLength'] as num?) != null)
-                      'Chain length': '${cert['chainLength']}',
-                    if (sans.isNotEmpty) 'SANs': sans.join(', '),
-                    if (cert != null && (cert['sha256'] ?? '').toString().isNotEmpty)
-                      'SHA-256': cert['sha256'],
-                  }.entries)
-                    ListItem(
-                      title: Text(context.tr(entry.key)),
-                      subtitle: SelectableText(entry.value?.toString() ?? '—'),
+                  ),
+                  if (cert != null && (cert['commonName'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Common name'),
+                      value: (cert['commonName'] ?? '').toString(),
+                      monospace: true,
+                    ),
+                  if (cert != null && (cert['subject'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Subject'),
+                      value: (cert['subject'] ?? '').toString(),
+                      stacked: true,
+                      monospace: true,
+                    ),
+                  if (cert != null && (cert['issuer'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Issuer'),
+                      value: (cert['issuer'] ?? '').toString(),
+                      stacked: true,
+                      monospace: true,
+                    ),
+                  if (cert != null && (cert['notBefore'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Valid from'),
+                      value: (cert['notBefore'] ?? '').toString(),
+                      monospace: true,
+                    ),
+                  if (cert != null && (cert['notAfter'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Valid until'),
+                      value: (cert['notAfter'] ?? '').toString(),
+                      monospace: true,
+                    ),
+                  if (cert != null && (cert['chainLength'] as num?) != null)
+                    DetailRow.text(
+                      title: context.tr('Chain length'),
+                      value: '${cert['chainLength']}',
+                    ),
+                  if (sans.isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('SANs'),
+                      value: sans.join(', '),
+                      stacked: true,
+                      monospace: true,
+                    ),
+                  if (cert != null && (cert['sha256'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: 'SHA-256',
+                      value: (cert['sha256'] ?? '').toString(),
+                      stacked: true,
+                      monospace: true,
                     ),
                 ],
               ),
-            ],
-            if ((result['httpStatus'] as num?) != null && (result['httpStatus'] as num) > 0) ...[
-              const SizedBox(height: 12),
+            if (httpStatus > 0)
               generateSection(
                 title: 'HTTP',
                 items: [
-                  for (final entry in <String, dynamic>{
-                    'Status': result['httpStatusText'] ?? result['httpStatus'],
-                    if ((result['httpProtocol'] ?? '').toString().isNotEmpty) 'Protocol': result['httpProtocol'],
-                    if ((result['path'] ?? '').toString().isNotEmpty) 'Path': result['path'],
-                    if ((result['httpServer'] ?? '').toString().isNotEmpty) 'Server': result['httpServer'],
-                    if ((result['contentType'] ?? '').toString().isNotEmpty) 'Content-Type': result['contentType'],
-                    if ((result['location'] ?? '').toString().isNotEmpty) 'Location': result['location'],
-                  }.entries)
-                    ListItem(
-                      title: Text(context.tr(entry.key)),
-                      subtitle: SelectableText(entry.value?.toString() ?? '—'),
+                  DetailRow.text(
+                    title: context.tr('Status'),
+                    value: (result['httpStatusText'] ?? httpStatus).toString(),
+                  ),
+                  if ((result['httpProtocol'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Protocol'),
+                      value: (result['httpProtocol'] ?? '').toString(),
+                    ),
+                  if ((result['path'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Path'),
+                      value: (result['path'] ?? '').toString(),
+                      monospace: true,
+                    ),
+                  if ((result['httpServer'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Server'),
+                      value: (result['httpServer'] ?? '').toString(),
+                    ),
+                  if ((result['contentType'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: 'Content-Type',
+                      value: (result['contentType'] ?? '').toString(),
+                      monospace: true,
+                    ),
+                  if ((result['location'] ?? '').toString().isNotEmpty)
+                    DetailRow.text(
+                      title: context.tr('Location'),
+                      value: (result['location'] ?? '').toString(),
+                      stacked: true,
+                      monospace: true,
                     ),
                 ],
               ),
-            ],
           ],
         ],
       ),
     );
   }
-}
-
-class _ProbeTag extends StatelessWidget {
-  const _ProbeTag({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.14),
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Text(
-      label,
-      style: AppTextStyle.caption1.of(context, emphasized: true).copyWith(color: color),
-    ),
-  );
 }

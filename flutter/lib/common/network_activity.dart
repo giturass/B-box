@@ -7,6 +7,7 @@ class RequestFilters {
     this.method,
     this.status,
     this.type,
+    this.app = '',
     this.host = '',
     this.header = '',
     this.body = '',
@@ -16,6 +17,7 @@ class RequestFilters {
   final String? method;
   final String? status;
   final String? type;
+  final String app;
   final String host;
   final String header;
   final String body;
@@ -27,6 +29,7 @@ class RequestFilters {
       (method != null && method!.isNotEmpty ? 1 : 0) +
       (status != null && status!.isNotEmpty ? 1 : 0) +
       (type != null && type!.isNotEmpty ? 1 : 0) +
+      (app.trim().isNotEmpty ? 1 : 0) +
       (host.trim().isNotEmpty ? 1 : 0) +
       (header.trim().isNotEmpty ? 1 : 0) +
       (body.trim().isNotEmpty ? 1 : 0) +
@@ -36,6 +39,7 @@ class RequestFilters {
     String? Function()? method,
     String? Function()? status,
     String? Function()? type,
+    String? app,
     String? host,
     String? header,
     String? body,
@@ -44,6 +48,7 @@ class RequestFilters {
     method: method != null ? method() : this.method,
     status: status != null ? status() : this.status,
     type: type != null ? type() : this.type,
+    app: app ?? this.app,
     host: host ?? this.host,
     header: header ?? this.header,
     body: body ?? this.body,
@@ -61,6 +66,7 @@ class RequestFilters {
       if (method != null && method!.trim().isNotEmpty) _formatToken('method', method!),
       if (status != null && status!.trim().isNotEmpty) _formatToken('status', status!),
       if (type != null && type!.trim().isNotEmpty) _formatToken('type', type!),
+      if (app.trim().isNotEmpty) _formatToken('app', app),
       if (host.trim().isNotEmpty) _formatToken('host', host),
       if (header.trim().isNotEmpty) _formatToken('header', header),
       if (body.trim().isNotEmpty) _formatToken('body', body),
@@ -253,7 +259,7 @@ List<HostActivityGroup> groupActivityByHost(List<ActivityEntry> entries) {
   ];
 }
 
-enum _TermKind { word, method, status, type, host, header, body, duration, size }
+enum _TermKind { word, method, status, type, host, app, header, body, duration, size }
 
 class _QueryTerm {
   const _QueryTerm({
@@ -415,6 +421,14 @@ List<_QueryTerm> _parseTerms(String rawQuery) {
             terms.add(_QueryTerm(kind: _TermKind.host, negated: negated, raw: value, values: values));
             continue;
           }
+        case 'app':
+        case 'pkg':
+        case 'package':
+          final values = _splitCsv(value);
+          if (values.isNotEmpty) {
+            terms.add(_QueryTerm(kind: _TermKind.app, negated: negated, raw: value, values: values));
+            continue;
+          }
         case 'header':
         case 'hdr':
           terms.add(_QueryTerm(kind: _TermKind.header, negated: negated, raw: value));
@@ -524,6 +538,27 @@ bool _matchesHost(ActivityEntry entry, String token) {
   return false;
 }
 
+bool _matchesApp(ActivityEntry entry, String token) {
+  final capturePackages = entry.capture?['packages'] as List?;
+  if (capturePackages != null) {
+    for (final pkg in capturePackages) {
+      if (pkg.toString().toLowerCase().contains(token)) return true;
+    }
+  }
+  final process = entry.connection?['process'];
+  if (process is Map) {
+    final connPackages = process['packages'] as List?;
+    if (connPackages != null) {
+      for (final pkg in connPackages) {
+        if (pkg.toString().toLowerCase().contains(token)) return true;
+      }
+    }
+    final path = process['path']?.toString().toLowerCase() ?? '';
+    if (path.isNotEmpty && path.contains(token)) return true;
+  }
+  return false;
+}
+
 /// Joins a capture query window to current connections. The core reports parent
 /// IDs represented even by matches outside that window, keeping pagination exact.
 class ActivityList {
@@ -597,6 +632,8 @@ class ActivityList {
           matched = term.values.any((v) => _matchesType(entry, v));
         case _TermKind.host:
           matched = term.values.any((v) => _matchesHost(entry, v));
+        case _TermKind.app:
+          matched = term.values.any((v) => _matchesApp(entry, v));
         case _TermKind.header:
         case _TermKind.body:
           // The Go store already evaluated header and body terms against full

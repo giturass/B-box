@@ -1269,7 +1269,7 @@ void main() {
     addTearDown(listener.cancel);
     openSubscriptionImport(tester.element(find.byType(HomePage)));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Unsupported node counts and reasons are shown after importing or updating.'), findsOneWidget);
+    expect(find.textContaining('Unsupported node counts and reasons are shown after importing or updating.'), findsNothing);
     await tester.enterText(find.byType(TextFormField).at(0), 'Mixed subscription');
     await tester.enterText(find.byType(TextFormField).at(1), 'https://example.org/mixed');
     await tester.tap(find.byTooltip('Save').last);
@@ -1335,7 +1335,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: find.byType(SubscriptionsPage), matching: find.byTooltip('Import from URL')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Only proxy nodes are imported from the URL'), findsOneWidget);
+    expect(find.textContaining('Only proxy nodes are imported from the URL'), findsNothing);
     await tester.enterText(find.byType(TextFormField).at(0), 'Nodes only');
     await tester.enterText(find.byType(TextFormField).at(1), 'https://example.org/nodes.json');
     await tester.tap(find.byTooltip('Save').last);

@@ -517,7 +517,7 @@ const _zh = <String, String>{
   'Layout': '布局', 'Tabs': '标签页', 'List': '列表', 'Compact': '紧凑',
   'Access control': '访问控制', 'Per-app proxy': '分应用代理', 'Mode': '模式',
   'Bypass selected apps': '绕过选中的应用', 'Proxy selected apps': '仅代理选中的应用',
-  'Show system apps': '显示系统应用', 'Selected apps': '已选应用', 'Application query': '应用查询',
+  'Show system apps': '显示系统应用', 'Selected apps': '已选应用', 'Select app': '选择应用', 'Application query': '应用查询',
   'Grant Shizuku permission': '授予 Shizuku 权限', 'Managed app list': '托管应用列表',
   'Rescan managed apps': '重新扫描托管应用',
   'Disable managed app list to edit selection': '关闭托管应用列表后可编辑选择',
@@ -1080,6 +1080,7 @@ const _zh = <String, String>{
   "No activity": "暂无活动",
   "Denied": "已拒绝",
   "Unauthorized": "未授权",
+  "Result": "结果",
 };
 
 extension BoxLocalization on BuildContext {

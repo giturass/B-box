@@ -218,7 +218,8 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     initialize.await()
-                    result.success(invoke(call))
+                    val value = invoke(call)
+                    result.success(if (value === Unit) null else value)
                 } catch (e: CancellationException) {
                     result.error("cancelled", "Operation cancelled", null)
                 } catch (e: BoxWarpException) {
@@ -714,9 +715,15 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
                 val content = withContext(Dispatchers.IO) { subscriptions.downloadUpdate(snapshot) }
                 changeProfiles(session) { subscriptions.commitUpdate(snapshot, content) { CommandTarget.requireLocalSession(session) } }
             }
-            "subscriptions.save" -> changeProfiles(session) { subscriptions.save(args) { CommandTarget.requireLocalSession(session) } }
-            "subscriptions.delete" -> changeProfiles(session) {
-                subscriptions.delete(args.long("profileId"), args.string("id")) { CommandTarget.requireLocalSession(session) }
+            "subscriptions.save" -> {
+                changeProfiles(session) { subscriptions.save(args) { CommandTarget.requireLocalSession(session) } }
+                null
+            }
+            "subscriptions.delete" -> {
+                changeProfiles(session) {
+                    subscriptions.delete(args.long("profileId"), args.string("id")) { CommandTarget.requireLocalSession(session) }
+                }
+                null
             }
             else -> error("Unknown subscription operation")
         }

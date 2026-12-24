@@ -1654,6 +1654,67 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('structured filters support selecting apps from picker and observed chips', (tester) async {
+    extra = (call) async {
+      if (call.method == 'apps.list') {
+        return [
+          {'name': 'Shop App', 'package': 'com.shop.app', 'system': false, 'internet': true},
+          {'name': 'Browser', 'package': 'org.browser.app', 'system': false, 'internet': true},
+        ];
+      }
+      if (call.method == 'apps.icon') return null;
+      return snapshot;
+    };
+    addTearDown(() => extra = null);
+    await mount(tester);
+    snapshot['page'] = {'total': 1, 'storedBytes': 64, 'items': [{
+      'id': 'app-1', 'url': 'https://shop.test/items', 'method': 'GET', 'protocol': 'HTTP/2.0',
+      'status': 200, 'durationMs': 40, 'bytes': 64, 'complete': true,
+      'packages': ['com.shop.app'],
+    }]};
+    await open(tester, const RequestsPage());
+
+    final filtersButton = find.byKey(const ValueKey('activity-structured-filters'));
+    await tester.ensureVisible(filtersButton);
+    await tester.tap(filtersButton);
+    await tester.pumpAndSettle();
+
+    final formScrollable = find.descendant(of: find.byType(FormPage), matching: find.byType(Scrollable)).first;
+    final observedChip = find.byKey(const ValueKey('filter-app-chip-com.shop.app'));
+    await tester.scrollUntilVisible(observedChip, 160, scrollable: formScrollable);
+    expect(observedChip, findsOneWidget);
+
+    final pickerRow = find.byKey(const ValueKey('filter-app-picker'));
+    await tester.scrollUntilVisible(pickerRow, -160, scrollable: formScrollable);
+    await tester.tap(pickerRow);
+    await tester.pumpAndSettle();
+
+    final shopItem = find.byKey(const ValueKey('app-filter-item-com.shop.app'));
+    final browserItem = find.byKey(const ValueKey('app-filter-item-org.browser.app'));
+    expect(shopItem, findsOneWidget);
+    expect(browserItem, findsOneWidget);
+    await tester.tap(shopItem);
+    await tester.pump();
+    await tester.tap(browserItem);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Done').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Save').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('active-filter-app')), findsOneWidget);
+    expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'],
+      'app:com.shop.app,org.browser.app');
+
+    await tester.ensureVisible(find.byKey(const ValueKey('active-filter-app')));
+    await tester.tap(find.byKey(const ValueKey('active-filter-app')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('active-filter-app')), findsNothing);
+    expect(json(calls.lastWhere((call) => call.method == 'capture.query').arguments)['query'], '');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Chinese RequestsPage labels Captured as 请求 and keeps Filters on the same row', (tester) async {
     await mount(tester, language: 'zh');
     await open(tester, const RequestsPage());

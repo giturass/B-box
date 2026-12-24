@@ -17,6 +17,7 @@ import '../components/connection_record.dart';
 import '../components/data_subscription.dart';
 import '../components/form.dart';
 import '../components/record.dart';
+import 'access.dart';
 import 'breakpoints.dart';
 import 'codec_tools.dart';
 import 'dns_lookup.dart';
@@ -87,8 +88,30 @@ class _RequestsPageState extends State<RequestsPage> {
     return box.remote ? base : _filters.combineWith(base);
   }
 
-  Future<void> _openFilters() async {
-    final next = await openForm<RequestFilters>(context, _RequestFiltersPage(initial: _filters));
+  List<String> _observedPackages(_Activity view) {
+    final seen = <String>{};
+    void addList(dynamic raw) {
+      if (raw is! List) return;
+      for (final item in raw) {
+        final pkg = item?.toString().trim() ?? '';
+        if (pkg.isNotEmpty) seen.add(pkg);
+      }
+    }
+    for (final entry in view.entries) {
+      addList(entry.capture?['packages']);
+      addList(json(entry.connection?['process'])['packages']);
+    }
+    for (final conn in view.box.connections) {
+      addList(json(conn['process'])['packages']);
+    }
+    return seen.toList();
+  }
+
+  Future<void> _openFilters(List<String> observedPackages) async {
+    final next = await openForm<RequestFilters>(
+      context,
+      _RequestFiltersPage(initial: _filters, observedPackages: observedPackages),
+    );
     if (mounted && next != null) _restart(() => _filters = next);
   }
 
@@ -257,7 +280,7 @@ class _RequestsPageState extends State<RequestsPage> {
                     onChanged: (option) => _restart(() => _filter = option),
                   ),
                 ),
-                if (!remote) _structuredFiltersButton(context),
+                if (!remote) _structuredFiltersButton(context, view),
               ],
             ),
           ),
@@ -271,7 +294,7 @@ class _RequestsPageState extends State<RequestsPage> {
     );
   }
 
-  Widget _structuredFiltersButton(BuildContext context) {
+  Widget _structuredFiltersButton(BuildContext context, _Activity view) {
     final colors = context.colorScheme;
     final active = !_filters.isEmpty;
     final label = active ? '${context.tr('Filters')} (${_filters.count})' : context.tr('Filters');
@@ -288,7 +311,7 @@ class _RequestsPageState extends State<RequestsPage> {
               key: const ValueKey('activity-structured-filters'),
               shape: AppShape.circle,
               fill: active ? colors.primary : context.raisedSurfaceLevel.colorOf(colors),
-              onPressed: _openFilters,
+              onPressed: () => _openFilters(_observedPackages(view)),
               child: SizedBox.square(
                 dimension: viewSwitcherHeight,
                 child: Center(
@@ -356,6 +379,8 @@ class _RequestsPageState extends State<RequestsPage> {
         () => _restart(() => _filters = _filters.copyWith(type: () => null))),
       if (_filters.minMs != null) chip('min-ms', '>= ${_filters.minMs} ms',
         () => _restart(() => _filters = _filters.copyWith(minMs: () => null))),
+      if (_filters.app.trim().isNotEmpty) chip('app', '${context.tr('App')}: ${_filters.app.trim()}',
+        () => _restart(() => _filters = _filters.copyWith(app: ''))),
       if (_filters.host.trim().isNotEmpty) chip('host', '${context.tr('Host')}: ${_filters.host.trim()}',
         () => _restart(() => _filters = _filters.copyWith(host: ''))),
       if (_filters.header.trim().isNotEmpty) chip('header', '${context.tr('Header')}: ${_filters.header.trim()}',
@@ -2627,8 +2652,9 @@ class _StreamMessagesState extends State<_StreamMessages> {
 }
 
 class _RequestFiltersPage extends StatefulWidget {
-  const _RequestFiltersPage({required this.initial});
+  const _RequestFiltersPage({required this.initial, this.observedPackages = const []});
   final RequestFilters initial;
+  final List<String> observedPackages;
   @override State<_RequestFiltersPage> createState() => _RequestFiltersPageState();
 }
 
@@ -2645,21 +2671,56 @@ class _RequestFiltersPageState extends State<_RequestFiltersPage> {
   late String? _status = widget.initial.status;
   late String? _type = widget.initial.type;
   late int? _minMs = widget.initial.minMs;
+  late final _app = TextEditingController(text: widget.initial.app);
   late final _host = TextEditingController(text: widget.initial.host);
   late final _header = TextEditingController(text: widget.initial.header);
   late final _body = TextEditingController(text: widget.initial.body);
 
   @override void dispose() {
+    _app.dispose();
     _host.dispose();
     _header.dispose();
     _body.dispose();
     super.dispose();
   }
 
+  List<String> get _selectedApps =>
+      _app.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+  void _toggleApp(String pkg) {
+    final next = _selectedApps;
+    if (next.contains(pkg)) {
+      next.remove(pkg);
+    } else {
+      next.add(pkg);
+    }
+    setState(() => _app.text = next.join(','));
+  }
+
+  Future<void> _pickApp() async {
+    final picked = await openForm<List<String>>(
+      context,
+      _AppFilterPickerPage(
+        initialSelected: _selectedApps.toSet(),
+        observedPackages: widget.observedPackages,
+      ),
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _app.text = picked.join(','));
+  }
+
+  String _appPickerSummary(BuildContext context) {
+    final selected = _selectedApps;
+    if (selected.isEmpty) return context.tr('All');
+    if (selected.length == 1) return selected.first;
+    return '${context.tr('Selected')} ${selected.length}';
+  }
+
   RequestFilters _current() => RequestFilters(
     method: _method,
     status: _status,
     type: _type,
+    app: _app.text.trim(),
     host: _host.text.trim(),
     header: _header.text.trim(),
     body: _body.text.trim(),
@@ -2684,12 +2745,68 @@ class _RequestFiltersPageState extends State<_RequestFiltersPage> {
   }
 
   @override Widget build(BuildContext context) {
+    final colors = context.colorScheme;
     final hasAny = !_current().isEmpty;
+    final selectedApps = _selectedApps;
     return FormPage(title: 'Filter requests', onSave: _apply, children: [
       _chipGroup<String>('Method', 'method', [for (final m in _methods) (m, m)], _method, (v) => _method = v),
       _chipGroup<String>('Status', 'status', _statuses, _status, (v) => _status = v),
       _chipGroup<String>('Type', 'type', _types, _type, (v) => _type = v),
       _chipGroup<int>('Slow requests', 'min-ms', _slowThresholds, _minMs, (v) => _minMs = v),
+      generateSection(
+        title: context.tr('App'),
+        items: [
+          FormRow(
+            key: const ValueKey('filter-app-picker'),
+            title: context.tr('Select app'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Flexible(
+                  child: Text(
+                    _appPickerSummary(context),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.listSubtitleStyle,
+                  ),
+                ),
+                GlyphIcon(AppGlyphs.chevronForward, size: 16, color: colors.onSurfaceVariant),
+              ],
+            ),
+            onPressed: _pickApp,
+          ),
+          FormRow(
+            title: context.tr('Package name'),
+            trailing: FormRowTextField(
+              key: const ValueKey('filter-app'),
+              controller: _app,
+              hintText: 'com.example.app',
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+        ],
+      ),
+      if (widget.observedPackages.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final pkg in widget.observedPackages.take(8))
+                Chip(
+                  key: ValueKey('filter-app-chip-$pkg'),
+                  label: pkg,
+                  selected: selectedApps.contains(pkg),
+                  onPressed: () => _toggleApp(pkg),
+                ),
+            ],
+          ),
+        ),
       generateSection(
         title: context.tr('Match'),
         items: [
@@ -2717,5 +2834,144 @@ class _RequestFiltersPageState extends State<_RequestFiltersPage> {
           onPressed: () => context.safeNestedPop<RequestFilters>(const RequestFilters())),
       ]),
     ]);
+  }
+}
+
+class _AppFilterPickerPage extends StatefulWidget {
+  const _AppFilterPickerPage({
+    required this.initialSelected,
+    this.observedPackages = const [],
+  });
+  final Set<String> initialSelected;
+  final List<String> observedPackages;
+  @override State<_AppFilterPickerPage> createState() => _AppFilterPickerPageState();
+}
+
+class _AppFilterPickerPageState extends State<_AppFilterPickerPage> {
+  final _scroll = ScrollController();
+  late final Set<String> _selected = Set<String>.of(widget.initialSelected);
+  late final Set<String> _observed = widget.observedPackages.toSet();
+  Future<List<Json>>? _apps;
+  String _query = '';
+  bool _system = false;
+
+  @override void didChangeDependencies() {
+    super.didChangeDependencies();
+    _apps ??= _load();
+  }
+
+  @override void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<List<Json>> _load({bool refresh = false}) async {
+    try {
+      return rows(await context.box.call('apps.list', {
+        'refresh': refresh,
+        'system': _system,
+        'nonInternet': false,
+      }));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  void _toggle(String package) => setState(() {
+    if (!_selected.remove(package)) _selected.add(package);
+  });
+
+  List<Json> _mergeAndFilter(List<Json> installed) {
+    final byPackage = <String, Json>{};
+    for (final app in installed) {
+      final pkg = (app['package'] ?? '').toString().trim();
+      if (pkg.isEmpty) continue;
+      if (!_system && app['system'] == true && !_selected.contains(pkg) && !_observed.contains(pkg)) continue;
+      byPackage[pkg] = {'package': pkg, 'name': (app['name'] ?? pkg).toString()};
+    }
+    for (final pkg in [..._selected, ...widget.observedPackages]) {
+      byPackage.putIfAbsent(pkg, () => {'package': pkg, 'name': pkg});
+    }
+    final words = _query.toLowerCase().trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final list = byPackage.values.where((app) {
+      if (words.isEmpty) return true;
+      final hay = '${app['name']} ${app['package']}'.toLowerCase();
+      return words.every(hay.contains);
+    }).toList();
+    list.sort((a, b) {
+      final aPkg = a['package'] as String, bPkg = b['package'] as String;
+      final sel = (_selected.contains(bPkg) ? 1 : 0) - (_selected.contains(aPkg) ? 1 : 0);
+      if (sel != 0) return sel;
+      final obs = (_observed.contains(bPkg) ? 1 : 0) - (_observed.contains(aPkg) ? 1 : 0);
+      if (obs != 0) return obs;
+      final name = a['name'].toString().toLowerCase().compareTo(b['name'].toString().toLowerCase());
+      return name != 0 ? name : aPkg.compareTo(bPkg);
+    });
+    return list;
+  }
+
+  @override Widget build(BuildContext context) {
+    return FutureBuilder<List<Json>>(
+      future: _apps,
+      builder: (context, snapshot) {
+        final loading = !snapshot.hasData;
+        final apps = _mergeAndFilter(snapshot.data ?? const []);
+        return Scaffold(
+          title: context.tr('Select app'),
+          isLoading: loading,
+          searchInBar: true,
+          searchState: AppBarSearchState(onSearch: (query) => setState(() => _query = query)),
+          confirmationAction: IconButtonData(
+            glyph: AppGlyphs.check,
+            tooltip: context.tr('Done'),
+            onPressed: () => context.safeNestedPop<List<String>>(_selected.toList()..sort()),
+          ),
+          menuItems: [
+            PopupMenuItem(
+              glyph: AppGlyphs.appsList,
+              label: context.tr('Show system apps'),
+              checked: _system,
+              onPressed: () => setState(() {
+                _system = !_system;
+                _apps = _load();
+              }),
+            ),
+            if (_selected.isNotEmpty)
+              PopupMenuItem(
+                glyph: AppGlyphs.broom,
+                label: context.tr('Clear'),
+                onPressed: () => setState(() => _selected.clear()),
+              ),
+          ],
+          body: loading && apps.isEmpty
+              ? const Center(child: ActivityIndicator.page())
+              : NullStatusSwitcher(
+                  isEmpty: apps.isEmpty,
+                  isSearching: _query.trim().isNotEmpty,
+                  nullStatus: NullStatus(label: context.tr('No results'), illustration: NullStatusIllustration.apps),
+                  child: Scrollbar(
+                    controller: _scroll,
+                    child: ListView.builder(
+                      controller: _scroll,
+                      itemCount: apps.length,
+                      itemExtent: 72 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4),
+                      padding: EdgeInsets.only(top: context.contentTopPadding, bottom: context.bottomInset),
+                      itemBuilder: (context, index) {
+                        final app = apps[index], package = app['package'] as String;
+                        return ListItem.checkbox(
+                          key: ValueKey('app-filter-item-$package'),
+                          leading: PackageIcon(package: package),
+                          title: Text(app['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(package, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          value: _selected.contains(package),
+                          onChanged: (_) => _toggle(package),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+        );
+      },
+    );
   }
 }

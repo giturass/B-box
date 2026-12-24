@@ -142,4 +142,28 @@ void main() {
     expect(contentTypeBadge('application/json; charset=utf-8'), 'JSON');
     expect(contentTypeBadge('text/event-stream'), 'SSE');
   });
+
+  test('app filter matches capture packages, connection process packages, CSV and negation', () {
+    final list = ActivityList();
+    final connections = [
+      {...connection('chat-conn', closed: true), 'process': {'packages': ['com.chat.app']}},
+      {...connection('browser-conn', closed: true), 'process': {'packages': ['org.browser.app']}},
+    ];
+    final captures = [
+      {...capture('shop-req', connectionId: null, time: 10), 'packages': ['com.shop.app']},
+      {...capture('mail-req', connectionId: null, time: 11), 'packages': ['com.mail.app']},
+    ];
+
+    expect(list.select(connections, captures, query: 'app:com.shop.app').map((e) => e.key), ['request:shop-req']);
+    expect(list.select(connections, captures, query: 'pkg:chat').map((e) => e.key), ['connection:chat-conn']);
+    expect(list.select(connections, captures, query: 'package:com.chat.app,com.mail.app').map((e) => e.key),
+      ['request:mail-req', 'connection:chat-conn']);
+    expect(list.select(connections, captures, query: '-app:com.shop.app -app:org.browser.app').map((e) => e.key),
+      ['request:mail-req', 'connection:chat-conn']);
+
+    const filters = RequestFilters(app: 'com.chat.app,com.shop.app');
+    expect(filters.count, 1);
+    expect(filters.toQuery(), 'app:com.chat.app,com.shop.app');
+    expect(filters.copyWith(app: '').isEmpty, isTrue);
+  });
 }

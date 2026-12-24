@@ -378,7 +378,7 @@ void main() {
     await _open(tester);
     expect(find.text('节点设置'), findsOneWidget);
     expect(find.text('HTTP/3 可以回退到 HTTP/2。'), findsNothing);
-    expect(find.text('MASQUE 将保存到当前配置的端点中。'), findsOneWidget);
+    expect(find.text('MASQUE 将保存到当前配置的端点中。'), findsNothing);
     final selector = find.byKey(const ValueKey('warp-protocol'));
     await _reveal(tester, selector);
     final protocolTitle = find.descendant(of: selector, matching: find.text('WARP 协议'));
@@ -386,7 +386,7 @@ void main() {
     expect(tester.getRect(protocolTitle).right, lessThanOrEqualTo(tester.getRect(find.text('MASQUE')).left));
     await _chooseProtocol(tester, 'MASQUE', 'WireGuard');
     expect(find.text('MASQUE 传输'), findsNothing);
-    expect(find.text('WireGuard 将保存到当前配置的端点中。'), findsOneWidget);
+    expect(find.text('WireGuard 将保存到当前配置的端点中。'), findsNothing);
     expect(tester.getRect(find.text('WireGuard')).right, lessThanOrEqualTo(304));
     expect(tester.getRect(protocolTitle).right, lessThanOrEqualTo(tester.getRect(find.text('WireGuard')).left));
     final field = find.byKey(const ValueKey('warp-name'));
