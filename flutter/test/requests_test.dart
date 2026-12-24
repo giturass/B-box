@@ -1679,12 +1679,15 @@ void main() {
     await tester.tap(filtersButton);
     await tester.pumpAndSettle();
 
+    final formScrollable = find.descendant(of: find.byType(FormPage), matching: find.byType(Scrollable)).first;
     final observedChip = find.byKey(const ValueKey('filter-app-chip-com.shop.app'));
+    await tester.scrollUntilVisible(observedChip, 160, scrollable: formScrollable);
     await Scrollable.ensureVisible(tester.element(observedChip), alignment: 0.5);
     await tester.pumpAndSettle();
     expect(observedChip, findsOneWidget);
 
     final pickerRow = find.byKey(const ValueKey('filter-app-picker'));
+    await tester.scrollUntilVisible(pickerRow, -160, scrollable: formScrollable);
     await Scrollable.ensureVisible(tester.element(pickerRow), alignment: 0.5);
     await tester.pumpAndSettle();
     await tester.tap(pickerRow);
