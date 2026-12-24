@@ -25,7 +25,7 @@ class McpProtocolAndServerTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private class FakeExecutor : McpToolExecutor {
+    private open class FakeExecutor : McpToolExecutor {
         val calls = mutableListOf<String>()
 
         override suspend fun getAppStatus(config: McpConfig): JsonObject {
@@ -282,5 +282,151 @@ class McpProtocolAndServerTest {
 
         val nonObject = runCatching { parseConfigJsonObject("// b-box-local-nodes: []\n[1, 2]") }
         assertTrue(nonObject.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun httpServerHandlesTemplateUrlsInConfigReadFormatAndResourceRead() {
+        val config = McpConfig(port = 19080, redactSensitiveData = true, allowConfigRead = true)
+        val audit = McpAuditLog()
+        val session = McpRedactor.PlaceholderSession()
+        val profileJson = Json.parseToJsonElement(
+            """
+            {
+              "log": {"output": "https://example.com/{tag}"},
+              "route": {
+                "rule_set": [
+                  {"type": "remote", "tag": "private", "url": "https://user:secretPass@example.com/{tag}?access_token=tok123"}
+                ]
+              }
+            }
+            """.trimIndent(),
+        ) as JsonObject
+        val executor = object : FakeExecutor() {
+            override suspend fun readProfileConfig(config: McpConfig, profileId: Long?, section: String?): JsonObject {
+                val redacted = if (config.redactSensitiveData) {
+                    McpRedactor.redactConfig(profileJson, session) as JsonObject
+                } else {
+                    profileJson
+                }
+                return buildJsonObject {
+                    put("profileId", profileId ?: 1L)
+                    put("revision", "rev-template")
+                    put("redacted", config.redactSensitiveData)
+                    put("config", redacted)
+                }
+            }
+
+            override suspend fun formatConfig(config: McpConfig, content: String): JsonObject {
+                val parsed = parseConfigJsonObject(content)
+                val formatted = if (config.redactSensitiveData) {
+                    McpRedactor.redactConfig(parsed).toString()
+                } else {
+                    parsed.toString()
+                }
+                return buildJsonObject {
+                    put("formatted", formatted)
+                    put("redacted", config.redactSensitiveData)
+                }
+            }
+        }
+        lateinit var server: McpHttpServer
+        val protocol = McpProtocol("1.0.5", { config }, executor, audit, { server.createSession() })
+        server = McpHttpServer({ config }, protocol, audit)
+
+        val port = server.start(0)
+        try {
+            val formatResp = postMcp(
+                port,
+                """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"format_config","arguments":{"content":"{\"log\":{\"output\":\"https://example.com/{tag}\"}}"}}}""",
+                token = config.token,
+            )
+            assertEquals(200, formatResp.statusCode)
+            val formatResult = Json.parseToJsonElement(formatResp.body).jsonObject["result"]!!.jsonObject
+            assertEquals(false, formatResult["isError"]!!.jsonPrimitive.content.toBoolean())
+            assertTrue(formatResult["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content.contains("https://example.com/{tag}"))
+
+            val readResp = postMcp(
+                port,
+                """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_profile_config","arguments":{"profileId":1}}}""",
+                token = config.token,
+            )
+            assertEquals(200, readResp.statusCode)
+            val readResult = Json.parseToJsonElement(readResp.body).jsonObject["result"]!!.jsonObject
+            assertEquals(false, readResult["isError"]!!.jsonPrimitive.content.toBoolean())
+            val readText = readResult["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
+            assertTrue(readText.contains("https://example.com/{tag}"))
+            assertTrue(readText.contains("<<REDACTED:"))
+            assertFalse(readText.contains("secretPass"))
+            assertFalse(readText.contains("tok123"))
+
+            val resourceResp = postMcp(
+                port,
+                """{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"bbox://profile/selected/config"}}""",
+                token = config.token,
+            )
+            assertEquals(200, resourceResp.statusCode)
+            val resourceText = Json.parseToJsonElement(resourceResp.body)
+                .jsonObject["result"]!!
+                .jsonObject["contents"]!!
+                .jsonArray[0]
+                .jsonObject["text"]!!
+                .jsonPrimitive
+                .content
+            assertTrue(resourceText.contains("https://example.com/{tag}"))
+            assertFalse(resourceText.contains("secretPass"))
+            assertFalse(resourceText.contains("tok123"))
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun httpServerReturnsStructuredErrorsInsteadOfDroppingConnection() {
+        val config = McpConfig(port = 19080)
+        val audit = McpAuditLog()
+        val executor = object : FakeExecutor() {
+            override suspend fun getAppStatus(config: McpConfig): JsonObject {
+                throw StackOverflowError("simulated recursion")
+            }
+        }
+        lateinit var server: McpHttpServer
+        val protocol = McpProtocol("1.0.5", { config }, executor, audit, { server.createSession() })
+        server = McpHttpServer({ config }, protocol, audit)
+
+        val port = server.start(0)
+        try {
+            val badJsonrpc = postMcp(
+                port,
+                """{"jsonrpc":{},"id":1,"method":"ping"}""",
+                token = config.token,
+            )
+            assertEquals(200, badJsonrpc.statusCode)
+            assertEquals(-32600, Json.parseToJsonElement(badJsonrpc.body).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content.toInt())
+
+            val badToolName = postMcp(
+                port,
+                """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":{}}}""",
+                token = config.token,
+            )
+            assertEquals(200, badToolName.statusCode)
+            assertEquals(-32602, Json.parseToJsonElement(badToolName.body).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content.toInt())
+
+            val overflowResp = postMcp(
+                port,
+                """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_app_status","arguments":{}}}""",
+                token = config.token,
+            )
+            assertEquals(500, overflowResp.statusCode)
+            assertTrue(overflowResp.body.contains("Internal server error"))
+
+            val followUpPing = postMcp(
+                port,
+                """{"jsonrpc":"2.0","id":4,"method":"ping"}""",
+                token = config.token,
+            )
+            assertEquals(200, followUpPing.statusCode)
+        } finally {
+            server.close()
+        }
     }
 }

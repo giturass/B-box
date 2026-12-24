@@ -1,5 +1,6 @@
 package io.nekohasekai.sfa.mcp
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -258,6 +259,26 @@ internal class McpHttpServer(
                 }
             } catch (_: IOException) {
                 // Client disconnected
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                runCatching {
+                    writeResponse(
+                        socket.getOutputStream(),
+                        500,
+                        "Internal Server Error",
+                        """{"error":"Internal server error"}""",
+                    )
+                }
+            } catch (_: StackOverflowError) {
+                runCatching {
+                    writeResponse(
+                        socket.getOutputStream(),
+                        500,
+                        "Internal Server Error",
+                        """{"error":"Internal server error"}""",
+                    )
+                }
             }
         }
     }
@@ -483,6 +504,7 @@ internal class McpHttpServer(
         413 -> "Payload Too Large"
         415 -> "Unsupported Media Type"
         429 -> "Too Many Requests"
+        500 -> "Internal Server Error"
         else -> "Error"
     }
 }

@@ -100,11 +100,11 @@ internal class McpProtocol(
     }
 
     suspend fun handleRequest(request: JsonObject, incomingSessionId: String?): McpProtocolReply {
-        val jsonrpc = request["jsonrpc"]?.jsonPrimitive?.contentOrNull
+        val jsonrpc = (request["jsonrpc"] as? JsonPrimitive)?.contentOrNull
         if (jsonrpc != "2.0") {
             return McpProtocolReply(200, errorResponse(request["id"] ?: JsonNull, ERR_INVALID_REQUEST, "jsonrpc must be '2.0'"))
         }
-        val method = request["method"]?.jsonPrimitive?.contentOrNull
+        val method = (request["method"] as? JsonPrimitive)?.contentOrNull
             ?: return McpProtocolReply(200, errorResponse(request["id"] ?: JsonNull, ERR_INVALID_REQUEST, "Missing method"))
         val id = request["id"]
         val isNotification = id == null
@@ -130,10 +130,10 @@ internal class McpProtocol(
     }
 
     private fun handleInitialize(id: JsonElement, params: JsonObject, config: McpConfig): McpProtocolReply {
-        val requested = params["protocolVersion"]?.jsonPrimitive?.contentOrNull
+        val requested = (params["protocolVersion"] as? JsonPrimitive)?.contentOrNull
         val negotiated = if (requested in SUPPORTED_VERSIONS) requested!! else PROTOCOL_VERSION
         val sessionId = createSession()
-        val clientName = (params["clientInfo"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val clientName = ((params["clientInfo"] as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull.orEmpty()
         auditLog.record(
             method = "initialize",
             status = "ok",
@@ -190,7 +190,7 @@ internal class McpProtocol(
         config: McpConfig,
         sessionId: String?,
     ): McpProtocolReply {
-        val name = params["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val name = (params["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         if (name.isEmpty()) {
             return McpProtocolReply(200, errorResponse(id, ERR_INVALID_PARAMS, "Missing tool name"), sessionId)
         }
@@ -373,7 +373,7 @@ internal class McpProtocol(
         config: McpConfig,
         sessionId: String?,
     ): McpProtocolReply {
-        val uri = params["uri"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val uri = (params["uri"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         if (uri.isEmpty()) {
             return McpProtocolReply(200, errorResponse(id, ERR_INVALID_PARAMS, "Missing resource uri"), sessionId)
         }

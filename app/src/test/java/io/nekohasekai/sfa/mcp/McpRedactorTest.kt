@@ -277,4 +277,89 @@ class McpRedactorTest {
         assertFalse(redacted.contains("999999"))
         assertNotEquals(logLine, redacted)
     }
+
+    @Test
+    fun handlesTemplateAndNonRfcUrlsWithoutStackOverflowWhileRedactingSecrets() {
+        assertEquals("https://example.com/{tag}", McpRedactor.redactUrl("https://example.com/{tag}"))
+        assertEquals(
+            "https://example.com/path[0]/100%|a^b",
+            McpRedactor.redactUrl("https://example.com/path[0]/100%|a^b"),
+        )
+        assertEquals(
+            "https://[REDACTED]@example.com/{tag}?access_token=[REDACTED]&page=2#[REDACTED]",
+            McpRedactor.redactUrl("https://user:secretPass@example.com/{tag}?access_token=tok123&page=2#fragSecret"),
+        )
+        assertEquals(
+            "https://example.com/{tag}?code=[REDACTED]&name={name}",
+            McpRedactor.redactUrl("https://example.com/{tag}?code=myCode&name={name}"),
+        )
+        assertEquals(
+            "https://example.com/v1/[REDACTED]",
+            McpRedactor.redactUrl("https://example.com/v1/sk-live-1234567890abcdef1234"),
+        )
+        assertEquals(
+            "/api/{id}?code=[REDACTED]&page=1#[REDACTED]",
+            McpRedactor.redactUrl("/api/{id}?code=myCode&page=1#frag"),
+        )
+        assertEquals(
+            "/redirect?next=https://example.com/{tag}&token=[REDACTED]",
+            McpRedactor.redactUrl("/redirect?next=https://example.com/{tag}&token=abc123"),
+        )
+        assertEquals(
+            "https://example.com/{tag} password=[REDACTED]",
+            McpRedactor.redactUrl("https://example.com/{tag} password=secret123"),
+        )
+
+        val logLine = "fetch https://user:secret@example.com/{tag}?api_key=999 failed"
+        val redactedLog = McpRedactor.redactText(logLine)
+        assertFalse(redactedLog.contains("secret"))
+        assertFalse(redactedLog.contains("999"))
+        assertTrue(redactedLog.contains("https://[REDACTED]@example.com/{tag}?api_key=[REDACTED]"))
+    }
+
+    @Test
+    fun redactsConfigWithTemplateUrlsAndPreservesPlaceholderRoundTrip() {
+        val config = Json.parseToJsonElement(
+            """
+            {
+              "log": {"output": "https://example.com/{tag}"},
+              "route": {
+                "rule_set": [
+                  {
+                    "type": "remote",
+                    "tag": "geo",
+                    "url": "https://cdn.example.com/rules/{tag}.srs"
+                  },
+                  {
+                    "type": "remote",
+                    "tag": "private",
+                    "url": "https://user:pass@cdn.example.com/{tag}?token=myToken#sec"
+                  }
+                ]
+              }
+            }
+            """.trimIndent(),
+        ) as JsonObject
+
+        val session = McpRedactor.PlaceholderSession()
+        val redacted = McpRedactor.redactConfig(config, session) as JsonObject
+        val serialized = redacted.toString()
+
+        assertEquals("https://example.com/{tag}", redacted["log"]!!.jsonObject["output"]!!.jsonPrimitive.content)
+        val ruleSets = redacted["route"]!!.jsonObject["rule_set"]!!.jsonArray
+        assertEquals(
+            "https://cdn.example.com/rules/{tag}.srs",
+            ruleSets[0].jsonObject["url"]!!.jsonPrimitive.content,
+        )
+        assertTrue(ruleSets[1].jsonObject["url"]!!.jsonPrimitive.content.startsWith("<<REDACTED:"))
+        assertFalse(serialized.contains("user:pass"))
+        assertFalse(serialized.contains("myToken"))
+        assertFalse(serialized.contains("#sec"))
+
+        val restored = McpRedactor.restoreConfigPlaceholders(redacted, config, session) as JsonObject
+        assertEquals(
+            "https://user:pass@cdn.example.com/{tag}?token=myToken#sec",
+            restored["route"]!!.jsonObject["rule_set"]!!.jsonArray[1].jsonObject["url"]!!.jsonPrimitive.content,
+        )
+    }
 }

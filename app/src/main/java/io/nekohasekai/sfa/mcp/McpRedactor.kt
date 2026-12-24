@@ -317,23 +317,88 @@ internal object McpRedactor {
     fun redactUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return rawUrl
-        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return redactText(rawUrl)
-        val scheme = uri.scheme ?: return redactText(rawUrl)
-        val authority = uri.rawAuthority
-        val redactedAuthority = if (authority != null && '@' in authority) {
-            "$REDACTED@${authority.substringAfterLast('@')}"
-        } else {
-            authority
+        if (trimmed.any(Char::isWhitespace)) return redactText(rawUrl)
+        val redacted = redactSingleUrl(trimmed)
+        return if (redacted == trimmed) rawUrl else redacted
+    }
+
+    private fun hasSchemePrefix(url: String): Boolean {
+        val idx = url.indexOf("://")
+        if (idx <= 0 || !url[0].isLetter()) return false
+        for (i in 1 until idx) {
+            val c = url[i]
+            if (!c.isLetterOrDigit() && c != '+' && c != '-' && c != '.') return false
         }
-        val rawQuery = uri.rawQuery
-        val redactedQuery = if (rawQuery != null) redactFormOrQuery(rawQuery) else null
-        return buildString {
-            append(scheme).append("://")
-            if (redactedAuthority != null) append(redactedAuthority)
-            if (uri.rawPath != null) append(uri.rawPath)
-            if (redactedQuery != null) append('?').append(redactedQuery)
-            if (uri.rawFragment != null) append('#').append(REDACTED)
+        return true
+    }
+
+    /** Redacts a single whitespace-free URL without calling [redactText] (prevents mutual recursion). */
+    private fun redactSingleUrl(url: String): String {
+        val hasScheme = hasSchemePrefix(url)
+        val uri = if (hasScheme) runCatching { URI(url) }.getOrNull() else null
+        val scheme = uri?.scheme
+        if (uri != null && scheme != null) {
+            val authority = uri.rawAuthority
+            val redactedAuthority = if (authority != null && '@' in authority) {
+                "$REDACTED@${redactInlinePatterns(authority.substringAfterLast('@'))}"
+            } else {
+                authority?.let(::redactInlinePatterns)
+            }
+            val redactedPath = uri.rawPath?.let(::redactInlinePatterns)
+            val redactedQuery = uri.rawQuery?.let(::redactFormOrQuery)
+            return buildString {
+                append(scheme).append("://")
+                if (redactedAuthority != null) append(redactedAuthority)
+                if (redactedPath != null) append(redactedPath)
+                if (redactedQuery != null) append('?').append(redactedQuery)
+                if (uri.rawFragment != null) append('#').append(REDACTED)
+            }
         }
+        val cleaned = PEM_PRIVATE_KEY_REGEX.replace(url, REDACTED)
+        if (hasSchemePrefix(cleaned)) {
+            val schemeEnd = cleaned.indexOf("://")
+            val fallbackScheme = cleaned.substring(0, schemeEnd)
+            val rest = cleaned.substring(schemeEnd + 3)
+            val hashIdx = rest.indexOf('#')
+            val beforeFragment = if (hashIdx >= 0) rest.substring(0, hashIdx) else rest
+            val hasFragment = hashIdx >= 0
+            val queryIdx = beforeFragment.indexOf('?')
+            val beforeQuery = if (queryIdx >= 0) beforeFragment.substring(0, queryIdx) else beforeFragment
+            val rawQuery = if (queryIdx >= 0) beforeFragment.substring(queryIdx + 1) else null
+            val slashIdx = beforeQuery.indexOf('/')
+            val authority = if (slashIdx >= 0) beforeQuery.substring(0, slashIdx) else beforeQuery
+            val path = if (slashIdx >= 0) beforeQuery.substring(slashIdx) else ""
+            val redactedAuthority = if ('@' in authority) {
+                "$REDACTED@${redactInlinePatterns(authority.substringAfterLast('@'))}"
+            } else {
+                redactInlinePatterns(authority)
+            }
+            val redactedPath = redactInlinePatterns(path)
+            val redactedQuery = rawQuery?.let(::redactFormOrQuery)
+            return buildString {
+                append(fallbackScheme).append("://")
+                append(redactedAuthority)
+                append(redactedPath)
+                if (redactedQuery != null) append('?').append(redactedQuery)
+                if (hasFragment) append('#').append(REDACTED)
+            }
+        }
+        if (cleaned.startsWith("/") && ('?' in cleaned || '#' in cleaned)) {
+            val hashIdx = cleaned.indexOf('#')
+            val beforeFragment = if (hashIdx >= 0) cleaned.substring(0, hashIdx) else cleaned
+            val hasFragment = hashIdx >= 0
+            val queryIdx = beforeFragment.indexOf('?')
+            val path = if (queryIdx >= 0) beforeFragment.substring(0, queryIdx) else beforeFragment
+            val rawQuery = if (queryIdx >= 0) beforeFragment.substring(queryIdx + 1) else null
+            val redactedPath = redactInlinePatterns(path)
+            val redactedQuery = rawQuery?.let(::redactFormOrQuery)
+            return buildString {
+                append(redactedPath)
+                if (redactedQuery != null) append('?').append(redactedQuery)
+                if (hasFragment) append('#').append(REDACTED)
+            }
+        }
+        return redactInlinePatterns(cleaned)
     }
 
     /** Subscription URLs often embed credentials in the path itself; keep only scheme + host. */
@@ -369,7 +434,7 @@ internal object McpRedactor {
     fun redactText(text: String): String {
         if (text.isEmpty()) return text
         var result = PEM_PRIVATE_KEY_REGEX.replace(text, REDACTED)
-        result = URL_IN_TEXT_REGEX.replace(result) { match -> redactUrl(match.value) }
+        result = URL_IN_TEXT_REGEX.replace(result) { match -> redactSingleUrl(match.value) }
         result = redactInlinePatterns(result)
         return result
     }
