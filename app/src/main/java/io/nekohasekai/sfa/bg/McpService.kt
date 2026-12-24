@@ -46,12 +46,18 @@ class McpService : Service() {
             return START_NOT_STICKY
         }
         createChannel()
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            buildNotification(McpServerManager.activePort()),
-            foregroundServiceType(),
-        )
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification(McpServerManager.activePort()),
+                foregroundServiceType(),
+            )
+        } catch (error: Exception) {
+            McpServerManager.onServiceStartFailed(generation, error)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (collectJob == null) {
             collectJob = scope.launch {
                 McpServerManager.state.collect { state ->

@@ -60,9 +60,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -77,7 +77,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
 import java.net.URI
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Real Android/libbox backend implementation for MCP tools.
@@ -87,15 +86,36 @@ internal class McpBackendExecutor(
     private val context: Context,
     private val onProfilesMutated: () -> Unit = {},
 ) : McpToolExecutor {
+    companion object {
+        private const val MAX_PLACEHOLDER_PROFILES = 16
+    }
+
     private val captureDir = File(context.noBackupFilesDir, "http-debug")
     private val capturesStoreDir = File(captureDir, "captures")
     private val captureSettings = CaptureSettings(captureDir)
-    private val placeholdersByProfile = ConcurrentHashMap<Long, McpRedactor.PlaceholderSession>()
+    private val placeholdersLock = Any()
+    private val placeholdersByProfile = LinkedHashMap<Long, McpRedactor.PlaceholderSession>(16, 0.75f, true)
     private val jsonParser = Json { ignoreUnknownKeys = true }
+    private val prettyJson = Json { prettyPrint = true }
 
     fun clearPlaceholders() {
-        placeholdersByProfile.clear()
+        synchronized(placeholdersLock) {
+            placeholdersByProfile.clear()
+        }
     }
+
+    private fun getOrCreatePlaceholderSession(profileId: Long): McpRedactor.PlaceholderSession =
+        synchronized(placeholdersLock) {
+            placeholdersByProfile[profileId]?.let { return it }
+            while (placeholdersByProfile.size >= MAX_PLACEHOLDER_PROFILES && placeholdersByProfile.isNotEmpty()) {
+                val oldestKey = placeholdersByProfile.entries.iterator().next().key
+                placeholdersByProfile.remove(oldestKey)
+            }
+            McpRedactor.PlaceholderSession().also { placeholdersByProfile[profileId] = it }
+        }
+
+    private fun getPlaceholderSession(profileId: Long): McpRedactor.PlaceholderSession? =
+        synchronized(placeholdersLock) { placeholdersByProfile[profileId] }
 
     private fun requireLocal() {
         require(!CommandTarget.isRemote) {
@@ -129,11 +149,13 @@ internal class McpBackendExecutor(
         val captureStatus = withContext(Dispatchers.IO) {
             runCatching { jsonParser.parseToJsonElement(readUICaptureStatus()) as? JsonObject }.getOrNull()
         }
-        val liveStatus = if (!CommandTarget.isRemote && status == Status.Started) {
-            queryLiveStatusSnapshot()
+        val liveStatusResult = if (!CommandTarget.isRemote && status == Status.Started) {
+            runCatching { queryLiveStatusSnapshot() }
         } else {
             null
         }
+        val liveStatus = liveStatusResult?.getOrNull()
+        val liveStatusError = liveStatusResult?.exceptionOrNull()
         return buildJsonObject {
             put("appVersion", BuildConfig.VERSION_NAME)
             put("coreVersion", version())
@@ -148,6 +170,8 @@ internal class McpBackendExecutor(
                 put("downlinkTotal", liveStatus.downlinkTotal)
                 put("clashModes", buildJsonArray { liveStatus.clashModes.forEach { add(JsonPrimitive(it)) } })
                 put("selectedClashMode", liveStatus.selectedClashMode)
+            } else if (liveStatusError != null) {
+                put("liveStatusError", McpRedactor.redactText(liveStatusError.message ?: liveStatusError.toString()))
             }
             if (runtimeMemory != null) {
                 put(
@@ -460,7 +484,7 @@ internal class McpBackendExecutor(
         requireLocal()
         val request = buildJsonObject {
             put("query", query)
-            put("filter", filter)
+            put("filter", normalizeCaptureFilter(filter))
             put("sort", sort)
             put("limit", limit)
             put("offset", offset)
@@ -657,7 +681,8 @@ internal class McpBackendExecutor(
         }
         return buildJsonObject {
             put("tag", tag)
-            put("tested", true)
+            put("started", true)
+            put("async", true)
         }
     }
 
@@ -746,7 +771,7 @@ internal class McpBackendExecutor(
                 val formatted = formatConfig(raw)
                 val parsed = parseConfigJsonObject(formatted, jsonParser)
                 val outputElement: JsonElement = if (config.redactSensitiveData) {
-                    val session = placeholdersByProfile.computeIfAbsent(profile.id) { McpRedactor.PlaceholderSession() }
+                    val session = getOrCreatePlaceholderSession(profile.id)
                     McpRedactor.redactConfig(parsed, session)
                 } else {
                     parsed
@@ -780,7 +805,7 @@ internal class McpBackendExecutor(
                     val profile = resolveProfile(profileId)
                     val originalRaw = formatConfig(File(profile.typed.path).readText())
                     val originalObj = parseConfigJsonObject(originalRaw, jsonParser)
-                    val session = placeholdersByProfile[profile.id]
+                    val session = getPlaceholderSession(profile.id)
                         ?: throw IllegalArgumentException("No redaction session for profile ${profile.id}; call read_profile_config first")
                     McpRedactor.restoreConfigPlaceholders(parsed, originalObj, session).toString()
                 }
@@ -806,17 +831,50 @@ internal class McpBackendExecutor(
     override suspend fun formatConfig(config: McpConfig, content: String): JsonObject {
         ensureInitialized()
         requireLocal()
-        val formatted = withContext(Dispatchers.IO) { formatConfig(ProfileFormat.stripBom(content)) }
-        val output = if (config.redactSensitiveData) {
-            val parsed = parseConfigJsonObject(formatted, jsonParser)
-            McpRedactor.redactConfig(parsed).toString()
-        } else {
-            formatted
+        val stripped = ProfileFormat.stripBom(content)
+        val output = withContext(Dispatchers.IO) {
+            if (!config.redactSensitiveData) {
+                formatConfig(stripped)
+            } else {
+                val directFormatted = runCatching { formatConfig(stripped) }
+                if (directFormatted.isSuccess) {
+                    val parsed = parseConfigJsonObject(directFormatted.getOrThrow(), jsonParser)
+                    val redacted = McpRedactor.redactConfig(parsed)
+                    prettyJson.encodeToString(JsonElement.serializer(), redacted)
+                } else {
+                    val originalError = directFormatted.exceptionOrNull()!!
+                    val formattedWithSession = if (stripped.contains("<<REDACTED:")) {
+                        formatRedactedWithActiveSession(stripped)
+                    } else {
+                        null
+                    }
+                    formattedWithSession ?: throw originalError
+                }
+            }
         }
         return buildJsonObject {
             put("formatted", output)
             put("redacted", config.redactSensitiveData)
         }
+    }
+
+    private suspend fun formatRedactedWithActiveSession(stripped: String): String? {
+        val selectedId = Settings.selectedProfile
+        if (selectedId <= 0L) return null
+        val session = getPlaceholderSession(selectedId) ?: return null
+        return runCatching {
+            ProfileContent.mutex.withLock {
+                val profile = ProfileManager.get(selectedId) ?: return@withLock null
+                val parsed = parseConfigJsonObject(stripped, jsonParser)
+                val originalRaw = formatConfig(File(profile.typed.path).readText())
+                val originalObj = parseConfigJsonObject(originalRaw, jsonParser)
+                val restored = McpRedactor.restoreConfigPlaceholders(parsed, originalObj, session)
+                val formatted = formatConfig(restored.toString())
+                val formattedObj = parseConfigJsonObject(formatted, jsonParser)
+                val redacted = McpRedactor.redactConfig(formattedObj, session)
+                prettyJson.encodeToString(JsonElement.serializer(), redacted)
+            }
+        }.getOrNull()
     }
 
     override suspend fun patchProfileConfig(
@@ -846,7 +904,18 @@ internal class McpBackendExecutor(
     ): JsonObject = mutateProfileConfig(config, profileId, expectedRevision) { originalObj, _ ->
         val route = (originalObj["route"] as? JsonObject) ?: JsonObject(emptyMap())
         val existingRules = (route["rules"] as? JsonArray)?.toMutableList() ?: mutableListOf()
-        if (existingRules.any { it == rule }) {
+        val canonicalCandidate = runCatching {
+            val wrapper = buildJsonObject {
+                put("route", buildJsonObject { put("rules", buildJsonArray { add(rule) }) })
+            }
+            val formatted = formatConfig(wrapper.toString())
+            val parsed = parseConfigJsonObject(formatted, jsonParser)
+            ((parsed["route"] as? JsonObject)?.get("rules") as? JsonArray)?.firstOrNull() as? JsonObject
+        }.getOrNull()?.let(::canonicalizeRouteRule) ?: canonicalizeRouteRule(rule)
+        if (existingRules.any { existing ->
+                (existing as? JsonObject)?.let(::canonicalizeRouteRule) == canonicalCandidate
+            }
+        ) {
             throw IllegalArgumentException("Routing rule already exists")
         }
         val insertIndex = when (position) {
@@ -856,7 +925,7 @@ internal class McpBackendExecutor(
                 val preambleActions = setOf("sniff", "hijack-dns", "resolve")
                 var idx = 0
                 while (idx < existingRules.size) {
-                    val action = (existingRules[idx] as? JsonObject)?.get("action")?.jsonPrimitive?.contentOrNull
+                    val action = ((existingRules[idx] as? JsonObject)?.get("action") as? JsonPrimitive)?.contentOrNull
                     if (action in preambleActions) idx++ else break
                 }
                 idx
@@ -944,7 +1013,7 @@ internal class McpBackendExecutor(
                     val originalObj = parseConfigJsonObject(originalFormatted, jsonParser)
                     val candidateRawObj = transform(originalObj, profile)
                     val resolvedObj = if (candidateRawObj.toString().contains("<<REDACTED:")) {
-                        val session = placeholdersByProfile[profile.id]
+                        val session = getPlaceholderSession(profile.id)
                             ?: throw IllegalArgumentException("No redaction session for profile ${profile.id}; call read_profile_config first")
                         McpRedactor.restoreConfigPlaceholders(candidateRawObj, originalObj, session) as JsonObject
                     } else {
@@ -997,7 +1066,11 @@ internal class McpBackendExecutor(
             newCommandClient(
                 object : CommandClientHandler {
                     override fun connected() {}
-                    override fun disconnected(message: String) {}
+                    override fun disconnected(message: String) {
+                        val err = IllegalStateException(message.ifBlank { "Disconnected from sing-box status stream" })
+                        statusDeferred.completeExceptionally(err)
+                        modeDeferred.completeExceptionally(err)
+                    }
                     override fun writeStatus(message: StatusMessage) {
                         statusDeferred.complete(message)
                     }
@@ -1019,12 +1092,20 @@ internal class McpBackendExecutor(
         )
         try {
             client.connect()
-            val status = withTimeoutOrNull(2500L) { statusDeferred.await() }
-            val modes = withTimeoutOrNull(500L) { modeDeferred.await() } ?: (emptyList<String>() to "")
+            val status = try {
+                withTimeout(2500L) { statusDeferred.await() }
+            } catch (_: TimeoutCancellationException) {
+                throw IllegalStateException("Timed out waiting for sing-box status snapshot")
+            }
+            val modes = try {
+                withTimeout(1000L) { modeDeferred.await() }
+            } catch (_: TimeoutCancellationException) {
+                throw IllegalStateException("Timed out waiting for sing-box clash mode snapshot")
+            }
             LiveStatusSnapshot(
-                connectionsCount = (status?.connectionsIn ?: 0) + (status?.connectionsOut ?: 0),
-                uplinkTotal = status?.uplinkTotal ?: 0L,
-                downlinkTotal = status?.downlinkTotal ?: 0L,
+                connectionsCount = status.connectionsIn,
+                uplinkTotal = status.uplinkTotal,
+                downlinkTotal = status.downlinkTotal,
                 clashModes = modes.first,
                 selectedClashMode = modes.second,
             )
@@ -1041,7 +1122,9 @@ internal class McpBackendExecutor(
                 object : CommandClientHandler {
                     override fun connected() {}
                     override fun disconnected(message: String) {
-                        deferred.complete(emptyList())
+                        deferred.completeExceptionally(
+                            IllegalStateException(message.ifBlank { "Disconnected from sing-box group stream" }),
+                        )
                     }
                     override fun writeGroups(message: List<OutboundGroup>) {
                         deferred.complete(message.map { Group(it) })
@@ -1062,7 +1145,11 @@ internal class McpBackendExecutor(
         )
         try {
             client.connect()
-            withTimeoutOrNull(3000L) { deferred.await() }.orEmpty()
+            try {
+                withTimeout(3000L) { deferred.await() }
+            } catch (_: TimeoutCancellationException) {
+                throw IllegalStateException("Timed out waiting for proxy groups from sing-box")
+            }
         } finally {
             client.use { runCatching { it.disconnect() } }
         }
@@ -1076,7 +1163,9 @@ internal class McpBackendExecutor(
                 object : CommandClientHandler {
                     override fun connected() {}
                     override fun disconnected(message: String) {
-                        deferred.complete(emptyList())
+                        deferred.completeExceptionally(
+                            IllegalStateException(message.ifBlank { "Disconnected from sing-box connections stream" }),
+                        )
                     }
                     override fun writeConnectionEvents(events: ConnectionEvents?) {
                         if (events == null) return
@@ -1105,7 +1194,11 @@ internal class McpBackendExecutor(
         )
         try {
             client.connect()
-            withTimeoutOrNull(3000L) { deferred.await() }.orEmpty()
+            try {
+                withTimeout(3000L) { deferred.await() }
+            } catch (_: TimeoutCancellationException) {
+                throw IllegalStateException("Timed out waiting for connections snapshot from sing-box")
+            }
         } finally {
             client.use { runCatching { it.disconnect() } }
         }
@@ -1120,7 +1213,9 @@ internal class McpBackendExecutor(
                 object : CommandClientHandler {
                     override fun connected() {}
                     override fun disconnected(message: String) {
-                        firstBatch.complete(Unit)
+                        firstBatch.completeExceptionally(
+                            IllegalStateException(message.ifBlank { "Disconnected from sing-box log stream" }),
+                        )
                     }
                     override fun writeLogs(messageList: List<LogEntry>) {
                         synchronized(collected) {
@@ -1144,7 +1239,11 @@ internal class McpBackendExecutor(
         )
         try {
             client.connect()
-            withTimeoutOrNull(1500L) { firstBatch.await() }
+            try {
+                withTimeout(2500L) { firstBatch.await() }
+            } catch (_: TimeoutCancellationException) {
+                throw IllegalStateException("Timed out waiting for logs from sing-box")
+            }
             synchronized(collected) { collected.toList() }
         } finally {
             client.use { runCatching { it.disconnect() } }
@@ -1159,4 +1258,35 @@ internal fun parseConfigJsonObject(
     val clean = ProfileFormat.stripJsonComments(ProfileFormat.stripBom(raw)).trim()
     return jsonParser.parseToJsonElement(clean) as? JsonObject
         ?: throw IllegalArgumentException("Configuration must be a JSON object")
+}
+
+internal fun normalizeCaptureFilter(filter: String): String = when (filter.trim().lowercase()) {
+    "", "all" -> "All"
+    "active" -> "Active"
+    "captured" -> "Captured"
+    "finished", "closed" -> "Finished"
+    else -> filter.trim()
+}
+
+internal fun canonicalizeRouteRule(rule: JsonObject): JsonObject = buildJsonObject {
+    for ((key, value) in rule) {
+        if (key == "action" && (value as? JsonPrimitive)?.takeIf { it.isString }?.content == "route") {
+            continue
+        }
+        if (key == "type" && (value as? JsonPrimitive)?.takeIf { it.isString }?.content == "default") {
+            continue
+        }
+        if (key == "rules" && value is JsonArray) {
+            put(
+                key,
+                buildJsonArray {
+                    for (child in value) {
+                        add(if (child is JsonObject) canonicalizeRouteRule(child) else child)
+                    }
+                },
+            )
+        } else {
+            put(key, value)
+        }
+    }
 }

@@ -362,4 +362,173 @@ class McpRedactorTest {
             restored["route"]!!.jsonObject["rule_set"]!!.jsonArray[1].jsonObject["url"]!!.jsonPrimitive.content,
         )
     }
+
+    @Test
+    fun statelessRedactionPreservesPlaceholdersForFormatConfigRoundTrip() {
+        val original = Json.parseToJsonElement(sampleConfigJson) as JsonObject
+        val session = McpRedactor.PlaceholderSession()
+        val redacted = McpRedactor.redactConfig(original, session) as JsonObject
+
+        // Simulate format_config running stateless redaction on an already-redacted config
+        val withNewSecret = applyJsonMergePatch(
+            redacted,
+            buildJsonObject {
+                put(
+                    "experimental",
+                    buildJsonObject {
+                        put(
+                            "clash_api",
+                            buildJsonObject {
+                                put("external_controller", "127.0.0.1:9091")
+                            },
+                        )
+                    },
+                )
+            },
+        ) as JsonObject
+        val formattedRedacted = McpRedactor.redactConfig(withNewSecret) as JsonObject
+
+        // Existing placeholders must survive stateless redaction intact (not turned into "[REDACTED]")
+        val originalPasswordPlaceholder = redacted["outbounds"]!!.jsonArray[1].jsonObject["password"]!!.jsonPrimitive.content
+        val afterFormatPassword = formattedRedacted["outbounds"]!!.jsonArray[1].jsonObject["password"]!!.jsonPrimitive.content
+        assertEquals(originalPasswordPlaceholder, afterFormatPassword)
+
+        val restored = McpRedactor.restoreConfigPlaceholders(formattedRedacted, original, session) as JsonObject
+        assertEquals(
+            "my-ss-secret-password",
+            restored["outbounds"]!!.jsonArray[1].jsonObject["password"]!!.jsonPrimitive.content,
+        )
+        assertEquals(
+            "clash-api-secret-token",
+            restored["experimental"]!!.jsonObject["clash_api"]!!.jsonObject["secret"]!!.jsonPrimitive.content,
+        )
+        assertEquals(
+            "127.0.0.1:9091",
+            restored["experimental"]!!.jsonObject["clash_api"]!!.jsonObject["external_controller"]!!.jsonPrimitive.content,
+        )
+
+        // Plaintext secrets added to a stateless format_config call are still redacted
+        val plaintextConfig = Json.parseToJsonElement(
+            """{"outbounds":[{"type":"shadowsocks","tag":"ss","password":"fresh-plain-secret"}]}""",
+        ) as JsonObject
+        val stateless = McpRedactor.redactConfig(plaintextConfig) as JsonObject
+        assertEquals(
+            McpRedactor.REDACTED,
+            stateless["outbounds"]!!.jsonArray[0].jsonObject["password"]!!.jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun handlesMultiTagRuleSetArrayWithoutCrashingAndPreservesRoundTrip() {
+        val config = Json.parseToJsonElement(
+            """
+            {
+              "route": {
+                "rule_set": [
+                  {
+                    "type": "remote",
+                    "tag": ["geoip-cn", "geosite-cn"],
+                    "url": "https://user:topsecret@rules.example.com/cn.srs?token=abc123"
+                  },
+                  {
+                    "type": "remote",
+                    "tag": "single-tag",
+                    "url": "https://rules.example.com/public.srs"
+                  }
+                ]
+              }
+            }
+            """.trimIndent(),
+        ) as JsonObject
+
+        val session = McpRedactor.PlaceholderSession()
+        val redacted = McpRedactor.redactConfig(config, session) as JsonObject
+        val multiRuleSet = redacted["route"]!!.jsonObject["rule_set"]!!.jsonArray[0].jsonObject
+        val placeholder = multiRuleSet["url"]!!.jsonPrimitive.content
+        assertTrue(placeholder.startsWith("<<REDACTED:"))
+        assertFalse(redacted.toString().contains("topsecret"))
+        assertFalse(redacted.toString().contains("abc123"))
+
+        val restored = McpRedactor.restoreConfigPlaceholders(redacted, config, session) as JsonObject
+        assertEquals(
+            "https://user:topsecret@rules.example.com/cn.srs?token=abc123",
+            restored["route"]!!.jsonObject["rule_set"]!!.jsonArray[0].jsonObject["url"]!!.jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun updatesCapturePreviewEncodingFromBase64ToTextAfterDecodingOrRedacting() {
+        val jsonBody = """{"user":"alice","token":"secret-tok-123"}"""
+        val textPreview = buildJsonObject {
+            put("encoding", "base64")
+            put("text", Base64.getEncoder().encodeToString(jsonBody.toByteArray(Charsets.UTF_8)))
+            put(
+                "message",
+                buildJsonObject {
+                    put(
+                        "headers",
+                        buildJsonArray {
+                            add(buildJsonObject { put("name", "Content-Type"); put("value", "application/json") })
+                        },
+                    )
+                },
+            )
+        }
+        val redactedText = McpRedactor.redactCapturePreview(textPreview)
+        assertEquals("text", redactedText["encoding"]!!.jsonPrimitive.content)
+        val decodedText = redactedText["text"]!!.jsonPrimitive.content
+        assertTrue(decodedText.contains("alice"))
+        assertFalse(decodedText.contains("secret-tok-123"))
+        assertTrue(decodedText.contains(McpRedactor.REDACTED))
+
+        val binaryPreview = buildJsonObject {
+            put("encoding", "base64")
+            put("text", Base64.getEncoder().encodeToString(byteArrayOf(0, 1, 2, 3, 4, 5)))
+        }
+        val redactedBinary = McpRedactor.redactCapturePreview(binaryPreview)
+        assertEquals("text", redactedBinary["encoding"]!!.jsonPrimitive.content)
+        assertTrue(redactedBinary["text"]!!.jsonPrimitive.content.contains("binary payload: 6 bytes"))
+
+        val emptyPreview = buildJsonObject {
+            put("encoding", "base64")
+            put("text", "")
+        }
+        val redactedEmpty = McpRedactor.redactCapturePreview(emptyPreview)
+        assertEquals("base64", redactedEmpty["encoding"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun placeholderSessionDeduplicatesAndEnforcesLruAndTtlBounds() {
+        var clock = 1_000L
+        val session = McpRedactor.PlaceholderSession(
+            maxEntries = 2,
+            ttlMs = 10_000L,
+            now = { clock },
+        )
+
+        val tokenA1 = session.register("$.outbounds[0].password", "password", JsonPrimitive("secret-a"))
+        val tokenA2 = session.register("$.outbounds[0].password", "password", JsonPrimitive("secret-a"))
+        assertEquals(tokenA1, tokenA2)
+        assertEquals(1, session.size())
+
+        val tokenB = session.register("$.outbounds[1].password", "password", JsonPrimitive("secret-b"))
+        assertEquals(2, session.size())
+
+        // Touch A so B becomes least-recently-used
+        clock += 1_000L
+        assertEquals(JsonPrimitive("secret-a"), session.lookup(tokenA1)?.original)
+
+        // Adding C evicts B (LRU), keeping A and C
+        val tokenC = session.register("$.outbounds[2].password", "password", JsonPrimitive("secret-c"))
+        assertEquals(2, session.size())
+        assertEquals(null, session.lookup(tokenB))
+        assertEquals(JsonPrimitive("secret-a"), session.lookup(tokenA1)?.original)
+        assertEquals(JsonPrimitive("secret-c"), session.lookup(tokenC)?.original)
+
+        // Advancing clock past TTL expires all entries
+        clock += 10_000L
+        assertEquals(0, session.size())
+        assertEquals(null, session.lookup(tokenA1))
+        assertEquals(null, session.lookup(tokenC))
+    }
 }

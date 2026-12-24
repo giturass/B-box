@@ -106,12 +106,23 @@ internal object McpServerManager {
                 throw error
             }
         }
-        auditLog.record("server", null, "ok", "Started on ${McpConfig.LOOPBACK_HOST}:$port")
-        runCatching {
+        try {
             val intent = Intent(Application.application, McpService::class.java)
                 .putExtra(McpService.EXTRA_GENERATION, generation)
             ContextCompat.startForegroundService(Application.application, intent)
+        } catch (error: Exception) {
+            synchronized(access) {
+                if (runGeneration == generation && server.isRunning) {
+                    server.close()
+                    executor.clearPlaceholders()
+                }
+                lastError = error.message ?: error.toString()
+            }
+            auditLog.record("server", null, "error", "Failed to start foreground service: ${lastError.orEmpty()}")
+            publish()
+            throw error
         }
+        auditLog.record("server", null, "ok", "Started on ${McpConfig.LOOPBACK_HOST}:$port")
         publish()
         return buildSnapshot()
     }
@@ -140,7 +151,7 @@ internal object McpServerManager {
     fun updateConfig(args: Map<String, Any?>): Map<String, Any?> {
         require(!CommandTarget.isRemote) { "MCP server is only available for the local service" }
         ensureInit()
-        var needsRestart = false
+        var reboundPort: Int? = null
         synchronized(access) {
             val current = store.load()
             val requestedPort = (args["port"] as? Number)?.toInt() ?: current.port
@@ -155,20 +166,28 @@ internal object McpServerManager {
                 allowAppControl = args["allowAppControl"] as? Boolean ?: current.allowAppControl,
                 allowConfigWrite = args["allowConfigWrite"] as? Boolean ?: current.allowConfigWrite,
             )
-            store.update { updated }
             if (server.isRunning && requestedPort != server.boundPort) {
-                needsRestart = true
+                try {
+                    reboundPort = server.rebind(requestedPort) { boundPort ->
+                        store.update { updated.copy(port = boundPort) }
+                    }
+                    lastError = null
+                } catch (error: Exception) {
+                    lastError = error.message ?: error.toString()
+                    publish()
+                    throw error
+                }
+            } else {
+                store.update { updated }
             }
             if (!updated.allowConfigRead) {
                 executor.clearPlaceholders()
             }
         }
-        if (needsRestart) {
-            stop()
-            start()
-        } else {
-            publish()
+        if (reboundPort != null) {
+            auditLog.record("server", null, "ok", "Rebound to ${McpConfig.LOOPBACK_HOST}:$reboundPort")
         }
+        publish()
         return buildSnapshot()
     }
 
@@ -200,6 +219,25 @@ internal object McpServerManager {
         ensureInit()
         auditLog.clear()
         return buildSnapshot()
+    }
+
+    fun onServiceStartFailed(generation: Long, error: Throwable) {
+        val shouldRecord = synchronized(access) {
+            if (generation != 0L && generation == runGeneration && initialized) {
+                if (server.isRunning) {
+                    server.close()
+                    executor.clearPlaceholders()
+                }
+                lastError = error.message ?: error.toString()
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldRecord) {
+            auditLog.record("server", null, "error", "Foreground service failed: ${lastError.orEmpty()}")
+            publish()
+        }
     }
 
     fun onServiceDestroyed(generation: Long) {

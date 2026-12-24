@@ -19,6 +19,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
 
 class McpProtocolAndServerTest {
@@ -426,6 +428,160 @@ class McpProtocolAndServerTest {
             )
             assertEquals(200, followUpPing.statusCode)
         } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun captureQuerySchemaAndFilterNormalizationUseFinishedInsteadOfClosed() = runBlocking {
+        val config = McpConfig(allowCaptureRead = true)
+        val protocol = McpProtocol("1.0.5", { config }, FakeExecutor(), McpAuditLog(), { "sess-1" })
+        val reply = protocol.handleRaw("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", null)
+        val tools = reply.body!!.jsonObject["result"]!!.jsonObject["tools"]!!.jsonArray
+        val captureQueryTool = tools.first { it.jsonObject["name"]!!.jsonPrimitive.content == "capture_query" }.jsonObject
+        val filterEnum = captureQueryTool["inputSchema"]!!
+            .jsonObject["properties"]!!
+            .jsonObject["filter"]!!
+            .jsonObject["enum"]!!
+            .jsonArray
+            .map { it.jsonPrimitive.content }
+
+        assertEquals(listOf("All", "Active", "Captured", "Finished"), filterEnum)
+        assertEquals("Finished", normalizeCaptureFilter("Finished"))
+        assertEquals("Finished", normalizeCaptureFilter("finished"))
+        assertEquals("Finished", normalizeCaptureFilter("Closed"))
+        assertEquals("Finished", normalizeCaptureFilter("closed"))
+        assertEquals("All", normalizeCaptureFilter(""))
+    }
+
+    @Test
+    fun canonicalizeRouteRuleStripsImplicitSingBoxDefaultsForDeduplication() {
+        val minimal = Json.parseToJsonElement(
+            """{"domain_suffix":["example.org"],"outbound":"proxy"}""",
+        ) as JsonObject
+        val explicitDefaults = Json.parseToJsonElement(
+            """{"type":"default","action":"route","domain_suffix":["example.org"],"outbound":"proxy"}""",
+        ) as JsonObject
+        assertEquals(canonicalizeRouteRule(minimal), canonicalizeRouteRule(explicitDefaults))
+
+        val logicalMinimal = Json.parseToJsonElement(
+            """{"type":"logical","mode":"and","rules":[{"domain":["a.example"]}],"outbound":"direct"}""",
+        ) as JsonObject
+        val logicalExplicit = Json.parseToJsonElement(
+            """{"type":"logical","action":"route","mode":"and","rules":[{"type":"default","action":"route","domain":["a.example"]}],"outbound":"direct"}""",
+        ) as JsonObject
+        assertEquals(canonicalizeRouteRule(logicalMinimal), canonicalizeRouteRule(logicalExplicit))
+
+        val rejectRule = Json.parseToJsonElement(
+            """{"domain_suffix":["ads.example"],"action":"reject"}""",
+        ) as JsonObject
+        assertEquals("reject", canonicalizeRouteRule(rejectRule)["action"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun protocolAndHttpServerSupportJsonRpcBatchRequests() = runBlocking {
+        val config = McpConfig(port = 19080)
+        val audit = McpAuditLog()
+        val executor = FakeExecutor()
+        lateinit var server: McpHttpServer
+        val protocol = McpProtocol("1.0.5", { config }, executor, audit, { server.createSession() })
+        server = McpHttpServer({ config }, protocol, audit)
+
+        // Empty batch returns -32600 Invalid Request
+        val emptyBatch = protocol.handleRaw("[]", null)
+        assertEquals(200, emptyBatch.statusCode)
+        assertEquals(-32600, emptyBatch.body!!.jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content.toInt())
+
+        // Notification-only batch returns 202 with no body
+        val notificationsOnly = protocol.handleRaw(
+            """[{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","method":"notifications/cancelled"}]""",
+            null,
+        )
+        assertEquals(202, notificationsOnly.statusCode)
+        assertEquals(null, notificationsOnly.body)
+
+        // Oversized batch returns -32600 Invalid Request
+        val oversized = (1..65).joinToString(",", prefix = "[", postfix = "]") {
+            """{"jsonrpc":"2.0","id":$it,"method":"ping"}"""
+        }
+        val oversizedReply = protocol.handleRaw(oversized, null)
+        assertEquals(200, oversizedReply.statusCode)
+        assertEquals(-32600, oversizedReply.body!!.jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content.toInt())
+
+        val port = server.start(0)
+        try {
+            val mixedBatch = postMcp(
+                port,
+                """[
+                    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"batch-agent"}}},
+                    {"jsonrpc":"2.0","method":"notifications/initialized"},
+                    {"jsonrpc":"2.0","id":2,"method":"ping"},
+                    123
+                ]""",
+                token = config.token,
+            )
+            assertEquals(200, mixedBatch.statusCode)
+            assertNotNull(mixedBatch.headers["mcp-session-id"])
+            val responses = Json.parseToJsonElement(mixedBatch.body).jsonArray
+            assertEquals(3, responses.size)
+            assertEquals(1, responses[0].jsonObject["id"]!!.jsonPrimitive.content.toInt())
+            assertEquals("2025-03-26", responses[0].jsonObject["result"]!!.jsonObject["protocolVersion"]!!.jsonPrimitive.content)
+            assertEquals(2, responses[1].jsonObject["id"]!!.jsonPrimitive.content.toInt())
+            assertEquals(-32600, responses[2].jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content.toInt())
+
+            val httpNotifBatch = postMcp(
+                port,
+                """[{"jsonrpc":"2.0","method":"notifications/initialized"}]""",
+                token = config.token,
+            )
+            assertEquals(202, httpNotifBatch.statusCode)
+            assertEquals("", httpNotifBatch.body)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun httpServerRebindPreservesPreviousListenerOnBindOrPersistenceFailure() {
+        val config = McpConfig(port = 19080)
+        val audit = McpAuditLog()
+        val executor = FakeExecutor()
+        lateinit var server: McpHttpServer
+        val protocol = McpProtocol("1.0.5", { config }, executor, audit, { server.createSession() })
+        server = McpHttpServer({ config }, protocol, audit)
+
+        val initialPort = server.start(0)
+        val blocker = ServerSocket(0, 1, InetAddress.getByName(McpConfig.LOOPBACK_HOST))
+        try {
+            // 1. Attempting to rebind to an occupied port fails without stopping the existing listener
+            var persisted = false
+            val bindError = runCatching {
+                server.rebind(blocker.localPort) { persisted = true }
+            }.exceptionOrNull()
+            assertNotNull(bindError)
+            assertFalse(persisted)
+            assertTrue(server.isRunning)
+            assertEquals(initialPort, server.boundPort)
+            assertEquals(200, postMcp(initialPort, """{"jsonrpc":"2.0","id":1,"method":"ping"}""", token = config.token).statusCode)
+
+            // 2. If onBound persistence throws, the new socket is closed and the previous listener keeps serving
+            val persistError = runCatching {
+                server.rebind(0) { throw IllegalStateException("disk full") }
+            }.exceptionOrNull()
+            assertTrue(persistError is IllegalStateException)
+            assertTrue(server.isRunning)
+            assertEquals(initialPort, server.boundPort)
+            assertEquals(200, postMcp(initialPort, """{"jsonrpc":"2.0","id":2,"method":"ping"}""", token = config.token).statusCode)
+
+            // 3. Rebinding to a free port succeeds and serves on the new port
+            var committedPort = 0
+            val newPort = server.rebind(0) { committedPort = it }
+            assertNotEquals(initialPort, newPort)
+            assertEquals(newPort, committedPort)
+            assertEquals(newPort, server.boundPort)
+            assertEquals(200, postMcp(newPort, """{"jsonrpc":"2.0","id":3,"method":"ping"}""", token = config.token).statusCode)
+        } finally {
+            runCatching { blocker.close() }
             server.close()
         }
     }

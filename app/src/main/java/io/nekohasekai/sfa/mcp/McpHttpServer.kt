@@ -97,29 +97,71 @@ internal class McpHttpServer(
     fun start(port: Int): Int {
         synchronized(lifecycleLock) {
             check(serverSocket == null || serverSocket?.isClosed == true) { "MCP server is already running" }
-            val socket = ServerSocket()
-            socket.reuseAddress = true
-            socket.bind(InetSocketAddress(InetAddress.getByName(McpConfig.LOOPBACK_HOST), port), 16)
+            val socket = bindLoopbackSocket(port)
             serverSocket = socket
             val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             scope = serverScope
-            acceptJob = serverScope.launch {
-                while (isActive && !socket.isClosed) {
-                    val client = try {
-                        socket.accept()
-                    } catch (_: IOException) {
-                        break
-                    }
-                    serverScope.launch {
-                        concurrency.withPermit {
-                            handleClient(client)
-                        }
-                    }
-                }
-            }
+            acceptJob = launchAcceptLoop(serverScope, socket)
             return socket.localPort
         }
     }
+
+    /**
+     * Atomically rebinds a running server to [port].
+     * Binds the new socket and runs [onBound] before closing the previous socket,
+     * so any bind or persistence failure leaves the previous listener running untouched.
+     */
+    fun rebind(port: Int, onBound: ((Int) -> Unit)? = null): Int {
+        val (previousSocket, previousScope, activePort) = synchronized(lifecycleLock) {
+            check(serverSocket?.isClosed == false) { "MCP server is not running" }
+            val newSocket = bindLoopbackSocket(port)
+            try {
+                onBound?.invoke(newSocket.localPort)
+            } catch (error: Throwable) {
+                runCatching { newSocket.close() }
+                throw error
+            }
+            val oldSocket = serverSocket
+            val oldScope = scope
+            val newScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            serverSocket = newSocket
+            scope = newScope
+            acceptJob = launchAcceptLoop(newScope, newSocket)
+            Triple(oldSocket, oldScope, newSocket.localPort)
+        }
+        runCatching { previousSocket?.close() }
+        previousScope?.cancel()
+        invalidateAllSessions()
+        return activePort
+    }
+
+    private fun bindLoopbackSocket(port: Int): ServerSocket {
+        val socket = ServerSocket()
+        socket.reuseAddress = true
+        try {
+            socket.bind(InetSocketAddress(InetAddress.getByName(McpConfig.LOOPBACK_HOST), port), 16)
+        } catch (error: Throwable) {
+            runCatching { socket.close() }
+            throw error
+        }
+        return socket
+    }
+
+    private fun launchAcceptLoop(serverScope: CoroutineScope, socket: ServerSocket): Job =
+        serverScope.launch {
+            while (isActive && !socket.isClosed) {
+                val client = try {
+                    socket.accept()
+                } catch (_: IOException) {
+                    break
+                }
+                serverScope.launch {
+                    concurrency.withPermit {
+                        handleClient(client)
+                    }
+                }
+            }
+        }
 
     override fun close() {
         val (socket, serverScope) = synchronized(lifecycleLock) {

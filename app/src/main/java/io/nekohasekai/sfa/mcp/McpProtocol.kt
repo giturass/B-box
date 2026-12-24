@@ -73,6 +73,7 @@ internal class McpProtocol(
         private const val ERR_INVALID_PARAMS = -32602
         private const val ERR_INTERNAL = -32603
         private const val ERR_FORBIDDEN = -32001
+        private const val MAX_BATCH_SIZE = 64
 
         private val PRETTY = Json { prettyPrint = false }
     }
@@ -94,9 +95,44 @@ internal class McpProtocol(
         } catch (_: Exception) {
             return McpProtocolReply(200, errorResponse(JsonNull, ERR_PARSE, "Invalid JSON"))
         }
-        val request = element as? JsonObject
-            ?: return McpProtocolReply(200, errorResponse(JsonNull, ERR_INVALID_REQUEST, "Request must be a JSON object"))
-        return handleRequest(request, incomingSessionId)
+        return when (element) {
+            is JsonObject -> handleRequest(element, incomingSessionId)
+            is JsonArray -> handleBatch(element, incomingSessionId)
+            else -> McpProtocolReply(200, errorResponse(JsonNull, ERR_INVALID_REQUEST, "Request must be a JSON object or array"))
+        }
+    }
+
+    private suspend fun handleBatch(batch: JsonArray, incomingSessionId: String?): McpProtocolReply {
+        if (batch.isEmpty()) {
+            return McpProtocolReply(200, errorResponse(JsonNull, ERR_INVALID_REQUEST, "Batch request array must not be empty"))
+        }
+        if (batch.size > MAX_BATCH_SIZE) {
+            return McpProtocolReply(
+                200,
+                errorResponse(JsonNull, ERR_INVALID_REQUEST, "Batch size exceeds maximum limit of $MAX_BATCH_SIZE"),
+            )
+        }
+        var currentSessionId = incomingSessionId
+        val responses = ArrayList<JsonElement>(batch.size)
+        for (item in batch) {
+            val request = item as? JsonObject
+            if (request == null) {
+                responses.add(errorResponse(JsonNull, ERR_INVALID_REQUEST, "Request must be a JSON object"))
+                continue
+            }
+            val reply = handleRequest(request, currentSessionId)
+            if (reply.sessionId != null) {
+                currentSessionId = reply.sessionId
+            }
+            if (reply.body != null) {
+                responses.add(reply.body)
+            }
+        }
+        return if (responses.isEmpty()) {
+            McpProtocolReply(202, null, currentSessionId)
+        } else {
+            McpProtocolReply(200, JsonArray(responses), currentSessionId)
+        }
     }
 
     suspend fun handleRequest(request: JsonObject, incomingSessionId: String?): McpProtocolReply {
@@ -664,7 +700,7 @@ internal class McpProtocol(
             inputSchema = schema(
                 mapOf(
                     "query" to prop("string", "Search query (supports method:, status:, host:, type:, min-ms:)"),
-                    "filter" to prop("string", "Record state filter", listOf("All", "Active", "Captured", "Closed")),
+                    "filter" to prop("string", "Record state filter", listOf("All", "Active", "Captured", "Finished")),
                     "sort" to prop("string", "Sort order", listOf("Created", "Duration", "Status", "Upload", "Download")),
                     "limit" to prop("integer", "Page size (1-50, default 30)"),
                     "offset" to prop("integer", "Pagination offset (>= 0)"),
@@ -733,7 +769,7 @@ internal class McpProtocol(
         ),
         McpToolSpec(
             name = "url_test_group",
-            description = "Trigger a URL latency test for a proxy group or outbound tag.",
+            description = "Start an asynchronous URL latency test for a proxy group or outbound tag. Updated delays appear in subsequent list_proxy_groups calls.",
             scope = McpScope.APP_CONTROL,
             readOnly = false,
             inputSchema = schema(

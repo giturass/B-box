@@ -10,10 +10,8 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
 import java.security.SecureRandom
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.encoding.Base64
 
 /**
@@ -263,9 +261,25 @@ internal object McpRedactor {
     )
 
     /** Holds per-profile path-bound secret placeholders for safe round-trip config modification. */
-    class PlaceholderSession {
-        private val byPlaceholder = ConcurrentHashMap<String, SecretSlot>()
+    class PlaceholderSession(
+        private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+        private val ttlMs: Long = DEFAULT_TTL_MS,
+        private val now: () -> Long = System::currentTimeMillis,
+    ) {
+        companion object {
+            const val DEFAULT_MAX_ENTRIES = 4096
+            const val DEFAULT_TTL_MS = 60 * 60 * 1000L
+        }
+
+        private val lock = Any()
+        private val entries = LinkedHashMap<String, Entry>(64, 0.75f, true)
+        private val bySlot = HashMap<SecretSlot, String>(64)
         private val random = SecureRandom()
+
+        private class Entry(
+            val slot: SecretSlot,
+            var lastAccessAt: Long,
+        )
 
         data class SecretSlot(
             val logicalPath: String,
@@ -273,16 +287,62 @@ internal object McpRedactor {
             val original: JsonElement,
         )
 
-        fun register(logicalPath: String, keyName: String, original: JsonElement): String {
-            val bytes = ByteArray(6)
-            random.nextBytes(bytes)
-            val id = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-            val token = "$PLACEHOLDER_PREFIX$id$PLACEHOLDER_SUFFIX"
-            byPlaceholder[token] = SecretSlot(logicalPath, keyName.lowercase(), original)
-            return token
+        fun size(): Int = synchronized(lock) {
+            pruneExpiredLocked(now())
+            entries.size
         }
 
-        fun lookup(placeholder: String): SecretSlot? = byPlaceholder[placeholder]
+        fun register(logicalPath: String, keyName: String, original: JsonElement): String = synchronized(lock) {
+            val currentTime = now()
+            pruneExpiredLocked(currentTime)
+            val slot = SecretSlot(logicalPath, keyName.lowercase(), original)
+            val existingToken = bySlot[slot]
+            if (existingToken != null) {
+                val entry = entries[existingToken]
+                if (entry != null) {
+                    entry.lastAccessAt = currentTime
+                    return existingToken
+                }
+                bySlot.remove(slot)
+            }
+            var token: String
+            do {
+                val bytes = ByteArray(6)
+                random.nextBytes(bytes)
+                val id = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                token = "$PLACEHOLDER_PREFIX$id$PLACEHOLDER_SUFFIX"
+            } while (token in entries)
+            while (entries.size >= maxEntries && entries.isNotEmpty()) {
+                val oldest = entries.entries.iterator().next()
+                entries.remove(oldest.key)
+                bySlot.remove(oldest.value.slot)
+            }
+            entries[token] = Entry(slot, currentTime)
+            bySlot[slot] = token
+            token
+        }
+
+        fun lookup(placeholder: String): SecretSlot? = synchronized(lock) {
+            val currentTime = now()
+            pruneExpiredLocked(currentTime)
+            val entry = entries[placeholder] ?: return null
+            entry.lastAccessAt = currentTime
+            entry.slot
+        }
+
+        private fun pruneExpiredLocked(currentTime: Long) {
+            if (ttlMs <= 0L || entries.isEmpty()) return
+            val iterator = entries.entries.iterator()
+            while (iterator.hasNext()) {
+                val item = iterator.next()
+                if (currentTime - item.value.lastAccessAt >= ttlMs) {
+                    iterator.remove()
+                    bySlot.remove(item.value.slot)
+                } else {
+                    break
+                }
+            }
+        }
     }
 
     fun isSensitiveHeader(name: String): Boolean {
@@ -501,7 +561,9 @@ internal object McpRedactor {
                 element
             } else {
                 val str = element.content
-                if (str.startsWith("http://", ignoreCase = true) || str.startsWith("https://", ignoreCase = true)) {
+                if (placeholders == null && PLACEHOLDER_REGEX.matches(str)) {
+                    element
+                } else if (str.startsWith("http://", ignoreCase = true) || str.startsWith("https://", ignoreCase = true)) {
                     val redacted = redactUrl(str)
                     if (redacted != str && placeholders != null) {
                         JsonPrimitive(placeholders.register(logicalPath, parentKey ?: "url", element))
@@ -529,6 +591,9 @@ internal object McpRedactor {
         if (value is JsonNull) return JsonNull
         if (value is JsonPrimitive && value.booleanOrNull != null) return value
         if (value is JsonPrimitive && value.isString && value.content.isEmpty()) return value
+        if (placeholders == null && value is JsonPrimitive && value.isString && PLACEHOLDER_REGEX.matches(value.content)) {
+            return value
+        }
         if (placeholders != null) {
             return JsonPrimitive(placeholders.register(logicalPath, keyName, value))
         }
@@ -539,8 +604,20 @@ internal object McpRedactor {
         }
     }
 
+    private fun extractTagKey(item: JsonElement): String? {
+        val tagElement = (item as? JsonObject)?.get("tag") ?: return null
+        return when (tagElement) {
+            is JsonPrimitive -> tagElement.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+            is JsonArray -> tagElement
+                .mapNotNull { entry -> (entry as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() } }
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(",")
+            else -> null
+        }
+    }
+
     private fun arraySegment(item: JsonElement, index: Int): String {
-        val tag = (item as? JsonObject)?.get("tag")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val tag = extractTagKey(item)
         return if (tag != null) "tag=$tag" else index.toString()
     }
 
@@ -579,12 +656,12 @@ internal object McpRedactor {
         is JsonArray -> {
             val origArr = original as? JsonArray
             val origByTag = origArr?.mapNotNull { entry ->
-                val tag = (entry as? JsonObject)?.get("tag")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                val tag = extractTagKey(entry)
                 if (tag != null) tag to entry else null
             }?.toMap().orEmpty()
             buildJsonArray {
                 candidate.forEachIndexed { index, item ->
-                    val tag = (item as? JsonObject)?.get("tag")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    val tag = extractTagKey(item)
                     val origItem = if (tag != null && tag in origByTag) origByTag[tag] else origArr?.getOrNull(index)
                     val segment = arraySegment(item, index)
                     add(restoreElement(item, origItem, "$logicalPath[$segment]", keyName, placeholders))
@@ -676,8 +753,8 @@ internal object McpRedactor {
                 add(entry)
                 continue
             }
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val value = obj["value"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val name = (obj["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val value = (obj["value"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val redactedValue = if (isSensitiveHeader(name)) REDACTED else redactText(value)
             add(
                 buildJsonObject {
@@ -754,12 +831,15 @@ internal object McpRedactor {
 
     /** Redacts an `httpdebug.Preview` body page (UTF-8 JSON/form/text or Base64 payload). */
     fun redactCapturePreview(preview: JsonObject, maxChars: Int = 32_768): JsonObject {
-        val encoding = preview["encoding"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val encoding = (preview["encoding"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val message = preview["message"] as? JsonObject
         val contentType = extractContentType(message)
+        val rawText = (preview["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val convertedFromBase64 = encoding.equals("base64", ignoreCase = true) && !rawText.isNullOrEmpty()
         return buildJsonObject {
             for ((k, v) in preview) {
                 when {
+                    k == "encoding" && convertedFromBase64 -> put(k, JsonPrimitive("text"))
                     k == "message" && v is JsonObject -> put(k, redactCaptureMessage(v))
                     k == "text" && v is JsonPrimitive && v.isString -> {
                         val redacted = redactBodyPayload(v.content, encoding, contentType, maxChars)
@@ -780,8 +860,8 @@ internal object McpRedactor {
         val headers = message?.get("headers") as? JsonArray ?: return ""
         for (entry in headers) {
             val obj = entry as? JsonObject ?: continue
-            if (obj["name"]?.jsonPrimitive?.contentOrNull.equals("content-type", ignoreCase = true)) {
-                return obj["value"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if ((obj["name"] as? JsonPrimitive)?.contentOrNull.equals("content-type", ignoreCase = true)) {
+                return (obj["value"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             }
         }
         return ""
