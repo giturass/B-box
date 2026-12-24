@@ -741,11 +741,11 @@
     "commit": "9e728349ffc6c33b910be5fe602f8060d8cdc590",
     "forkRepository": "https://github.com/giturass/prism_ui",
     "forkBranch": "b-box",
-    "forkCommit": "5aa7e6b72035a2a5281a1d0d3d2d4d5cb66827fa",
+    "forkCommit": "a6dd5c0f90a72ca0b0426e4834cc401e41a9d7e6",
     "flclashSubmodule": "plugins/prism_ui",
     "flclashSubmoduleCommit": "54d965df44e240c26b9d41460cd0b37fb86d2126",
     "localPath": "packages/prism_ui",
-    "changes": "The b-box submodule merges upstream prism_ui v0.2.0 (9e72834). The only fork changes are the three Flutter 3.47.6 ScrollCacheExtent rendering imports and the two authorization-row layout adaptations listed below. files records actual fork hashes; adaptedFiles records original upstream hashes. The FlClash reference submodule stays independently pinned at flclashSubmoduleCommit.",
+    "changes": "The b-box submodule merges upstream prism_ui v0.2.0 (9e72834). The only fork changes are the three Flutter 3.47.6 ScrollCacheExtent rendering imports, the platform_size_test debugDefaultTargetPlatformOverride finally reset for Flutter 3.47.6, and the two authorization-row layout adaptations listed below. files records actual fork hashes; adaptedFiles records original upstream hashes. The FlClash reference submodule stays independently pinned at flclashSubmoduleCommit.",
     "files": {
       "CHANGELOG.md": "54e88207b7b2df088b0474c5b895e1c2f10fed8183ba72088bc8ef6180c48a6f",
       "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
@@ -945,7 +945,7 @@
       "test/widgets/navigator_resizable_test.dart": "0c93adf5991c0fec3679edef354c00d41f6c1989ce4c190272c8de33f8fec4b9",
       "test/widgets/open_container_test.dart": "69721b0a502838e7ba2ee6cbcf99bb57c9b23a5b56e7fe62b90fcbf1f819cf7c",
       "test/widgets/paged_sheet_test.dart": "ee5e4707d3bce980cf7b54dd7328396932aef7117e5823550ebfb4a900830999",
-      "test/widgets/platform_size_test.dart": "1d6bb2f8e260c8e03394e25e88c0d9d3e1536c383d50d725fca41a4fa740d10d",
+      "test/widgets/platform_size_test.dart": "e2c2f90207eaa2510c1b8317f3f0faf334b7a7ab611936204091e7bbb84d4678",
       "test/widgets/popup_test.dart": "ce907387976369ca999c0b5226a1e74f0d4376171e2093fa7a997bdd67ed3a36",
       "test/widgets/press_surface_test.dart": "ccf45b9908b475647baf83fdf328824f4f1ee7b34aa2dc0620800d79e74d2679",
       "test/widgets/prism_list_test.dart": "984190ce24c595892931e5669045c86d5ea3137ddf664bbaa613a010bbfa46d3",
@@ -987,6 +987,11 @@
         "source": "lib/route_motion_hold.dart",
         "sourceSHA256": "0a239c02475eb7d161317c9b6dd0b6305227c5a826a33fb8268f4dfdea5d98e7",
         "changes": "Restore the explicit rendering import of ScrollCacheExtent required by the pinned Flutter 3.47.6 SDK, which does not re-export the type through widgets.dart. All remaining source is unmodified."
+      },
+      "packages/prism_ui/test/widgets/platform_size_test.dart": {
+        "source": "test/widgets/platform_size_test.dart",
+        "sourceSHA256": "1d6bb2f8e260c8e03394e25e88c0d9d3e1536c383d50d725fca41a4fa740d10d",
+        "changes": "Reset debugDefaultTargetPlatformOverride in a finally block instead of addTearDown so Flutter 3.47.6's post-test debugAssertAllFoundationVarsUnset check passes before teardown callbacks run. All remaining assertions are unmodified."
       },
       "packages/prism_ui/test/widgets/prism_list_test.dart": {
         "source": "test/widgets/prism_list_test.dart",

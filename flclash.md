@@ -4,7 +4,7 @@
 
 ## 参考版本与来源清单
 
-FlClash 应用层固定参考 [chen08209/FlClash v0.9.6-pre.3+1](https://github.com/chen08209/FlClash/tree/86051228eff663700ad0bb88a5e30da493ab3e29)，其 `plugins/prism_ui` 固定在 `54d965df44e240c26b9d41460cd0b37fb86d2126`。当前运行时共享组件独立升级至上游 [prism_ui `0.2.0`（`9e728349ffc6c33b910be5fe602f8060d8cdc590`）](https://github.com/chen08209/prism_ui/tree/9e728349ffc6c33b910be5fe602f8060d8cdc590)。B-box 通过 `flutter/packages/prism_ui` 子模块使用 [fork 提交 `5aa7e6b`](https://github.com/giturass/prism_ui/tree/5aa7e6b72035a2a5281a1d0d3d2d4d5cb66827fa)；来源清单分别记录上游 `commit`、FlClash 的 `flclashSubmoduleCommit` 和实际子模块 `forkCommit`。
+FlClash 应用层固定参考 [chen08209/FlClash v0.9.6-pre.3+1](https://github.com/chen08209/FlClash/tree/86051228eff663700ad0bb88a5e30da493ab3e29)，其 `plugins/prism_ui` 固定在 `54d965df44e240c26b9d41460cd0b37fb86d2126`。当前运行时共享组件独立升级至上游 [prism_ui `0.2.0`（`9e728349ffc6c33b910be5fe602f8060d8cdc590`）](https://github.com/chen08209/prism_ui/tree/9e728349ffc6c33b910be5fe602f8060d8cdc590)。B-box 通过 `flutter/packages/prism_ui` 子模块使用 [fork 提交 `a6dd5c0`](https://github.com/giturass/prism_ui/tree/a6dd5c0f90a72ca0b0426e4834cc401e41a9d7e6)；来源清单分别记录上游 `commit`、FlClash 的 `flclashSubmoduleCommit` 和实际子模块 `forkCommit`。
 
 [flutter/flclash-manifest.json](flutter/flclash-manifest.json) 是逐文件来源清单：
 
@@ -13,7 +13,7 @@ FlClash 应用层固定参考 [chen08209/FlClash v0.9.6-pre.3+1](https://github.
 | `files` | 直接导入的 13 个 FlClash 应用层 UI 文件及两个字体；哈希对应将 Dart 包引用从 `fl_clash` 机械改名为 `b_box_ui` 后的文件 |
 | `adaptedFiles` | 仪表盘、配置/代理、外观、备份、选项列表行、IP 质量查询、`prism_ui 0.2.0` 适配的 `lib/ui` 文件及参考测试等适配文件；记录原始来源哈希和实际改动说明 |
 | `adaptedNativeFiles` | 核心子模块 `core/experimental/libbox/ui_egress.go` 对 FlClash IP 查询的适配来源；独立保留 v0.9.2 的 `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7` 参考，不随界面升级改写原生查询 |
-| `prismUi` | 独立组件提交、fork 子模块、FlClash 参考子模块、B-box 适配及许可资源。219 个包文件纳入哈希核验，214 个与上游逐字节相同；另外五个保留上游及 fork 两套哈希。包含两个 shader 和上游测试及辅助文件 |
+| `prismUi` | 独立组件提交、fork 子模块、FlClash 参考子模块、B-box 适配及许可资源。219 个包文件纳入哈希核验，213 个与上游逐字节相同；另外六个保留上游及 fork 两套哈希。包含两个 shader 和上游测试及辅助文件 |
 | `supplementalReferences` | 独立于整体 UI 基线的 MITM dev、正文查看、声明式复合匹配及脚本事件/调试补充参考，按原样导入、改写或设计参考记录源文件哈希；本地路径相对仓库根目录 |
 
 清单中 `files` 和 `adaptedFiles` 的本地路径相对 `flutter/`，`adaptedNativeFiles` 的本地路径相对仓库根目录；`source`/`sources` 指向各自固定参考提交内的上游路径。跨仓库的 `supportingSources` 单独标注 `repository` 和 `commit`，未标注的沿用所属清单参考。`prismUi.files` 相对其 `localPath`，记录实际本地文件哈希；其中的适配文件和许可资源相对 `flutter/`，适配条目单独保留原始上游 `sourceSHA256`。清单记录逐文件哈希和改动来源，本文维护使用说明，两者一并保留。
@@ -30,7 +30,7 @@ FlClash 应用层组件位于 [flutter/lib/ui](flutter/lib/ui)，共享控件以
 
 [组件 pubspec](https://github.com/chen08209/prism_ui/blob/9e728349ffc6c33b910be5fe602f8060d8cdc590/pubspec.yaml) 要求 Dart 3.10+、Flutter 3.47+；`0.2.0` 移除 `freezed_annotation`/`freezed`/`build_runner` 依赖，[锁文件](flutter/pubspec.lock)同步更新至 `prism_ui 0.2.0` 并清理对应传递依赖。应用继续使用 [setup-flutter](.github/actions/setup-flutter/action.yml) 固定的 Flutter 3.47.6。
 
-Fork 在 `prism_list.dart`、`route_motion_hold.dart` 与 `test/widgets/prism_list_test.dart` 显式从 rendering 导入 [`ScrollCacheExtent`](https://github.com/flutter/flutter/blob/3.47.6/packages/flutter/lib/src/rendering/viewport.dart#L42)，因为固定 SDK 的 widgets 库不导出该类型。`list_row.dart` 与 `list_selected.dart` 允许单行保留完整尾部宽度、指定分组圆角和分隔线末端缩进；仅[忽略电池优化项](flutter/lib/components/battery_optimization.dart)使用这些覆盖值，保留 FlClash 参考行的高度、边距及文字换行。其他列表项沿用上游默认几何。
+Fork 在 `prism_list.dart`、`route_motion_hold.dart` 与 `test/widgets/prism_list_test.dart` 显式从 rendering 导入 [`ScrollCacheExtent`](https://github.com/flutter/flutter/blob/3.47.6/packages/flutter/lib/src/rendering/viewport.dart#L42)，因为固定 SDK 的 widgets 库不导出该类型；`test/widgets/platform_size_test.dart` 将 `debugDefaultTargetPlatformOverride` 重置放入 `finally`，以满足 Flutter 3.47.6 在 teardown 前执行的调试变量检查。`list_row.dart` 与 `list_selected.dart` 允许单行保留完整尾部宽度、指定分组圆角和分隔线末端缩进；仅[忽略电池优化项](flutter/lib/components/battery_optimization.dart)使用这些覆盖值，保留 FlClash 参考行的高度、边距及文字换行。其他列表项沿用上游默认几何。
 
 字体归属见 [JetBrainsMono-OFL.txt](flutter/assets/licenses/JetBrainsMono-OFL.txt) 和 [Twemoji-LICENSE.md](flutter/assets/licenses/Twemoji-LICENSE.md)。Twemoji 原始图形来自 Twitter，字体转换由 Mozilla 提供，图形未修改；字体许可同样用于应用内许可证页。
 
@@ -254,7 +254,7 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 下列测试使用桥接替身和测试数据，验证交互、通知、调用和几何断言。它们不代替实际 TLS、系统证书安装、第三方应用或实机视觉验收；实际 PSS/RSS、CPU、帧耗时和加载耗时仍需在同设备、同配置下测量。原生服务重启、配置重载和内核日志级别由 [Android 仪器测试](app.md#android-仪器测试) 覆盖。
 
-[Prism 上游测试](https://github.com/giturass/prism_ui/tree/b-box/test) 固定到上述 `0.2.0` 组件提交（仅 `test/widgets/prism_list_test.dart` 为 Flutter 3.47.6 恢复 `ScrollCacheExtent` 导入），包含 45 个 widget 测试文件、四个公共测量/字体/字形测试及配置和辅助文件；覆盖长尾值与双向布局、折叠分组、可选尾部锚定、反向列表、弹层和按压反馈等组件行为。[logs_test.dart](flutter/test/logs_test.dart) 另覆盖 B-box 日志流的动态行高、跟随、滚动暂停和恢复，使用实际滚动位置与可见记录断言。 导航测试另在 320 宽、1.4 倍字号下实际选择长出口标签，核对标题、选项值与选择图标的边界，并确认诊断启动仍携带完整标签；运行截图写入 `build/screenshots/navigation/diagnostics-long-outbound-320-light-1.4.png`。
+[Prism 上游测试](https://github.com/giturass/prism_ui/tree/b-box/test) 固定到上述 `0.2.0` 组件提交（仅 `test/widgets/prism_list_test.dart` 为 Flutter 3.47.6 恢复 `ScrollCacheExtent` 导入、`test/widgets/platform_size_test.dart` 在 `finally` 重置 `debugDefaultTargetPlatformOverride`），包含 45 个 widget 测试文件、四个公共测量/字体/字形测试及配置和辅助文件；覆盖长尾值与双向布局、折叠分组、可选尾部锚定、反向列表、弹层和按压反馈等组件行为。[logs_test.dart](flutter/test/logs_test.dart) 另覆盖 B-box 日志流的动态行高、跟随、滚动暂停和恢复，使用实际滚动位置与可见记录断言。 导航测试另在 320 宽、1.4 倍字号下实际选择长出口标签，核对标题、选项值与选择图标的边界，并确认诊断启动仍携带完整标签；运行截图写入 `build/screenshots/navigation/diagnostics-long-outbound-320-light-1.4.png`。
 
 **导航、外观与关于**
 

@@ -1118,6 +1118,8 @@ void main() {
     await tester.tap(find.byTooltip('Copy current body page'));
     await tester.pumpAndSettle();
     expect(copied.last, raw);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Show original'));
     await tester.pumpAndSettle();
     expect(body(), raw);
