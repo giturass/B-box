@@ -328,6 +328,8 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 当前验证记录
 
+2026-12-24 发布源码 `744cdf2e` 的 [Flutter 作业](https://github.com/giturass/B-box/actions/runs/51553286379/job/159330289677)通过分析、交互与布局测试及 AAR 构建。新增回归覆盖路由与 NTP 编辑时保留参数化出站引用，以及快速规则沿用 WireGuard peer 或改选同名普通端点。发布、模拟器结果和未覆盖范围见[应用验证记录](app.md#当前验证记录)。
+
 2026-12-21 上游同步源码 [`17bcc6527fb05409536c28b2bbe58b13df3439b5`](https://github.com/giturass/B-box/commit/17bcc6527fb05409536c28b2bbe58b13df3439b5) 的[统一工作流](https://github.com/giturass/B-box/actions/runs/50788098846)全部通过，Flutter 分析、整套交互/布局测试及 Debug/Release AAR 成功，包括新增的 7 项统一 VPN 表单、完整目标身份、手工 Cookie/Header 响应和静态/动态 USB/IP 控件回归。四组 Android 原生及 UI smoke 同样通过；同源码的[ARM64 Release 构建](https://github.com/giturass/B-box/actions/runs/50789243059)亦成功。工具页使用新核心统一状态与认证，整体 FlClash/prism_ui 参考提交保持不变；来源清单和适配说明已同步。未覆盖 ARM64 实机、实际 VPN 登录与人工视觉验收；核心和应用验证详见 [应用记录](app.md#当前验证记录)。
 
 2026-12-12 仪表盘 IP 质量评分/展示补齐、非圆形四叶草 Twemoji 国旗徽章及连接/请求 sing-box 链路与时间线轨道的工作树基于 `e5a98d2b`（提交于 `f032f93e` 之后）。本机仅执行 `git diff --check`、`python3 tools/verify_newui.py` 与源码/文档静态核对；该工作树尚未提交推送或运行 GitHub Actions、Flutter 分析/测试、AAR 构建及实机视觉验收，下方历史运行结果不覆盖本次未提交改动。

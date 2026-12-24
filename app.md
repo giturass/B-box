@@ -375,6 +375,14 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 
 ### 当前验证记录
 
+2026-12-24 发布 [B-box 1.0.6](https://github.com/giturass/B-box/releases/tag/v1.0.6)（versionCode `754`）。发布源码为 [`744cdf2e332eb7a7357ad9edba3a94ada073cf24`](https://github.com/giturass/B-box/commit/744cdf2e332eb7a7357ad9edba3a94ada073cf24)，Android 基线为 `7be91afe`，核心为基于 `v1.15.0-beta.5` 的 [`9b56bd7255a9cbe73d57ad05713a34239edcd89e`](https://github.com/giturass/sing-box/commit/9b56bd7255a9cbe73d57ad05713a34239edcd89e)。
+
+同一提交的[统一测试](https://github.com/giturass/B-box/actions/runs/51553286379)全部 8 个作业通过，覆盖核心、Root CA、[Flutter](flclash.md#当前验证记录)、Android/JVM 和四组模拟器 smoke（API 24、31、36 / 4 KiB、36 / 16 KiB）。JVM 报告共 35 个套件、219 项测试，全部通过。
+
+[ARM64 Release 工作流](https://github.com/giturass/B-box/actions/runs/51553292628)全部 3 个作业通过，`publish_release=true`。从发布页下载的 [APK](https://github.com/giturass/B-box/releases/download/v1.0.6/B-box-1.0.6-arm64-v8a.apk) 为 47,828,126 字节，SHA-256 为 `aa4f8fa5f1800674690024c2216e013fb21350f3996bdb65f63d08b188144121`，与[更新元数据](https://github.com/giturass/B-box/releases/download/v1.0.6/B-box-version-metadata.json)及 GitHub 产物摘要一致。APK v2 签名有效，签名证书与 1.0.5 一致。
+
+本机仅静态核对源码约束、依赖副本、差异、文档链接、AAR 绑定及发布产物。未覆盖 ARM64 实机、真实 Root 自动重定向、外网 WARP/Tailscale 连接及人工视觉验收。
+
 2026-12-21 上游同步与核心更新的功能/测试源码 [`17bcc6527fb05409536c28b2bbe58b13df3439b5`](https://github.com/giturass/B-box/commit/17bcc6527fb05409536c28b2bbe58b13df3439b5)，Android 基线为 `75fba13e`，核心为 [`9978f826e2dfcc739e4109bbd936e1e0f2ee23ba`](https://github.com/giturass/sing-box/commit/9978f826e2dfcc739e4109bbd936e1e0f2ee23ba)，以 `v1.15.0-beta.4` 为发行基线并同步官方 `testing b3997a0d`。直接采用 sing-ffi、统一 VPN/F5 认证、拉取式 Taildrop、核心 Connections 和 Ghostty 共享解析器，移除旧绑定、推流接口及已被官方 Vision 覆盖的 sing-vmess 副本。取消发生在 Taildrop worker 启动前时拒绝成功移交；路由回归使用官方 TLS 分片模式类型。
 
 该源码已通过[统一测试工作流](https://github.com/giturass/B-box/actions/runs/50788098846)全部 8 个作业：[核心](https://github.com/giturass/B-box/actions/runs/50788098846/job/156731161139)、[Flutter](https://github.com/giturass/B-box/actions/runs/50788098846/job/156731161512)、[Android/JVM](https://github.com/giturass/B-box/actions/runs/50788098846/job/156731161596)、[Root CA](https://github.com/giturass/B-box/actions/runs/50788098846/job/156731161896) 及四组模拟器（[API 24](https://github.com/giturass/B-box/actions/runs/50788098846/job/156736525464)、[API 31](https://github.com/giturass/B-box/actions/runs/50788098846/job/156736525388)、[API 36 / 4 KiB](https://github.com/giturass/B-box/actions/runs/50788098846/job/156736525566)、[API 36 / 16 KiB](https://github.com/giturass/B-box/actions/runs/50788098846/job/156736525525)）。核心扩展及协议、HTTP 调试和路由 race 回归、Flutter 分析/测试/AAR、JVM、原生仪器测试及 UI smoke 均成功。同源码亦通过[独立 ARM64 Release 工作流](https://github.com/giturass/B-box/actions/runs/50789243059)全部 3 个作业，完成 sing-ffi/Flutter Release AAR、签名 APK、身份/架构/签名校验及[产物上传](https://github.com/giturass/B-box/actions/runs/50789243059/artifacts/17432824563)；`publish_release=false`，未发布 Release。
