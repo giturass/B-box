@@ -4,16 +4,16 @@
 
 ## 参考版本与来源清单
 
-FlClash 应用层固定参考 [chen08209/FlClash v0.9.6-pre.3+1](https://github.com/chen08209/FlClash/tree/86051228eff663700ad0bb88a5e30da493ab3e29)。其 `plugins/prism_ui` 与当前运行时共享组件均固定到 [prism_ui `54d965df44e240c26b9d41460cd0b37fb86d2126`](https://github.com/chen08209/prism_ui/tree/54d965df44e240c26b9d41460cd0b37fb86d2126)（上游 `main`，包版本仍为 `0.1.3`）。B-box 通过 `flutter/packages/prism_ui` 子模块使用 [fork 提交 `95ad1f1`](https://github.com/giturass/prism_ui/tree/95ad1f1b7d0a7a0b4a8844cad4573e263822677e)；来源清单分别记录上游 `commit`、FlClash 的 `flclashSubmoduleCommit` 和实际子模块 `forkCommit`。
+FlClash 应用层固定参考 [chen08209/FlClash v0.9.6-pre.3+1](https://github.com/chen08209/FlClash/tree/86051228eff663700ad0bb88a5e30da493ab3e29)，其 `plugins/prism_ui` 固定在 `54d965df44e240c26b9d41460cd0b37fb86d2126`。当前运行时共享组件独立升级至上游 [prism_ui `0.2.0`（`9e728349ffc6c33b910be5fe602f8060d8cdc590`）](https://github.com/chen08209/prism_ui/tree/9e728349ffc6c33b910be5fe602f8060d8cdc590)。B-box 通过 `flutter/packages/prism_ui` 子模块使用 [fork 提交 `5aa7e6b`](https://github.com/giturass/prism_ui/tree/5aa7e6b72035a2a5281a1d0d3d2d4d5cb66827fa)；来源清单分别记录上游 `commit`、FlClash 的 `flclashSubmoduleCommit` 和实际子模块 `forkCommit`。
 
 [flutter/flclash-manifest.json](flutter/flclash-manifest.json) 是逐文件来源清单：
 
 | 清单字段 | 使用方式 |
 | --- | --- |
-| `files` | 直接导入的 17 个 FlClash 应用层 UI 文件及两个字体；哈希对应将 Dart 包引用从 `fl_clash` 机械改名为 `b_box_ui` 后的文件 |
-| `adaptedFiles` | 仪表盘、配置/代理、外观、备份、选项列表行、IP 质量查询及参考测试等适配文件；记录原始来源哈希和实际改动说明 |
+| `files` | 直接导入的 13 个 FlClash 应用层 UI 文件及两个字体；哈希对应将 Dart 包引用从 `fl_clash` 机械改名为 `b_box_ui` 后的文件 |
+| `adaptedFiles` | 仪表盘、配置/代理、外观、备份、选项列表行、IP 质量查询、`prism_ui 0.2.0` 适配的 `lib/ui` 文件及参考测试等适配文件；记录原始来源哈希和实际改动说明 |
 | `adaptedNativeFiles` | 核心子模块 `core/experimental/libbox/ui_egress.go` 对 FlClash IP 查询的适配来源；独立保留 v0.9.2 的 `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7` 参考，不随界面升级改写原生查询 |
-| `prismUi` | 独立组件提交、fork 子模块、FlClash 参考子模块、B-box 适配及许可资源。213 个包文件纳入哈希核验，209 个与上游逐字节相同；另外四个保留上游及 fork 两套哈希。包含两个 shader 和上游测试及辅助文件 |
+| `prismUi` | 独立组件提交、fork 子模块、FlClash 参考子模块、B-box 适配及许可资源。219 个包文件纳入哈希核验，214 个与上游逐字节相同；另外五个保留上游及 fork 两套哈希。包含两个 shader 和上游测试及辅助文件 |
 | `supplementalReferences` | 独立于整体 UI 基线的 MITM dev、正文查看、声明式复合匹配及脚本事件/调试补充参考，按原样导入、改写或设计参考记录源文件哈希；本地路径相对仓库根目录 |
 
 清单中 `files` 和 `adaptedFiles` 的本地路径相对 `flutter/`，`adaptedNativeFiles` 的本地路径相对仓库根目录；`source`/`sources` 指向各自固定参考提交内的上游路径。跨仓库的 `supportingSources` 单独标注 `repository` 和 `commit`，未标注的沿用所属清单参考。`prismUi.files` 相对其 `localPath`，记录实际本地文件哈希；其中的适配文件和许可资源相对 `flutter/`，适配条目单独保留原始上游 `sourceSHA256`。清单记录逐文件哈希和改动来源，本文维护使用说明，两者一并保留。
@@ -28,9 +28,9 @@ FlClash 应用层固定参考 [chen08209/FlClash v0.9.6-pre.3+1](https://github.
 
 FlClash 应用层组件位于 [flutter/lib/ui](flutter/lib/ui)，共享控件以子模块路径包 [flutter/packages/prism_ui](https://github.com/giturass/prism_ui/tree/b-box) 使用，保留原始源码与 shader，不再依赖旧 `material_ui`/`cupertino_ui`。原始许可见 [FlClash GPL](flutter/assets/licenses/LICENSE)、[prism_ui LICENSE](https://github.com/giturass/prism_ui/blob/b-box/LICENSE) 和 [NOTICE](https://github.com/giturass/prism_ui/blob/b-box/NOTICE)。Prism 内置的 shapes、sliver list、resizable navigator 的 MIT 声明另从源文件头提取至 [应用许可资源](flutter/assets/licenses)，与 HCT/Flutter 的 Apache/BSD 及 SDK、插件许可一起在 [许可证页](flutter/lib/pages/licenses.dart) 展示。该页面按包名列出、搜索并打开可选中的完整正文。
 
-[组件 pubspec](https://github.com/chen08209/prism_ui/blob/54d965df44e240c26b9d41460cd0b37fb86d2126/pubspec.yaml) 要求 Dart 3.10+、Flutter 3.47+；包版本及依赖没有变化，无须改动[锁文件](flutter/pubspec.lock)。应用继续使用 [setup-flutter](.github/actions/setup-flutter/action.yml) 固定的 Flutter 3.47.6。
+[组件 pubspec](https://github.com/chen08209/prism_ui/blob/9e728349ffc6c33b910be5fe602f8060d8cdc590/pubspec.yaml) 要求 Dart 3.10+、Flutter 3.47+；`0.2.0` 移除 `freezed_annotation`/`freezed`/`build_runner` 依赖，[锁文件](flutter/pubspec.lock)同步更新至 `prism_ui 0.2.0` 并清理对应传递依赖。应用继续使用 [setup-flutter](.github/actions/setup-flutter/action.yml) 固定的 Flutter 3.47.6。
 
-Fork 在 `prism_list.dart` 与 `route_motion_hold.dart` 显式从 rendering 导入 [`ScrollCacheExtent`](https://github.com/flutter/flutter/blob/3.47.6/packages/flutter/lib/src/rendering/viewport.dart#L42)，因为固定 SDK 的 widgets 库不导出该类型。`list_row.dart` 与 `list_selected.dart` 允许单行保留完整尾部宽度、指定分组圆角和分隔线末端缩进；仅[忽略电池优化项](flutter/lib/components/battery_optimization.dart)使用这些覆盖值，保留 FlClash 参考行的高度、边距及文字换行。其他列表项沿用上游默认几何。
+Fork 在 `prism_list.dart`、`route_motion_hold.dart` 与 `test/widgets/prism_list_test.dart` 显式从 rendering 导入 [`ScrollCacheExtent`](https://github.com/flutter/flutter/blob/3.47.6/packages/flutter/lib/src/rendering/viewport.dart#L42)，因为固定 SDK 的 widgets 库不导出该类型。`list_row.dart` 与 `list_selected.dart` 允许单行保留完整尾部宽度、指定分组圆角和分隔线末端缩进；仅[忽略电池优化项](flutter/lib/components/battery_optimization.dart)使用这些覆盖值，保留 FlClash 参考行的高度、边距及文字换行。其他列表项沿用上游默认几何。
 
 字体归属见 [JetBrainsMono-OFL.txt](flutter/assets/licenses/JetBrainsMono-OFL.txt) 和 [Twemoji-LICENSE.md](flutter/assets/licenses/Twemoji-LICENSE.md)。Twemoji 原始图形来自 Twitter，字体转换由 Mozilla 提供，图形未修改；字体许可同样用于应用内许可证页。
 
@@ -42,7 +42,7 @@ Fork 在 `prism_list.dart` 与 `route_motion_hold.dart` 显式从 rendering 导�
 
 Flutter 承担仪表盘、配置、工具、设置及所有子页面的导航；配置页合并配置文件与代理分组。复用 FlClash 的控件、字形、形状、排版、字体、动效、弹层及导航；页面状态和操作经 Android 桥接接入 B-box 的 Room 与 libbox。没有引入 FlClash/Mihomo 原生库、Clash 完整配置模型、Mihomo 配置覆写脚本或 Clash 专用服务。节点订阅解析由 libbox 提供，范围见 [节点导入与配置合并](libbox.md#节点导入与配置合并)。B-box 请求/响应、定时、事件与 Generic 脚本的范围见 [独立脚本与 Cron](libbox.md#独立脚本与-cron)。
 
-当前 UI 参考 `v0.9.6-pre.3+1`（及 `prism_ui 54d965d`），使用 `PrismApp`、Prism 主题、表面、按压反馈、输入、弹窗和返回保护；原生操作消息交给 `BannerHost`，采用 Prism 的工具栏避让间距，复制和保存失败反馈期间仍可使用顶部按钮。B-box 表单在输入框上方保留字段标签，脏草稿确认及保存期间禁止退出继续由 `BoxEditGuard` 处理。搜索使用新版回调，连接/日志的可删除关键词由页面维护，并与输入文字共同过滤；排序列表使用 Prism 的最终索引回调，代理标签页显式管理控制器并按组名保留选择。网络速度卡片跟进 1.45 最小比例、数值下方的背景曲线及独立重绘区域；外观预览采用逐形状模糊与更新的色彩混合样式，调色和分组标签按新版测量接口适配。
+当前 UI 参考 `v0.9.6-pre.3+1`（并独立升级至 `prism_ui 0.2.0` / `9e72834`），使用 `PrismApp`、Prism 主题、表面、按压反馈、输入、弹窗、内置嵌套弹层和返回保护；原本地 `nested_sheet.dart` 已移除并直接使用 `prism_ui` 的 `pushNestedPage`/`showNestedSheet`/`showNestedExtend`，分组滚动页改用 `SectionsView` 与 `TopInsetScope`，`InfoHeader` 操作按钮改用 `IconButtonData`。原生操作消息交给 `BannerHost`，采用 Prism 的工具栏避让间距，复制和保存失败反馈期间仍可使用顶部按钮。B-box 表单在输入框上方保留字段标签，脏草稿确认及保存期间禁止退出继续由 `BoxEditGuard` 处理。搜索使用新版回调，连接/日志的可删除关键词由页面维护，并与输入文字共同过滤；排序列表使用 Prism 的最终索引回调，代理标签页显式管理控制器并按组名保留选择。网络速度卡片跟进 1.45 最小比例、数值下方的背景曲线及独立重绘区域；外观预览采用逐形状模糊与更新的色彩混合样式，调色和分组标签按新版测量接口适配。
 
 `v0.9.6-pre.3+1` 同步更新分组列表的边距和行高、折叠弹簧、导航与路由快照、按钮阴影缩放及 `liquid_glass.frag`，同时将[工具栏](flutter/lib/ui/scaffold/scaffold.dart)与[搜索栏](flutter/lib/ui/scaffold/scaffold_search.dart)恢复为直接导入（含顶部遮罩阴影和 `ScaffoldKeyword.onDeleted` 可空语义）；字体和许可正文未变。[状态卡片](flutter/lib/components/status_panel.dart)与[状态参考渲染器](flutter/test/support/flclash_status_reference.dart)同步引入新版 Bloom 光晕背景、外层边框、[实心状态标签](flutter/lib/components/dashboard_chip.dart)（含 `error` 语义色）及窄屏自适应质量短标签行，状态标题旁的运行状态胶囊右移至与下方“组织”列左缘同列对齐，IP 左侧在非圆形四叶草 `ShapeBadge` 内以内置 Twemoji 绘制国旗（不沿用上游圆形国旗），详情弹层接入 [ip_score.dart](flutter/lib/components/ip_score.dart) 弧形评分表盘与扣分明细，继续采用上游普通状态，不引入其 Root 服务边框含义。[分组标签栏](flutter/lib/components/group_tabs.dart)补充边缘淡出遮罩；[代理列表](flutter/lib/components/proxy_list.dart)用 Prism 弹簧驱动视口内的行，展开后仍按需构建。分组按钮按 `ExpandIcon` 显示实心三角：收起时朝下，展开时朝上，200 ms 转半圈，遵循减少动效设置。[列表行](flutter/lib/ui/list_item.dart)保留长值截断并使用当前字号的一行或两行度量；配置卡保留两行间距、更新时间提示和固定选中标记。[日志流](flutter/lib/pages/logs.dart)继续显式启用 `anchorAtEnd`，固定导航栏继续保留 64 dp 高度及底部安全区。
 
@@ -254,7 +254,7 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 下列测试使用桥接替身和测试数据，验证交互、通知、调用和几何断言。它们不代替实际 TLS、系统证书安装、第三方应用或实机视觉验收；实际 PSS/RSS、CPU、帧耗时和加载耗时仍需在同设备、同配置下测量。原生服务重启、配置重载和内核日志级别由 [Android 仪器测试](app.md#android-仪器测试) 覆盖。
 
-[Prism 上游测试](https://github.com/giturass/prism_ui/tree/b-box/test) 原样固定到上述组件提交，包含 40 个 widget 测试文件、三个公共测量/字体/字形测试及配置和辅助文件；覆盖长尾值与双向布局、折叠分组、可选尾部锚定、反向列表、弹层和按压反馈等组件行为。[logs_test.dart](flutter/test/logs_test.dart) 另覆盖 B-box 日志流的动态行高、跟随、滚动暂停和恢复，使用实际滚动位置与可见记录断言。 导航测试另在 320 宽、1.4 倍字号下实际选择长出口标签，核对标题、选项值与选择图标的边界，并确认诊断启动仍携带完整标签；运行截图写入 `build/screenshots/navigation/diagnostics-long-outbound-320-light-1.4.png`。
+[Prism 上游测试](https://github.com/giturass/prism_ui/tree/b-box/test) 固定到上述 `0.2.0` 组件提交（仅 `test/widgets/prism_list_test.dart` 为 Flutter 3.47.6 恢复 `ScrollCacheExtent` 导入），包含 45 个 widget 测试文件、四个公共测量/字体/字形测试及配置和辅助文件；覆盖长尾值与双向布局、折叠分组、可选尾部锚定、反向列表、弹层和按压反馈等组件行为。[logs_test.dart](flutter/test/logs_test.dart) 另覆盖 B-box 日志流的动态行高、跟随、滚动暂停和恢复，使用实际滚动位置与可见记录断言。 导航测试另在 320 宽、1.4 倍字号下实际选择长出口标签，核对标题、选项值与选择图标的边界，并确认诊断启动仍携带完整标签；运行截图写入 `build/screenshots/navigation/diagnostics-long-outbound-320-light-1.4.png`。
 
 **导航、外观与关于**
 

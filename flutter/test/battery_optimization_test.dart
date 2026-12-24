@@ -63,11 +63,9 @@ ThemeData _theme(_Scenario scenario) {
     style: ColorStyle.vivid,
   ).toPureBlack(scenario.viewport.tone == _Tone.pureBlack);
   return ThemeData(
-    platform: TargetPlatform.android,
     colorScheme: scheme,
     fontFamily: 'Roboto',
     fontFamilyFallback: const ['BboxBatteryCJK'],
-    elevatedColorScheme: scheme.brightness == Brightness.dark ? scheme.elevated : null,
   );
 }
 

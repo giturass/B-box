@@ -87,7 +87,7 @@ class _AccentColors extends StatelessWidget {
     final selected = prefs['systemColor'] == true ? null : (prefs['color'] as num?)?.toInt() ?? 0xff007aff;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       InfoHeader(info: Info(label: context.tr('Accent color'), glyph: AppGlyphs.palette), actions: [
-        IconButton(icon: const GlyphIcon(AppGlyphs.reset), tooltip: context.tr('Reset'), onPressed: () async {
+        IconButtonData(glyph: AppGlyphs.reset, tooltip: context.tr('Reset'), onPressed: () async {
           if (await confirm(context, 'Reset accent colors?', action: 'Reset')) {
             await box.setPreferences({'accentColors': defaultAccentColors, 'color': 0xff007aff, 'systemColor': false, 'colorStyle': 'vivid'});
           }

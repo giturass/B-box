@@ -275,7 +275,6 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _stepMatch(1, matchCount, textMatches),
             decoration: InputDecoration(
-              isDense: true,
               hintText: context.tr('Find in body'),
               contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               suffixIcon: _searchQuery.isEmpty ? null : IconButton(

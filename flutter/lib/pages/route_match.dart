@@ -250,7 +250,6 @@ class _RouteMatchPageState extends State<RouteMatchPage> {
         ],
         generateSection(
           title: context.tr('Target'),
-          atTop: localRunning,
           items: [
             AbsorbPointer(
               absorbing: _busy,

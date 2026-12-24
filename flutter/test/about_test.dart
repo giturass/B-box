@@ -5,7 +5,7 @@ import 'package:b_box_ui/main.dart';
 import 'package:b_box_ui/pages/about.dart';
 import 'package:b_box_ui/components/app_update_dialog.dart';
 import 'package:b_box_ui/widgets.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride, defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -124,7 +124,7 @@ Future<void> _narrowStates(WidgetTester tester, Locale locale, {bool screenshots
     final fixture = await _mount(tester, size: const Size(320, 568), scale: 1.4, locale: locale, boundaryKey: boundaryKey);
     await _openUpdate(tester);
     final dialogContext = tester.element(find.byType(AppUpdateDialog));
-    expect(Theme.of(dialogContext).platform, screenshots ? TargetPlatform.linux : TargetPlatform.android);
+    expect(defaultTargetPlatform, screenshots ? TargetPlatform.linux : TargetPlatform.android);
     if (screenshots) {
       expect(Theme.of(dialogContext).bodyTextStyle.fontFamilyFallback?.first, _screenshotFallback);
     }
@@ -371,7 +371,7 @@ void main() {
     final fixture = await _mount(tester);
     await tester.scrollUntilVisible(find.text('UI'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('UI'), findsOneWidget);
-    expect(find.text('prism_ui 0.1.3'), findsOneWidget);
+    expect(find.text('prism_ui 0.2.0'), findsOneWidget);
     expect(find.text('FlClash interface'), findsNothing);
     await tester.tap(find.text('UI'));
     await tester.pumpAndSettle();

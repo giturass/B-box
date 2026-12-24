@@ -16,7 +16,6 @@ class NetworkDiagnosticsPage extends StatelessWidget {
     children: [
       generateSection(
         title: context.tr('Connection'),
-        atTop: true,
         items: [
           ListItem.open(
             leading: const DiagnosticIconBadge(AppGlyphs.speed, tone: RecordTone.accent),
@@ -130,7 +129,6 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
         loading: running,
         children: [
           generateSection(
-            atTop: true,
             items: [
               AbsorbPointer(
                 absorbing: running,

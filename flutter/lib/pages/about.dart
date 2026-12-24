@@ -60,7 +60,7 @@ class _AboutPageState extends State<AboutPage> {
         generateSection(title: context.tr('More'), items: [
           _link(AppGlyphs.code, 'Source code', 'github.com/giturass/B-box', 'https://github.com/giturass/B-box'),
           _link(AppGlyphs.cpu, 'Core', 'sing-box ${box.coreVersion}', 'https://github.com/SagerNet/sing-box'),
-          _link(AppGlyphs.paintbrush, 'UI', 'prism_ui 0.1.3', 'https://github.com/chen08209/prism_ui'),
+          _link(AppGlyphs.paintbrush, 'UI', 'prism_ui 0.2.0', 'https://github.com/chen08209/prism_ui'),
           ListItem(leading: const _LinkBadge(glyph: AppGlyphs.info), title: Text(context.tr('Open-source licenses')),
             onTap: () => openPage(context, const LicensesPage())),
         ]),

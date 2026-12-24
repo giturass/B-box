@@ -87,7 +87,6 @@ class _BoxAppState extends State<BoxApp> with WidgetsBindingObserver {
     return _themes[brightness] = ThemeData(
       colorScheme: scheme,
       fontFamilyFallback: appFontFamilyFallback(platform: defaultTargetPlatform, locales: WidgetsBinding.instance.platformDispatcher.locales),
-      elevatedColorScheme: brightness == Brightness.dark ? scheme.elevated : null,
     );
   }
 

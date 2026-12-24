@@ -89,8 +89,8 @@ class _ModuleListReference extends StatelessWidget {
 
 class _ModuleDetailReference extends StatelessWidget {
   const _ModuleDetailReference();
-  @override Widget build(BuildContext context) => Scaffold(title: 'First', body: NullStatusSwitcher(child: ListView(
-    padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(top: context.sectionsTopPadding, bottom: 16 + context.bottomInset), children: [
+  @override Widget build(BuildContext context) => Scaffold(title: 'First', body: NullStatusSwitcher(child: SectionsView(
+    children: [
       generateSection(items: [ListItem.toggle(title: const Text('Enabled'), value: false, onChanged: (_) {}),
         const ListItem(title: SelectableText('Test module'), minVerticalPadding: 12)]),
       generateSection(items: [const ListItem(title: Text('Source'), subtitle: Text('Local')),

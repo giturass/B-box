@@ -2545,7 +2545,6 @@ class _StreamMessagesState extends State<_StreamMessages> {
             onChanged: (_) => setState(() => _limit = _pageSize),
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              isDense: true,
               hintText: context.tr('Search message payloads'),
               contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               suffixIcon: _search.text.isEmpty ? null : IconButton(

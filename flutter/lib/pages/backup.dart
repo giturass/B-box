@@ -147,8 +147,7 @@ class _BackupPageState extends State<BackupPage> {
   @override Widget build(BuildContext context) {
     final account = _account;
     return BoxEditGuard(dirty: false, busy: _locked, child: Scaffold(title: context.tr('Backup and restore'), isLoading: _loading,
-      body: AbsorbPointer(absorbing: _locked, child: ListView(
-        padding: EdgeInsets.fromLTRB(16, context.sectionsTopPadding, 16, 16 + context.bottomInset), children: [
+      body: AbsorbPointer(absorbing: _locked, child: SectionsView(children: [
           generateSection(title: context.tr('Remote'), items: [
             if (_accountError != null) ErrorState(_accountError!, retry: _loadAccount)
             else if (account == null) ListItem(leading: const GlyphIcon(AppGlyphs.account),

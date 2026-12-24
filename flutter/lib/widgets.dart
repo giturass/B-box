@@ -44,10 +44,9 @@ class BoxPage extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(28, context.contentTopPadding + 4, 28, 12),
           child: Text(error!, style: TextStyle(color: context.colorScheme.error)),
         ) else const SizedBox.shrink(),
-        Expanded(child: ListView(
-          padding: EdgeInsets.fromLTRB(16, error == null ? context.contentTopPadding : 0, 16, 24 + context.bottomInset),
-          children: children,
-        )),
+        Expanded(child: error == null
+          ? SectionsView(bottom: 24, children: children)
+          : TopInsetScope(inset: 0, child: SectionsView(bottom: 24, children: children))),
       ],
     ),
   );

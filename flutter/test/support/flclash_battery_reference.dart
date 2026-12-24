@@ -729,7 +729,6 @@ class _FrozenListRow extends StatelessWidget {
             math.max(safe.right, inset.right),
             math.max(0, inset.bottom),
           ),
-          visualDensity: theme.visualDensity,
           textDirection: textDirection,
           titleBaseline: titleStyle.textBaseline ?? TextBaseline.alphabetic,
           subtitleBaseline:
@@ -760,7 +759,6 @@ class _ListRowLayout
     extends SlottedMultiChildRenderObjectWidget<_Slot, RenderBox> {
   const _ListRowLayout({
     required this.padding,
-    required this.visualDensity,
     required this.textDirection,
     required this.titleBaseline,
     required this.subtitleBaseline,
@@ -775,7 +773,6 @@ class _ListRowLayout
   });
 
   final EdgeInsets padding;
-  final VisualDensity visualDensity;
   final TextDirection textDirection;
   final TextBaseline titleBaseline;
   final TextBaseline subtitleBaseline;
@@ -802,7 +799,6 @@ class _ListRowLayout
   @override
   _RenderListRow createRenderObject(BuildContext context) => _RenderListRow(
     padding: padding,
-    visualDensity: visualDensity,
     textDirection: textDirection,
     titleBaseline: titleBaseline,
     subtitleBaseline: subtitleBaseline,
@@ -816,7 +812,6 @@ class _ListRowLayout
   void updateRenderObject(BuildContext context, _RenderListRow renderObject) {
     renderObject
       ..padding = padding
-      ..visualDensity = visualDensity
       ..textDirection = textDirection
       ..titleBaseline = titleBaseline
       ..subtitleBaseline = subtitleBaseline
@@ -834,7 +829,6 @@ class _RenderListRow extends RenderBox
     with SlottedContainerRenderObjectMixin<_Slot, RenderBox> {
   _RenderListRow({
     required EdgeInsets padding,
-    required VisualDensity visualDensity,
     required TextDirection textDirection,
     required TextBaseline titleBaseline,
     required TextBaseline subtitleBaseline,
@@ -843,7 +837,6 @@ class _RenderListRow extends RenderBox
     required double minHeight,
     required _FrozenListRowAlignment alignment,
   }) : _padding = padding,
-       _visualDensity = visualDensity,
        _textDirection = textDirection,
        _titleBaseline = titleBaseline,
        _subtitleBaseline = subtitleBaseline,
@@ -878,16 +871,6 @@ class _RenderListRow extends RenderBox
       return;
     }
     _padding = value;
-    markNeedsLayout();
-  }
-
-  VisualDensity _visualDensity;
-
-  set visualDensity(VisualDensity value) {
-    if (_visualDensity == value) {
-      return;
-    }
-    _visualDensity = value;
     markNeedsLayout();
   }
 
@@ -963,7 +946,7 @@ class _RenderListRow extends RenderBox
 
   Rect _content = Rect.zero;
 
-  double get _titleGap => _horizontalTitleGap + _visualDensity.horizontal * 2;
+  double get _titleGap => _horizontalTitleGap;
 
   double _sideY(double height, double rowHeight) => switch (_alignment) {
     _FrozenListRowAlignment.center => (rowHeight - height) / 2,
@@ -1033,8 +1016,8 @@ class _RenderListRow extends RenderBox
     final loose = constraints.deflate(_padding).loosen();
     final width = loose.maxWidth;
     final sideConstraints = loose.enforce(
-      BoxConstraints(
-        maxHeight: _maxSideHeight + _visualDensity.baseSizeAdjustment.dy,
+      const BoxConstraints(
+        maxHeight: _maxSideHeight,
       ),
     );
     final leading = _leading;
@@ -1068,8 +1051,7 @@ class _RenderListRow extends RenderBox
       final subtitleBaseline =
           getBaseline(subtitle, text, _subtitleBaseline) ?? subtitleHeight;
       final targetTitleY = _titleBaselineY - titleBaseline;
-      final targetSubtitleY =
-          _subtitleBaselineY + _visualDensity.vertical * 2 - subtitleBaseline;
+      final targetSubtitleY = _subtitleBaselineY - subtitleBaseline;
       final halfOverlap =
           math.max(targetTitleY + titleHeight - targetSubtitleY, 0) / 2;
       final idealTitleY = targetTitleY - halfOverlap;

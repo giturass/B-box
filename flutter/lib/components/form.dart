@@ -16,7 +16,7 @@ class FormPage extends StatelessWidget {
 
   @override Widget build(BuildContext context) {
     final inset = context.appBarInset;
-    final gap = context.sectionsTopPadding - inset;
+    final gap = context.contentTopPadding - inset;
     return Scaffold(
       title: context.tr(title), iconActions: actions,
       confirmationAction: IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'),
@@ -29,10 +29,9 @@ class FormPage extends StatelessWidget {
           if (error != null) Padding(padding: const EdgeInsets.fromLTRB(32, 8, 32, 4),
             child: Text(error!, style: context.listCaptionStyle.copyWith(color: context.colorScheme.error)))
           else const SizedBox.shrink(),
-          Flexible(child: ListView(shrinkWrap: true, controller: controller,
-            padding: EdgeInsets.fromLTRB(16, gap > 0 ? gap : 0, 16, 20 + context.bottomInset),
-            children: children,
-          )),
+          Flexible(child: TopInsetScope(inset: gap > 0 ? gap : 0, child: SectionsView(
+            shrinkWrap: true, controller: controller, bottom: 20, children: children,
+          ))),
         ],
       ))),
     );

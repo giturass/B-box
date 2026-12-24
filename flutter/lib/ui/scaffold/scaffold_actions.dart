@@ -14,7 +14,7 @@ Widget _buildPopButton(
             tooltip: localizations.close,
           )
         : IconButtonData(
-            glyph: Glyphs.backFor(Theme.of(context).platform),
+            glyph: Glyphs.backFor(defaultTargetPlatform),
             onPressed: onPressed,
             tooltip: localizations.back,
           ),

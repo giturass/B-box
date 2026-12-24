@@ -273,7 +273,6 @@ class _DnsLookupPageState extends State<DnsLookupPage> {
         ],
         generateSection(
           title: context.tr('Query'),
-          atTop: localRunning,
           items: [
             AbsorbPointer(
               absorbing: _busy,

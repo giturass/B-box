@@ -275,7 +275,6 @@ class _EndpointProbePageState extends State<EndpointProbePage> {
           ],
           generateSection(
             title: context.tr('Target'),
-            atTop: localRunning,
             items: [
               AbsorbPointer(
                 absorbing: _busy,

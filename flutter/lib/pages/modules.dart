@@ -439,8 +439,8 @@ class _ModuleDetailState extends State<_ModuleDetail> {
       ].join('\n\n');
       final url = item['url'] as String? ?? '';
       final remote = url.isNotEmpty, busy = refreshing || actions.working != null || actions.store.saving || actions.store.loading;
-      return Scaffold(title: item['name'] as String? ?? context.tr('Module'), body: NullStatusSwitcher(isLoading: info == null, child: IgnorePointer(ignoring: refreshing, child: ListView(
-        padding: EdgeInsets.fromLTRB(16, context.sectionsTopPadding, 16, 16 + context.bottomInset), children: [
+      return Scaffold(title: item['name'] as String? ?? context.tr('Module'), body: NullStatusSwitcher(isLoading: info == null, child: IgnorePointer(ignoring: refreshing, child: SectionsView(
+        children: [
           generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: item['enabled'] == true,
             onChanged: busy || (!valid && item['enabled'] != true) ? null : (enabled) => actions.toggle(context, item, enabled, revision)),
             if (description.isNotEmpty) ListItem(title: SelectableText(description), minVerticalPadding: 12),
