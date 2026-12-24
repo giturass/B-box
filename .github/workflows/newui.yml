@@ -48,7 +48,7 @@ jobs:
         run: go test -tags=with_xhttp -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUI' -count=1
       - name: Configuration node tests with the protocols of the shipped core
         working-directory: core
-        run: go test -ldflags=-checklinkname=0 -tags=with_xhttp,with_quic,with_wireguard,with_utls,with_clash_api ./experimental/libbox -run '^TestUINode' -count=1
+        run: go test -ldflags=-checklinkname=0 -tags=with_xhttp,with_quic,with_wireguard,with_tailscale,with_utls,with_clash_api ./experimental/libbox -run '^TestUINode' -count=1
       - name: XHTTP transports and VLESS Encryption handshake and Vision regressions
         working-directory: core
         run: |
