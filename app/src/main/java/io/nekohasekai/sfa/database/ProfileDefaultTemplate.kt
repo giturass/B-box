@@ -30,7 +30,7 @@ internal object ProfileDefaultTemplate {
         if (auto.optString("type") != "urltest") return content
         val update = addUIConfigNodes(content, "[]", true)
         val nextAuto = group(JSONObject(formatConfig(update.config)), "auto") ?: return content
-        // Empty imports also emit a marker and reformat JSON. Preserve the original
+        // Empty imports still reformat JSON. Preserve the original
         // bytes when the core did not change the managed automatic group's members.
         return if (sameValue(auto.opt("outbounds"), nextAuto.opt("outbounds"))) content else update.config
     }

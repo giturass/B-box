@@ -268,4 +268,19 @@ class McpProtocolAndServerTest {
             server.close()
         }
     }
+
+    @Test
+    fun parseConfigJsonObjectStripsLocalNodesMarkerAndComments() {
+        val emptyMarker = "// b-box-local-nodes: []\n{\"log\":{\"level\":\"info\"}}"
+        val parsedEmpty = parseConfigJsonObject(emptyMarker)
+        assertEquals("info", parsedEmpty["log"]!!.jsonObject["level"]!!.jsonPrimitive.content)
+
+        val populatedMarker = "${0xFEFF.toChar()}// b-box-local-nodes: [\"WARP\", \"Local\"]\n/* header */\n{\"url\":\"https://example.com//keep\",\"route\":{\"final\":\"proxy\"}}"
+        val parsedPopulated = parseConfigJsonObject(populatedMarker)
+        assertEquals("https://example.com//keep", parsedPopulated["url"]!!.jsonPrimitive.content)
+        assertEquals("proxy", parsedPopulated["route"]!!.jsonObject["final"]!!.jsonPrimitive.content)
+
+        val nonObject = runCatching { parseConfigJsonObject("// b-box-local-nodes: []\n[1, 2]") }
+        assertTrue(nonObject.exceptionOrNull() is IllegalArgumentException)
+    }
 }

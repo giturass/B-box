@@ -744,7 +744,7 @@ internal class McpBackendExecutor(
                 val raw = File(profile.typed.path).readText()
                 val revision = ProfileContent.revision(raw)
                 val formatted = formatConfig(raw)
-                val parsed = jsonParser.parseToJsonElement(formatted) as JsonObject
+                val parsed = parseConfigJsonObject(formatted, jsonParser)
                 val outputElement: JsonElement = if (config.redactSensitiveData) {
                     val session = placeholdersByProfile.computeIfAbsent(profile.id) { McpRedactor.PlaceholderSession() }
                     McpRedactor.redactConfig(parsed, session)
@@ -774,13 +774,12 @@ internal class McpBackendExecutor(
         requireLocal()
         val resolvedContent = withContext(Dispatchers.IO) {
             val stripped = ProfileFormat.stripBom(content)
-            val parsed = jsonParser.parseToJsonElement(stripped) as? JsonObject
-                ?: throw IllegalArgumentException("Configuration must be a JSON object")
+            val parsed = parseConfigJsonObject(stripped, jsonParser)
             if (stripped.contains("<<REDACTED:")) {
                 ProfileContent.mutex.withLock {
                     val profile = resolveProfile(profileId)
                     val originalRaw = formatConfig(File(profile.typed.path).readText())
-                    val originalObj = jsonParser.parseToJsonElement(originalRaw) as JsonObject
+                    val originalObj = parseConfigJsonObject(originalRaw, jsonParser)
                     val session = placeholdersByProfile[profile.id]
                         ?: throw IllegalArgumentException("No redaction session for profile ${profile.id}; call read_profile_config first")
                     McpRedactor.restoreConfigPlaceholders(parsed, originalObj, session).toString()
@@ -809,7 +808,7 @@ internal class McpBackendExecutor(
         requireLocal()
         val formatted = withContext(Dispatchers.IO) { formatConfig(ProfileFormat.stripBom(content)) }
         val output = if (config.redactSensitiveData) {
-            val parsed = jsonParser.parseToJsonElement(formatted)
+            val parsed = parseConfigJsonObject(formatted, jsonParser)
             McpRedactor.redactConfig(parsed).toString()
         } else {
             formatted
@@ -835,8 +834,7 @@ internal class McpBackendExecutor(
         expectedRevision: String,
         content: String,
     ): JsonObject = mutateProfileConfig(config, profileId, expectedRevision) { _, _ ->
-        jsonParser.parseToJsonElement(ProfileFormat.stripBom(content)) as? JsonObject
-            ?: throw IllegalArgumentException("Configuration must be a JSON object")
+        parseConfigJsonObject(content, jsonParser)
     }
 
     override suspend fun addRouteRule(
@@ -943,7 +941,7 @@ internal class McpBackendExecutor(
                         "Configuration changed; call read_profile_config again before writing"
                     }
                     val originalFormatted = formatConfig(previousRaw)
-                    val originalObj = jsonParser.parseToJsonElement(originalFormatted) as JsonObject
+                    val originalObj = parseConfigJsonObject(originalFormatted, jsonParser)
                     val candidateRawObj = transform(originalObj, profile)
                     val resolvedObj = if (candidateRawObj.toString().contains("<<REDACTED:")) {
                         val session = placeholdersByProfile[profile.id]
@@ -1152,4 +1150,13 @@ internal class McpBackendExecutor(
             client.use { runCatching { it.disconnect() } }
         }
     }
+}
+
+internal fun parseConfigJsonObject(
+    raw: String,
+    jsonParser: Json = Json { ignoreUnknownKeys = true },
+): JsonObject {
+    val clean = ProfileFormat.stripJsonComments(ProfileFormat.stripBom(raw)).trim()
+    return jsonParser.parseToJsonElement(clean) as? JsonObject
+        ?: throw IllegalArgumentException("Configuration must be a JSON object")
 }
