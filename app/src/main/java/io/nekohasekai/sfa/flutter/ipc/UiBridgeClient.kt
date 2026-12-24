@@ -107,10 +107,16 @@ internal class UiBridgeClient(
                         return@launch
                     }
                     session = remote
+                    val notifyReconnected = restoreSession(remote, everConnected)
+                    everConnected = true
                     ready.complete(remote)
                     _connected.value = true
-                    restoreSession(everConnected)
-                    everConnected = true
+                    if (notifyReconnected) {
+                        val envelope = StandardMethodCodec.INSTANCE.encodeSuccessEnvelope(
+                            mapOf("type" to "backendReconnected", "value" to null),
+                        )
+                        engineMessenger.send(EVENTS_CHANNEL, envelope)
+                    }
                 } catch (error: Exception) {
                     if (expectedGeneration == generation) {
                         if (error is SecurityException) terminate(error) else reconnect(error)
@@ -224,8 +230,9 @@ internal class UiBridgeClient(
     fun sendControl(method: String, args: Any? = null) {
         scope.launch {
             rememberControl(method, args)
-            if (!closed.get()) submit(HOST_CHANNEL,
-                IpcPayload.writtenBytes(StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall(method, args))), null)
+            if (closed.get()) return@launch
+            val bytes = IpcPayload.writtenBytes(StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall(method, args)))
+            awaitAndSend(sessionReady, HOST_CHANNEL, bytes, 0L)
         }
     }
 
@@ -243,18 +250,24 @@ internal class UiBridgeClient(
         }
     }
 
-    private fun restoreSession(reconnected: Boolean) {
+    private fun restoreSession(target: IBoxUiSession, reconnected: Boolean): Boolean {
         if (rememberedControls.containsKey("ui.attach")) {
-            sendControl("ui.attach", rememberedControls["ui.attach"])
+            sendControlToSession(target, "ui.attach", rememberedControls["ui.attach"])
         }
-        sendControl("ui.foreground", desiredForeground)
-        rememberedControls.toMap().filterKeys { it != "ui.attach" }.forEach { (method, args) -> sendControl(method, args) }
-        if (!reconnected) return
-        val listen = eventListen ?: return
+        sendControlToSession(target, "ui.foreground", desiredForeground)
+        rememberedControls.toMap().filterKeys { it != "ui.attach" }.forEach { (method, args) ->
+            sendControlToSession(target, method, args)
+        }
+        if (!reconnected) return false
+        val listen = eventListen ?: return false
         // Dart's broadcast listener remains registered when the native process dies.
-        submit(EVENTS_CHANNEL, listen, null)
-        val envelope = StandardMethodCodec.INSTANCE.encodeSuccessEnvelope(mapOf("type" to "backendReconnected", "value" to null))
-        engineMessenger.send(EVENTS_CHANNEL, envelope)
+        sendToSession(target, listen) { target.submit(EVENTS_CHANNEL, it, 0L) }
+        return true
+    }
+
+    private fun sendControlToSession(target: IBoxUiSession, method: String, args: Any?) {
+        val bytes = IpcPayload.writtenBytes(StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall(method, args)))
+        sendToSession(target, bytes) { target.submit(HOST_CHANNEL, it, 0L) }
     }
 
     /** Keeps the binding alive until the host has finished cancellation, recovery and flushing. */
@@ -272,17 +285,24 @@ internal class UiBridgeClient(
         if (reply != null) replies[id] = reply
         // Capture this readiness generation so an old request cannot silently enter a new session.
         val ready = sessionReady
-        scope.launch {
-            try {
-                val target = ready.await()
-                if (closed.get()) error("UI bridge is closed")
-                check(target === session) { "Native UI session changed" }
-                sendToSession(target, bytes) { target.submit(channel, it, id) }
-            } catch (error: Exception) {
-                replies.remove(id)?.invoke(IpcPayload.errorBytes(error))
-            }
-        }
+        scope.launch { awaitAndSend(ready, channel, bytes, id) }
         return id
+    }
+
+    private suspend fun awaitAndSend(
+        ready: CompletableDeferred<IBoxUiSession>,
+        channel: String,
+        bytes: ByteArray?,
+        id: Long,
+    ) {
+        try {
+            val target = ready.await()
+            if (closed.get()) error("UI bridge is closed")
+            check(target === session) { "Native UI session changed" }
+            sendToSession(target, bytes) { target.submit(channel, it, id) }
+        } catch (error: Exception) {
+            replies.remove(id)?.invoke(IpcPayload.errorBytes(error))
+        }
     }
 
     private fun sendToSession(target: IBoxUiSession, bytes: ByteArray?, send: (ParcelFileDescriptor?) -> Unit) {
