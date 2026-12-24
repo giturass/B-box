@@ -44,8 +44,7 @@ class WarpWireGuardConfigTest {
             else -> error("Unexpected WireGuard reserved representation")
         }
         assertEquals(listOf(1, 2, 3), reservedBytes)
-        val allowedIps = peer.getJSONArray("allowed_ips")
-        assertEquals(listOf("0.0.0.0/0", "::/0"), (0 until allowedIps.length()).map { allowedIps.getString(it) })
+        assertFalse(peer.has("allowed_ips"))
         assertFalse(endpoint.optBoolean("system"))
         assertFalse(endpoint.has("server"))
         assertFalse(endpoint.has("tls"))

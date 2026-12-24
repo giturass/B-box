@@ -265,6 +265,14 @@ class RootServer : RootService() {
                             throw IOException(e)
                         }
 
+                        override fun redirectPacketFileDescriptor(): Int = try {
+                            val packet = handler.redirectPacket
+                                ?: throw IOException("no redirect packet socket")
+                            packet.detachFd()
+                        } catch (e: RemoteException) {
+                            throw IOException(e)
+                        }
+
                         override fun routeAddressSetFileDescriptor(): Int = try {
                             val addressSet = handler.routeAddressSet
                                 ?: throw IOException("no route address set")
@@ -409,7 +417,7 @@ class RootServer : RootService() {
         }
     }
 
-    private class RootShellSession(
+    internal class RootShellSession(
         private val session: ShellSessionRef,
     ) : IRootShellSession.Stub() {
 
@@ -418,6 +426,11 @@ class RootServer : RootService() {
         }
 
         override fun getMasterFD(): ParcelFileDescriptor = ParcelFileDescriptor.fromFd(session.masterFD())
+
+        override fun getStderrFD(): ParcelFileDescriptor? {
+            val fd = session.stderrFD()
+            return if (fd >= 0) ParcelFileDescriptor.fromFd(fd) else null
+        }
 
         override fun resize(rows: Int, cols: Int) {
             session.resize(rows, cols)

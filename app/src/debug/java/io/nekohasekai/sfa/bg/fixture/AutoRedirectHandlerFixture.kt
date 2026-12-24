@@ -28,6 +28,7 @@ class AutoRedirectHandlerFixture : Service() {
         override fun getRedirectListener(): ParcelFileDescriptor = openSocket("listener")
         override fun getRouteAddressSet(): ParcelFileDescriptor = openSocket("addresses")
         override fun getJudgeFlowSocket(): ParcelFileDescriptor = openSocket("judge")
+        override fun getRedirectPacket(): ParcelFileDescriptor = openSocket("packet")
     }
 
     private val binder = object : IAutoRedirectHandlerFixture.Stub() {

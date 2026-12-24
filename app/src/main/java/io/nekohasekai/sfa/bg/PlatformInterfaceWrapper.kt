@@ -426,6 +426,10 @@ interface PlatformInterfaceWrapper : PlatformInterface {
             ParcelFileDescriptor.adoptFd(it.redirectListenerFileDescriptor())
         } ?: throw IllegalStateException("auto-redirect handler closed")
 
+        override fun getRedirectPacket(): ParcelFileDescriptor = handle.use {
+            ParcelFileDescriptor.adoptFd(it.redirectPacketFileDescriptor())
+        } ?: throw IllegalStateException("auto-redirect handler closed")
+
         override fun getRouteAddressSet(): ParcelFileDescriptor = handle.use {
             ParcelFileDescriptor.adoptFd(it.routeAddressSetFileDescriptor())
         } ?: throw IllegalStateException("auto-redirect handler closed")
@@ -533,6 +537,8 @@ interface PlatformInterfaceWrapper : PlatformInterface {
     ) : ShellSession {
         override fun masterFD(): Int = session.masterFD()
 
+        override fun stderrFD(): Int = session.stderrFD()
+
         override fun resize(rows: Int, cols: Int) {
             session.resize(rows, cols)
         }
@@ -548,29 +554,6 @@ interface PlatformInterfaceWrapper : PlatformInterface {
         }
     }
 
-    private class RootShellSessionWrapper(
-        private val rootSession: IRootShellSession,
-    ) : ShellSession {
-        private val masterPfd: ParcelFileDescriptor = rootSession.masterFD
-
-        override fun masterFD(): Int = masterPfd.fd
-
-        override fun resize(rows: Int, cols: Int) {
-            rootSession.resize(rows, cols)
-        }
-
-        override fun signal(signal: Int) {
-            rootSession.signal(signal)
-        }
-
-        override fun waitExit(): Int = rootSession.waitFor()
-
-        override fun close() {
-            masterPfd.close()
-            rootSession.close()
-        }
-    }
-
     private fun InterfaceAddress.toPrefix(): String = if (address is Inet6Address) {
         "${Inet6Address.getByAddress(address.address).hostAddress}/$networkPrefixLength"
     } else {
@@ -583,4 +566,43 @@ interface PlatformInterfaceWrapper : PlatformInterface {
             val getFlagsMethod = NetworkInterface::class.java.getDeclaredMethod("getFlags")
             return getFlagsMethod.invoke(this) as Int
         }
+}
+
+internal class RootShellSessionWrapper(
+    private val rootSession: IRootShellSession,
+) : ShellSession {
+    private val masterPfd: ParcelFileDescriptor
+    private val stderrPfd: ParcelFileDescriptor?
+
+    init {
+        // libbox borrows both descriptors. Acquire them while openShellSession can still report errors.
+        var master: ParcelFileDescriptor? = null
+        try {
+            master = checkNotNull(rootSession.masterFD)
+            masterPfd = master
+            stderrPfd = rootSession.stderrFD
+        } catch (error: Throwable) {
+            runCatching { master?.close() }.onFailure(error::addSuppressed)
+            runCatching { rootSession.close() }.onFailure(error::addSuppressed)
+            throw error
+        }
+    }
+
+    override fun masterFD(): Int = masterPfd.fd
+
+    override fun stderrFD(): Int = stderrPfd?.fd ?: -1
+
+    override fun resize(rows: Int, cols: Int) {
+        rootSession.resize(rows, cols)
+    }
+
+    override fun signal(signal: Int) {
+        rootSession.signal(signal)
+    }
+
+    override fun waitExit(): Int = rootSession.waitFor()
+
+    override fun close() {
+        masterPfd.use { stderrPfd.use { rootSession.close() } }
+    }
 }

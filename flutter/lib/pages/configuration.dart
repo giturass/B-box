@@ -11,6 +11,13 @@ import 'modules.dart';
 
 const configEncoder = JsonEncoder.withIndent('  ');
 
+String outboundReferenceLabel(Object value) => switch (value) {
+  final String tag => tag,
+  {'tag': final String tag, 'peer': final String peer} => '$tag[peer=$peer]',
+  {'tag': final String tag, 'exit_node': final String node} => '$tag[exit_node=$node]',
+  _ => jsonEncode(value),
+};
+
 List<String> ruleSetTags(Object? entry) {
   final tag = json(entry)['tag'];
   return switch (tag) {
@@ -113,6 +120,12 @@ class ProfileConfigStore extends ChangeNotifier {
     _ => [],
   };
   List<String> tags(List<String> path) => entries(path).map((entry) => entry['tag']).whereType<String>().toList();
+
+  // Keep a parameterized reference distinct from its endpoint's plain tag.
+  List<Object> outboundOptions(Object selected) => [
+    if (selected is Map) selected,
+    ...<String>{...tags(const ['outbounds']), ...tags(const ['endpoints'])}.where((tag) => tag.isNotEmpty),
+  ];
 
   bool isScriptRunning(String type, int index) => _runningScripts.containsKey((type, index));
   String? scriptRequestId(String type, int index) => _runningScripts[(type, index)];
@@ -932,6 +945,24 @@ class DnsConfigPage extends StatelessWidget {
   ]));
 }
 
+Widget _outboundOption(BuildContext context, ProfileConfigStore store, List<String> path, String title, {Key? key}) {
+  final Object selected = store.value(path) ?? '';
+  final options = store.outboundOptions(selected);
+  final revision = store.revision;
+  return ListItem<Object>.options(
+    key: key,
+    title: Text(context.tr(title)),
+    options: ['', if (selected != '' && !options.contains(selected)) selected, ...options],
+    value: selected,
+    textBuilder: (value) => value == '' ? context.tr('Default') : outboundReferenceLabel(value),
+    onChanged: (value) {
+      if (!store.saving && value != selected) {
+        store.set(path, value, remove: value == '', expectedRevision: revision);
+      }
+    },
+  );
+}
+
 class RouteConfigPage extends StatelessWidget {
   const RouteConfigPage({super.key, required this.store});
   final ProfileConfigStore store;
@@ -941,9 +972,7 @@ class RouteConfigPage extends StatelessWidget {
     generateSection(items: [
       ListItem.open(leading: const GlyphIcon(AppGlyphs.rules), title: Text(context.tr('Routing rules')),
         subtitle: Text('${store.entries(const ['route', 'rules']).length}'), widget: ConfigListPage(store: store, title: 'Routing rules', path: const ['route', 'rules'], initial: const {})),
-      ListItem<String>.options(title: Text(context.tr('Default outbound')), options: ['', ...store.tags(const ['outbounds']), ...store.tags(const ['endpoints'])],
-        value: store.value(const ['route', 'final']) as String? ?? '', textBuilder: (value) => value.isEmpty ? context.tr('Default') : value,
-        onChanged: (value) => store.set(const ['route', 'final'], value, remove: value.isEmpty)),
+      _outboundOption(context, store, const ['route', 'final'], 'Default outbound'),
       ListItem.toggle(title: Text(context.tr('Find process')), value: store.value(const ['route', 'find_process']) == true,
         onChanged: store.saving ? null : (value) => store.set(const ['route', 'find_process'], value)),
     ]),
@@ -985,9 +1014,6 @@ class NtpConfigPage extends StatelessWidget {
     final server = store.value(const ['ntp', 'server']) as String? ?? '';
     final port = (store.value(const ['ntp', 'server_port']) as num?)?.toInt();
     final interval = store.value(const ['ntp', 'interval']) as String? ?? '';
-    final detour = store.value(const ['ntp', 'detour']) as String? ?? '';
-    final outbounds = ['', ...store.tags(const ['outbounds']), ...store.tags(const ['endpoints'])];
-    final detourOptions = outbounds.contains(detour) ? outbounds : [detour, ...outbounds];
     return BoxPage(title: 'NTP', loading: store.saving, children: [
       generateSection(items: [
         ListItem.toggle(
@@ -1046,16 +1072,7 @@ class NtpConfigPage extends StatelessWidget {
           value: store.value(const ['ntp', 'write_to_system']) == true,
           onChanged: store.saving ? null : (value) => store.set(const ['ntp', 'write_to_system'], value),
         ),
-        ListItem<String>.options(
-          key: const ValueKey('ntp-detour'),
-          title: Text(context.tr('Detour')),
-          options: detourOptions,
-          value: detour,
-          textBuilder: (value) => value.isEmpty ? context.tr('Default') : value,
-          onChanged: (value) {
-            if (!store.saving) store.set(const ['ntp', 'detour'], value, remove: value.isEmpty);
-          },
-        ),
+        _outboundOption(context, store, const ['ntp', 'detour'], 'Detour', key: const ValueKey('ntp-detour')),
       ]),
       generateSection(items: [
         ListItem.open(

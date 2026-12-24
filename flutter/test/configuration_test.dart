@@ -586,10 +586,13 @@ void main() {
     const channel = MethodChannel('test.sing-box-top-level-sections');
     final events = StreamController<dynamic>.broadcast();
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const routeRef = {'tag': 'wg-ep', 'peer': 'blue'};
+    const ntpRef = {'tag': 'ts', 'exit_node': 'edge'};
     var content = jsonEncode({
       'outbounds': [{'type': 'direct', 'tag': 'direct'}],
-      'endpoints': [{'type': 'wireguard', 'tag': 'wg-ep'}],
-      'route': {'final': 'direct'},
+      'endpoints': [{'type': 'wireguard', 'tag': 'wg-ep'}, {'type': 'tailscale', 'tag': 'ts'}],
+      'route': {'final': routeRef},
+      'ntp': {'detour': ntpRef},
     });
     var revision = 'r1';
     var writeCount = 0;
@@ -663,6 +666,15 @@ void main() {
     tester.element(find.byType(ProfileDetailsPage)).safeNestedPop();
     await tester.pumpAndSettle();
 
+    openPage(tester.element(find.byType(HomePage)), RouteConfigPage(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Find process'));
+    await tester.pumpAndSettle();
+    expect(store.value(const ['route']), {'final': routeRef, 'find_process': true});
+    expect(store.value(const ['ntp', 'detour']), ntpRef);
+    Navigator.pop(tester.element(find.byType(RouteConfigPage)));
+    await tester.pumpAndSettle();
+
     // NTP page: toggles, inputs, detour option, and JSON retention.
     openPage(tester.element(find.byType(HomePage)), NtpConfigPage(store: store));
     await tester.pumpAndSettle();
@@ -685,6 +697,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('ntp-write-to-system')));
     await tester.pumpAndSettle();
+    expect(store.value(const ['ntp', 'detour']), ntpRef);
     final detourRow = find.byKey(const ValueKey('ntp-detour'));
     await tester.ensureVisible(detourRow);
     await tester.pumpAndSettle();
@@ -700,7 +713,7 @@ void main() {
       'write_to_system': true,
       'detour': 'wg-ep',
     });
-    expect(store.value(const ['route']), {'final': 'direct'});
+    expect(store.value(const ['route']), {'final': routeRef, 'find_process': true});
     Navigator.pop(tester.element(find.byType(NtpConfigPage)));
     await tester.pumpAndSettle();
 
@@ -774,7 +787,7 @@ void main() {
     expect(saved['http_clients'], hasLength(1));
     expect(saved['network_namespaces'], hasLength(1));
     expect(saved['services'], hasLength(1));
-    expect(saved['route'], {'final': 'direct'});
+    expect(saved['route'], {'final': routeRef, 'find_process': true});
     expect(tester.takeException(), isNull);
   });
 }

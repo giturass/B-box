@@ -33,7 +33,7 @@
       },
       "version": 3,
       "http2_connect_mode": "plain",
-      "capsule_include_context_id": false,
+      "disable_capsule_context_id": true,
       "address": ["172.16.0.2/32", "2001:db8::2/128"],
       "mtu": 1280,
       "on_demand": true,

@@ -25,7 +25,7 @@ object DefaultNetworkMonitor {
     private var monitor: DefaultInterfaceMonitor<DefaultNetworkListener.NetworkState>? = null
     @Volatile internal var networkState: DefaultNetworkListener.NetworkState? = null
         private set
-    val defaultNetwork: Network? get() = networkState?.network
+    val defaultNetwork: Network? get() = networkState?.takeIf { it.isNonVpn }?.network
 
     suspend fun start() = lifecycle.withLock {
         val newMonitor = synchronized(access) {
@@ -137,10 +137,16 @@ object DefaultNetworkMonitor {
         return DefaultInterface(name, networkInterface.index)
     }
 
+    private val DefaultNetworkListener.NetworkState.isNonVpn: Boolean
+        get() = capabilities?.let {
+            !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        } == true
+
     private val DefaultNetworkListener.NetworkState.isReady: Boolean
         get() = !linkProperties?.interfaceName.isNullOrEmpty() &&
             capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
+            isNonVpn
 }
 
 internal class CloseableLease<T : AutoCloseable>(val value: T) {

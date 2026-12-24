@@ -1120,7 +1120,7 @@ class ProfileRecoveryTest {
                 {"type":"selector","tag":"proxy","outbounds":["first","second","endpoint"],"default":"first"}
             ],
             "endpoints":[{"type":"wireguard","tag":"endpoint","address":["10.0.0.2/32"],"private_key":"$key",
-                "peers":[{"address":"127.0.0.1","port":51820,"public_key":"$publicKey","allowed_ips":["0.0.0.0/0"]}]}],
+                "peers":[{"address":"127.0.0.1","port":51820,"public_key":"$publicKey"}]}],
             "route":{"rules":[{"domain":"target.test","action":"route","outbound":"first"}],"final":"proxy"}
         }"""
         val other = profiles.save(mapOf("name" to "Unselected network edits", "content" to original))
@@ -2302,7 +2302,7 @@ class ProfileRecoveryTest {
         val key = android.util.Base64.encodeToString(ByteArray(32) { 1 }, android.util.Base64.NO_WRAP)
         val publicKey = android.util.Base64.encodeToString(ByteArray(32) { 2 }, android.util.Base64.NO_WRAP)
         SubscriptionServer("""{"endpoints":[{"type":"wireguard","tag":"source-endpoint","address":["10.0.0.2/32"],"private_key":"$key",
-            "peers":[{"address":"127.0.0.1","port":51820,"public_key":"$publicKey","allowed_ips":["0.0.0.0/0"]}]}]}""").use { server ->
+            "peers":[{"address":"127.0.0.1","port":51820,"public_key":"$publicKey"}]}]}""").use { server ->
             SubscriptionServer(socksSubscription("other-source-outbound")).use { other ->
                 val subscriptions = nodeSubscriptions(activity)
                 subscriptions.importSubscription(subscriptionArgs(profiles, id, "Other outbound source", other.url))

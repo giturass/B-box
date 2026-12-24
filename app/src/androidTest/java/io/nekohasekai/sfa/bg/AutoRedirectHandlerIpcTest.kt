@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 /** Uses real cross-process Binder transactions and socket descriptors; no Root service. */
 @RunWith(AndroidJUnit4::class)
 class AutoRedirectHandlerIpcTest {
-    @Test fun retiredTransactionsStayUnusedAndJudgeSocketTransfersDataAndClosesBothEnds() = runBlocking {
+    @Test fun retiredTransactionsStayUnusedAndJudgeAndPacketSocketsTransferDataAndCloseBothEnds() = runBlocking {
         withTimeout(30_000) {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val connected = CompletableDeferred<IAutoRedirectHandlerFixture>()
@@ -64,11 +64,12 @@ class AutoRedirectHandlerIpcTest {
                 }
                 withTimeout(5_000) { while (remote.lastLog != "3:原日志😀") delay(5) }
 
-                for ((transaction, marker) in listOf(2 to "listener", 3 to "addresses", 4 to "judge")) {
+                val sockets = listOf(2 to "listener", 3 to "addresses", 4 to "judge", 5 to "packet")
+                for ((transaction, marker) in sockets) {
                     readDescriptor(callback, transaction).use { socket ->
                         assertArrayEquals(marker.toByteArray(), readExactly(socket, marker.toByteArray().size))
-                        if (transaction == 4) {
-                            val payload = "IPv4/IPv6 流判断😀".toByteArray()
+                        if (transaction == 4 || transaction == 5) {
+                            val payload = if (transaction == 4) "IPv4/IPv6 流判断😀".toByteArray() else byteArrayOf(0x60, 0, -1, 0)
                             assertEquals(payload.size, Os.write(socket.fileDescriptor, payload, 0, payload.size))
                             assertArrayEquals(payload, readExactly(socket, payload.size))
                         }
@@ -76,10 +77,10 @@ class AutoRedirectHandlerIpcTest {
                     }
                 }
                 withTimeout(5_000) {
-                    while (remote.closedSockets() != 3 && remote.failure == null) delay(5)
+                    while (remote.closedSockets() != sockets.size && remote.failure == null) delay(5)
                 }
                 assertNull(remote.failure)
-                assertEquals("Closing received descriptors must deliver EOF to every remote socket", 3, remote.closedSockets())
+                assertEquals("Closing received descriptors must deliver EOF to every remote socket", sockets.size, remote.closedSockets())
                 remote.close()
                 assertNull("Socket worker cleanup failed", remote.failure)
             } finally {

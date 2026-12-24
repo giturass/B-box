@@ -474,7 +474,7 @@ int computeRouteRuleInsertIndex(
   required RouteMatchType matchType,
   required String matchValue,
   required RouteRuleActionType action,
-  String outbound = '',
+  Object outbound = '',
   String rejectMethod = 'default',
   bool rejectNoDrop = false,
   String dnsServer = '',
@@ -580,14 +580,18 @@ int computeRouteRuleInsertIndex(
     rule['invert'] = true;
   }
 
-  final trimmedOutbound = outbound.trim();
+  final reference = switch (outbound) {
+    final String tag => tag.trim(),
+    {'tag': final String tag} when tag.isNotEmpty => outbound,
+    _ => '',
+  };
   switch (action) {
     case RouteRuleActionType.route:
-      if (trimmedOutbound.isEmpty) {
+      if (reference == '') {
         return (rule: null, error: 'Select an outbound');
       }
       rule['action'] = action.wire;
-      rule['outbound'] = trimmedOutbound;
+      rule['outbound'] = reference;
     case RouteRuleActionType.reject:
       final method = rejectMethod.trim().toLowerCase();
       if (!singBoxRejectMethods.contains(method)) {
@@ -598,7 +602,7 @@ int computeRouteRuleInsertIndex(
       if (rejectNoDrop && method != 'drop') rule['no_drop'] = true;
     case RouteRuleActionType.bypass:
       rule['action'] = action.wire;
-      if (trimmedOutbound.isNotEmpty) rule['outbound'] = trimmedOutbound;
+      if (reference != '') rule['outbound'] = reference;
     case RouteRuleActionType.hijackDns:
       rule['action'] = action.wire;
     case RouteRuleActionType.sniff:
@@ -675,10 +679,10 @@ class _ProfileRouteContext {
     required this.defaultOutbound,
   });
 
-  final List<String> outbounds;
+  final List<Object> outbounds;
   final List<String> inbounds;
   final List<String> dnsServers;
-  final String defaultOutbound;
+  final Object defaultOutbound;
 }
 
 Future<_ProfileRouteContext?> _readProfileRouteContext(
@@ -694,10 +698,8 @@ Future<_ProfileRouteContext?> _readProfileRouteContext(
       if (store.error != null) box.report(store.error!);
       return null;
     }
-    final outbounds = <String>[];
-    for (final tag in [...store.tags(const ['outbounds']), ...store.tags(const ['endpoints'])]) {
-      if (tag.isNotEmpty && !outbounds.contains(tag)) outbounds.add(tag);
-    }
+    final Object finalOutbound = store.value(const ['route', 'final']) ?? '';
+    final outbounds = store.outboundOptions(finalOutbound);
     final inbounds = <String>[];
     for (final tag in store.tags(const ['inbounds'])) {
       if (tag.isNotEmpty && !inbounds.contains(tag)) inbounds.add(tag);
@@ -706,9 +708,8 @@ Future<_ProfileRouteContext?> _readProfileRouteContext(
     for (final tag in store.tags(const ['dns', 'servers'])) {
       if (tag.isNotEmpty && !dnsServers.contains(tag)) dnsServers.add(tag);
     }
-    final finalTag = (store.value(const ['route', 'final']) as String? ?? '').trim();
-    final defaultOutbound = outbounds.contains(finalTag)
-        ? finalTag
+    final defaultOutbound = outbounds.contains(finalOutbound)
+        ? finalOutbound
         : (outbounds.isNotEmpty ? outbounds.first : '');
     return _ProfileRouteContext(
       outbounds: outbounds,
@@ -848,10 +849,10 @@ class QuickRouteRulePage extends StatefulWidget {
   });
 
   final RouteRuleSeed seed;
-  final List<String> outbounds;
+  final List<Object> outbounds;
   final List<String> inbounds;
   final List<String> dnsServers;
-  final String defaultOutbound;
+  final Object defaultOutbound;
   final Future<bool> Function(Json payload)? onCommit;
 
   @override
@@ -865,10 +866,10 @@ class _QuickRouteRulePageState extends State<QuickRouteRulePage> {
   late RouteRuleActionType _action = widget.outbounds.isNotEmpty
       ? RouteRuleActionType.route
       : RouteRuleActionType.reject;
-  late String _outbound = widget.defaultOutbound.isNotEmpty
+  late Object _outbound = widget.defaultOutbound != ''
       ? widget.defaultOutbound
       : (widget.outbounds.isNotEmpty ? widget.outbounds.first : '');
-  String _bypassOutbound = '';
+  Object _bypassOutbound = '';
   String _rejectMethod = 'default';
   bool _rejectNoDrop = false;
   String _dnsServer = '';
@@ -1079,12 +1080,12 @@ class _QuickRouteRulePageState extends State<QuickRouteRulePage> {
               if (_action == RouteRuleActionType.route && widget.outbounds.isNotEmpty)
                 AbsorbPointer(
                   absorbing: _saving,
-                  child: ListItem<String>.options(
+                  child: ListItem<Object>.options(
                     key: const ValueKey('quick-route-rule-outbound'),
                     title: Text(context.tr('Outbound')),
                     options: widget.outbounds,
                     value: widget.outbounds.contains(_outbound) ? _outbound : widget.outbounds.first,
-                    textBuilder: (value) => value,
+                    textBuilder: outboundReferenceLabel,
                     onChanged: (value) {
                       if (!_saving) _changed(() => _outbound = value);
                     },
@@ -1093,12 +1094,12 @@ class _QuickRouteRulePageState extends State<QuickRouteRulePage> {
               if (_action == RouteRuleActionType.bypass)
                 AbsorbPointer(
                   absorbing: _saving,
-                  child: ListItem<String>.options(
+                  child: ListItem<Object>.options(
                     key: const ValueKey('quick-route-rule-outbound'),
                     title: Text(context.tr('Outbound')),
                     options: ['', ...widget.outbounds],
                     value: widget.outbounds.contains(_bypassOutbound) ? _bypassOutbound : '',
-                    textBuilder: (value) => value.isEmpty ? context.tr('None') : value,
+                    textBuilder: (value) => value == '' ? context.tr('None') : outboundReferenceLabel(value),
                     onChanged: (value) {
                       if (!_saving) _changed(() => _bypassOutbound = value);
                     },

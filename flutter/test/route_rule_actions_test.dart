@@ -311,6 +311,15 @@ void main() {
         'action': 'bypass',
       });
 
+      const exitRef = {'tag': 'ts', 'exit_node': 'edge'};
+      final exitBypass = buildSingBoxRouteRule(
+        matchType: RouteMatchType.domain,
+        matchValue: 'example.org',
+        action: RouteRuleActionType.bypass,
+        outbound: exitRef,
+      );
+      expect(exitBypass.rule?['outbound'], exitRef);
+
       final hijack = buildSingBoxRouteRule(
         matchType: RouteMatchType.domain,
         matchValue: 'dns.example.com',
@@ -387,6 +396,35 @@ void main() {
   });
 
   group('RequestsPage & RequestDetailPage routing rule actions', () {
+    testWidgets('quick route keeps the default peer and can select the plain endpoint separately', (tester) async {
+      await mount(tester);
+      const reference = {'tag': 'wg-ep', 'peer': 'blue'};
+      final profile = jsonDecode(profileConfig) as Json;
+      profile['route']['final'] = reference;
+      profileConfig = jsonEncode(profile);
+
+      for (final plain in [false, true]) {
+        unawaited(createRouteRuleFromSeed(
+          tester.element(find.byType(HomePage)),
+          box,
+          const RouteRuleSeed(domain: 'example.org', domainSuffix: 'example.org'),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.byType(QuickRouteRulePage), findsOneWidget);
+        if (plain) await choose(tester, 'quick-route-rule-outbound', 'wg-ep');
+        await tester.tap(find.byTooltip('Save').last);
+        await tester.pumpAndSettle();
+        expect(find.byType(QuickRouteRulePage), findsNothing);
+        final route = jsonDecode(profileConfig)['route'];
+        expect(route['final'], reference);
+        expect(route['rules'][2]['outbound'], plain ? 'wg-ep' : reference);
+        if (plain) expect(route['rules'][3]['outbound'], reference);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('long-pressing request and IP-only connection cards adds rules into route.rules', (tester) async {
       await mount(tester);
       extra = (call) async {

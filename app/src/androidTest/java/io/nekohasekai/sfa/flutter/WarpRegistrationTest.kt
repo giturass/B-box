@@ -365,7 +365,7 @@ internal fun warpRegistrationTestAccount(): String {
             .put("Host", "cloudflareaccess.com")
             .put("Cf-Connect-Proto", "cf-connect-ip")
             .put("Pq-Enabled", "false"))
-        .put("version", 3).put("http2_connect_mode", "plain").put("capsule_include_context_id", false)
+        .put("version", 3).put("http2_connect_mode", "plain").put("disable_capsule_context_id", true)
         .put("address", JSONArray().put("172.16.0.2/32").put("2001:db8::2/128"))
         .put("mtu", 1280).put("on_demand", true)
         .put("tls", JSONObject()
@@ -388,6 +388,5 @@ internal fun warpWireGuardRegistrationTestAccount(): String {
         .put("address", JSONArray().put("172.16.0.2/32").put("2001:db8::2/128"))
         .put("peers", JSONArray().put(JSONObject().put("address", "engage.cloudflareclient.com").put("port", 2408)
             .put("public_key", Base64.encodeToString(peerKey, Base64.NO_WRAP))
-            .put("allowed_ips", JSONArray().put("0.0.0.0/0").put("::/0"))
             .put("reserved", JSONArray().put(1).put(2).put(3)))).toString()
 }
