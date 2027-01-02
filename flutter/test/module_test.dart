@@ -288,13 +288,18 @@ void main() {
     final saved = actions.importUrls(context, batch, revision);
     await tester.pumpAndSettle();
     await tester.enterText(find.descendant(of:find.byType(FormRowTextField), matching:find.byType(EditableText)), 'chosen.test');
-    await tester.tap(find.byTooltip('Save').hitTestable()); await tester.pumpAndSettle(); await saved;
+    // Wide form sheets put the confirmation text in the footer.
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save').hitTestable()); await tester.pumpAndSettle(); await saved;
     expect(checks, 1); expect(writes, 1); expect(actions.modules.last['enabled'], true);
     expect(actions.modules.last['url'], 'https://example.test/two.sgmodule');
     expect(actions.modules.last['arguments'], {'host':'chosen.test'});
   });
 
   testWidgets('a source update can select a new policy before validation and drops removed parameters', (tester) async {
+    // The phone bottom sheet keeps its confirmation icon in the app bar.
+    tester.view.physicalSize = const Size(390, 844); tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize); addTearDown(tester.view.resetDevicePixelRatio);
     const channel = MethodChannel('test.module-update-arguments');
     const old = '#!arguments=host:base.test,removed:true\n[Rule]\nDOMAIN,{{{host}}},DIRECT';
     const updated = '#!arguments=host:base.test,policy:Missing\n[Rule]\nDOMAIN,{{{host}}},{{{policy}}}';
@@ -339,6 +344,7 @@ void main() {
     final input = find.descendant(of:find.byType(FormRowTextField), matching:find.byType(EditableText));
     expect(tester.widgetList<EditableText>(input).map((field) => field.controller.text), ['chosen.test', 'Missing']);
     await tester.enterText(input.last, 'DIRECT');
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Save').hitTestable()); await tester.pumpAndSettle(); await pending;
     expect(checks, 1); expect(writes, 1); expect(actions.modules.single['enabled'], true);
     expect(actions.modules.single['arguments'], {'host':'chosen.test', 'policy':'DIRECT'});
