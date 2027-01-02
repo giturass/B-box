@@ -123,7 +123,7 @@ class _ProxiesPageState extends State<ProxiesPage> {
     final profileId = box.selectedProfileId, session = box.sessionRevision;
     void edit() => openForm(this.context, NodeEditorPage(tag: tag));
     return ProxyNodeCard(
-      group: group, node: node, testing: _testing.contains(group['tag']) || _testing.contains(tag),
+      group: group, node: node, testing: _testing.contains(tag),
       onSelect: () => _select(group, node),
       onTest: () => _test(tag),
       picked: _picked?.contains(tag), onPick: editable ? () => _pick(tag) : null,
@@ -265,7 +265,7 @@ class _ProxiesPageState extends State<ProxiesPage> {
         PopupMenuItem(glyph: AppGlyphs.eyeOff, label: context.tr('Hide timeout proxies'), checked: box.preferences['hideTimeoutProxies'] == true,
           section: const PopupMenuSection(), onPressed: () => box.setPreference('hideTimeoutProxies', box.preferences['hideTimeoutProxies'] != true)),
         PopupMenuItem(glyph: AppGlyphs.bolt, label: context.tr('Test all'), onPressed: !box.running ? null : () async {
-          for (final group in groups) { await _test(group['tag'] as String); }
+          await Future.wait([for (final group in groups) _test(group['tag'] as String)]);
         }),
         PopupMenuItem(glyph: AppGlyphs.requests, label: context.tr('Close connections after switching'), checked: box.preferences['closeConnectionsOnSelect'] == true,
           onPressed: () => box.setPreference('closeConnectionsOnSelect', box.preferences['closeConnectionsOnSelect'] != true)),

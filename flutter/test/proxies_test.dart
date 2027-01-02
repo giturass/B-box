@@ -189,4 +189,63 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await events.close();
   });
+
+  testWidgets('group test keeps toolbar spinner active without hiding streaming card results', (tester) async {
+    reportFlutterErrors();
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final events = StreamController<dynamic>.broadcast();
+    final pendingTest = Completer<void>();
+    const channel = MethodChannel('test.group-streaming');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'ready') return {
+        'version': 'test', 'coreVersion': 'test', 'dashboard': {'status': 'Started'}, 'preferences': {'locale': 'en'},
+      };
+      if (call.method == 'groups.test') {
+        await pendingTest.future;
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(BoxApp(controller: BoxController(channel: channel, events: events.stream)));
+    await tester.pumpAndSettle();
+    final groupA = {'tag': 'Group A', 'selected': 'Node A', 'selectable': true, 'items': [{'tag': 'Node A', 'type': 'direct'}]};
+    final groupB = {'tag': 'Group B', 'selected': 'Fast', 'selectable': true, 'items': [
+      {'tag': 'Fast', 'type': 'direct', 'delay': 0, 'testedAt': 0},
+      {'tag': 'TimedOut', 'type': 'direct', 'delay': 0, 'testedAt': 0},
+    ]};
+    events.add({'type': 'groups', 'value': [groupA, groupB]});
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Profiles').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Group B'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Test latency'));
+    await tester.pump();
+    final testButton = find.descendant(
+      of: find.byType(AppBarActionButton),
+      matching: find.byType(ActivityIndicator),
+    );
+    expect(testButton, findsOneWidget);
+    events.add({'type': 'groups', 'value': [groupA, {
+      ...groupB,
+      'items': [
+        {'tag': 'Fast', 'type': 'direct', 'delay': 35, 'testedAt': 1},
+        {'tag': 'TimedOut', 'type': 'direct', 'delay': 0, 'testedAt': 1},
+      ],
+    }]});
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('35 ms'), findsOneWidget);
+    expect(find.text('Unreachable'), findsOneWidget);
+    expect(testButton, findsOneWidget);
+    pendingTest.complete();
+    await tester.pumpAndSettle();
+    expect(testButton, findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await events.close();
+  });
 }
