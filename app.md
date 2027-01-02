@@ -218,11 +218,18 @@ libbox 先规范化旧配置、校验并准备三种扩展，再关闭旧处理�
 
 ### 模块导入与面板
 
-[B-box 模块页](flclash.md#b-box-模块) 经 `profiles.moduleFile` 读取用户选取的 UTF-8 `.bbmd` JSON 或二进制附件；`profiles.moduleFetch` 用可取消的 libbox HTTP 任务读取指定 URL（1 分钟期限），单次文件和响应均限 4 MiB。`profiles.moduleDescribe` 调用 `describeModule` 预览候选内容；`profiles.moduleDetails` 调用 `describeProfileModule`，核对磁盘修订并返回当前配置中可调试任务的下标。安装或更新前，`profiles.moduleCheck` 在指定修订的临时完整配置中启用候选模块并调用 `checkConfig`，检查出口、DNS、规则集引用及标签冲突；最终仍可按脚本来源策略保存为关闭状态。预检不写文件、不启动服务，保存仍复核修订。格式、资源及校验方式见[核心模块说明](libbox.md#b-box-模块)，不提供 Surge 转换绑定。I/O 前后检查本地会话，获取内容本身不写配置。安装、排序、开关、更新和移除仍通过 `profiles.write` 的修订检查、原子写入及服务回滚，不新建模块数据库或在启动时更新远程模块。
+[模块页](flclash.md#b-box-模块)经 [BoxBridge.kt](app/src/main/java/io/nekohasekai/sfa/flutter/BoxBridge.kt) 和 [BoxProfiles.kt](app/src/main/java/io/nekohasekai/sfa/flutter/BoxProfiles.kt) 读写本地配置。各模块调用开始时取得本地会话，返回结果前复核会话。
 
-`profiles.modulePanels` 调用 `describeProfileModulePanels` 返回指定修订中启用的面板。刷新经过本地运行服务、配置修订、模块 ID、面板名和 generic 下标核对；无 `update_interval` 的面板不能请求自动执行。脚本出错或未返回非空标题不会替换上次成功结果。[面板缓存](app/src/main/java/io/nekohasekai/sfa/flutter/BoxPanelCache.kt) 按配置、修订、模块和面板名隔离，只写显示字段和时间戳，不写脚本日志。每份配置最多使用 1 MiB 私有缓存，同目录原子替换；系统清除缓存后回退到模块静态内容。
+- `profiles.moduleFile` 通过 Android 文档选择器读取 Surge 文本或二进制附件，单个文件上限 4 MiB。模块正文须为不含 NUL 的 UTF-8 文本，附件去掉目录名后以 Base64 传递。
+- `profiles.moduleFetch` 接收 Flutter 解出并校验过的 HTTP(S) 地址。Android 复核协议、主机、端口并拒绝内嵌凭据，再通过可取消的 libbox `moduleGet` 下载模块。请求限时 1 分钟，响应上限 4 MiB。
+- `profiles.moduleDescribe` 调用 `describeModule` 预览候选内容，返回参数默认值、实际值、解析条目和错误。`profiles.moduleDetails` 核对磁盘修订后调用 `describeProfileModule`，返回该模块在完整配置中的任务下标。
+- `profiles.moduleCheck` 核对修订及模块 ID，在临时完整配置中同时启用本次待校验模块，调用 `checkConfig` 检查参数展开后的规则、出站引用和标签冲突。预检不写文件、不启动服务。最终保存时可以保持模块关闭。
 
-脚本持久数据保存在私有 `noBackupFilesDir/http-debug/captures/script-storage/`，使用默认共享或显式命名空间；URL 资源缓存位于同级 `resource-cache/`。二者不设固定容量配额；清空记录、启停录制不删除它们，处理配置激活时只回收已无引用的资源缓存及未提交临时文件。脚本持久数据不会因移除规则或重载自动删除。配置/备份携带资源引用、命名空间和联网限制，订阅不会导入或覆盖这些设置。实际存储值和下载缓存留在本机，不加入配置导出、应用备份或系统自动备份；应用内备份也不额外打包引用的本地文件。原子提交及失败保留旧缓存分别见 [存储](libbox.md#脚本持久存储)和[资源加载](libbox.md#文件和-url-资源加载)。
+安装、开关、排序、更新和移除均通过 `profiles.write` 复核修订、原子写入并处理运行服务应用失败后的恢复。配置的 `experimental.modules` 保留 Surge 原文、参数覆盖项、附件和来源等字段，随配置导出和备份。启动及重载使用已保存的正文，不重新下载模块源文件。引用的远程资源和规则集按各自的更新机制处理。旧 `.bbmd` 内容不自动转换，仍启用时会导致完整配置校验失败。支持的分节、合并顺序及限制见[核心模块说明](libbox.md#b-box-模块)。
+
+`profiles.modulePanels` 调用 `describeProfileModulePanels` 返回指定修订中已启用模块的面板。刷新时核对本地运行服务、配置修订、模块 ID、面板名和 generic 下标。自动刷新还要求面板具有正数 `update-interval`。脚本出错或未返回非空标题时保留上次成功结果。[面板缓存](app/src/main/java/io/nekohasekai/sfa/flutter/BoxPanelCache.kt)按配置、修订、模块和面板名隔离，只写显示字段和时间戳。每份配置最多使用 1 MiB 私有缓存，同目录原子替换。系统清除缓存后回退到模块静态内容。
+
+脚本持久数据保存在私有 `noBackupFilesDir/http-debug/captures/script-storage/`。独立脚本使用默认共享或显式命名空间，模块脚本使用由模块 ID 派生的命名空间。URL 资源缓存位于同级 `resource-cache/`。二者不设固定容量配额；清空记录、启停录制不删除它们，处理配置激活时只回收已无引用的资源缓存及未提交临时文件。脚本持久数据不会因移除规则或重载自动删除。配置/备份携带资源引用、命名空间和联网限制，订阅不会导入或覆盖这些设置。实际存储值和下载缓存留在本机，不加入配置导出、应用备份或系统自动备份；应用内备份也不额外打包引用的本地文件。原子提交及失败保留旧缓存分别见 [存储](libbox.md#脚本持久存储)和[资源加载](libbox.md#文件和-url-资源加载)。
 
 
 所有保存继续经过 ProfileContent 修订检查、完整 checkConfig、原子写入及失败恢复。配置应用、恢复和后台启动使用同一入口；失败不能留下部分生效的处理或被报告为启动成功。旧嵌套配置的保守迁移见 [核心说明](libbox.md#旧抓包配置清理)。
@@ -307,7 +314,7 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 | [newui.yml](.github/workflows/newui.yml) | 各分支代码 push 自动触发，也支持目标为 `dev` / `newui` 的 PR 及手动触发；仅 Markdown 的 push/PR 跳过。统一运行 Root CA 挂载/补查、Go 扩展/XHTTP/VLESS Encryption/HTTP/MITM/重定向布局、Flutter 分析/交互/布局、JVM、`play` 编译及 API 24/31/36 smoke，API 36 另运行 `google_apis_ps16k`；同时构建验证所需的 AAR 和 x86_64 模拟器 APK |
 | [build-release.yml](.github/workflows/build-release.yml) | 仅手动触发；独立并行准备核心/Flutter Release 库，构建签名 ARM64 APK、校验安装身份/产物及可选发布，不运行测试 |
 
-原生 `.bbmd` 模块回归由核心 `^TestUI`、Flutter 模块用例及 Android 真实绑定仪器测试覆盖。旧 Surge 目录转换回放工具已移除；历史兼容结果不覆盖当前模块功能。
+Surge 模块回归覆盖核心 `TestUISurgeModule*`、远程规则集 `TestBboxRuleSetSurgeRefresh`、[Flutter 模块交互](flclash.md#测试文件覆盖)、JVM 文件与 URL 校验及 Android 实际绑定。
 
 ### JVM 回归
 
@@ -322,6 +329,7 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 - **连接与网络刷新：** [ConnectionStreamTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/ConnectionStreamTest.kt) 检查快照消息、ID 增量、删除、状态合并和恢复订阅；核心新增 `TestUIConnections` 直接覆盖上游 Connections 的增量累计、最终关闭、历史淘汰、DNS 过滤、筛选及快照隔离；[NetworkRefreshTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/NetworkRefreshTest.kt) 用虚拟时间覆盖网络通知、十秒/六十秒补查、前后台/熄屏取消和突发通知合并。
 - **默认接口与开机恢复：** [DefaultInterfaceMonitorTest.kt](app/src/test/java/io/nekohasekai/sfa/bg/DefaultInterfaceMonitorTest.kt) 覆盖网络先于核心监听器到达、开机无网及接口编号超过一秒才就绪、同网络刷新、断网恢复、切网或监听器替换后的迟到结果、异常重试及停止/取消期间的等待与结果丢弃。纯 Kotlin 调度回归不代替 Android 网络回调、系统重启或实际代理连通验收。
 - **WARP 注册：** [BoxWarpTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/BoxWarpTest.kt) 检查注册等待时配置/会话冲突、重复提交、取消及时关闭 JNI 请求、已返回凭据在取消后留待保存、失败重试复用账号及错误消敏；WireGuard 另核对所选目标、协议传递和失败重试的协议保留，并检查非法协议在准备配置及注册之前拒绝。
+- [BoxProfilesValidationTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/BoxProfilesValidationTest.kt) 检查模块正文中 BOM、中文和 CRLF 的保留，非法 UTF-8、NUL、超限文件与附件、无效或带凭据的 URL 拒绝，以及面板样式规范化。
 - **脚本调试：** [BoxScriptsTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/BoxScriptsTest.kt) 覆盖等待配置锁时取消、不同请求并行、重复 ID 拒绝、阻塞 JNI 及准入后尚未等待时的取消/退出等待、配置代次变化拒绝迟到结果、宿主关闭与原下标参数校验；双任务 gate 另核对已附着及关闭期间才附着的任务均在释放结果前取消协程、关闭后拒绝新准入及请求登记保留至原生任务退出。
 - **正文读取生命周期：** [CaptureBodyReadersTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/CaptureBodyReadersTest.kt) 使用阻塞原生替身检查协程取消及时传入 JNI、正常连续读取复用、同体排队与独立正文并发、取消时先结束协程再返回原生错误、在途关闭不阻塞、会话失效及缓存文件清理、宿主关闭后拒绝新读取；真实 Go 绑定及完整正文的回归见 [核心测试](libbox.md#回归文件覆盖)。替身调度断言不代替 Android 实机性能验收。
 - **数据流注入与断点桥接：** [CaptureInjectTasksTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/CaptureInjectTasksTest.kt) 使用阻塞原生替身检查方向/opcode/原字节传递、父调用及定向取消、重复请求拒绝、会话变化拒绝迟到成功、退出清理与关闭后拒绝准入，以及清空历史只取消正文读取而保留在途注入；重放另检查原生结果返回及任务只关闭一次、取消关闭阻塞中的原生发送并报告取消、会话变化后完成的重放不报告给新会话。[CaptureBreakpointsTest.kt](app/src/test/java/io/nekohasekai/sfa/flutter/CaptureBreakpointsTest.kt) 覆盖断点读取、更新、全部放行、单条详情及决策桥接分发、空白 ID 拒绝、调用期间本机会话变化拒绝，以及断点规则以禁用态持久化、重启后单次恢复、清空覆盖和原生已有规则/损坏文件跳过恢复。协议实际传输由 [核心回归](libbox.md#回归文件覆盖) 验证。
@@ -348,7 +356,7 @@ Release 独立并行构建 ARM64 libbox 和 Flutter Release AAR；Flutter 使用
 - **订阅下载、备份回滚与删除：** 覆盖超过旧 16 MiB 阈值的订阅完成 URL 导入、手动及自动更新并保留服务状态，以及协程取消阻塞中的原生下载。取消用例分别从 IO/Default 调度器发起，共连续执行 20 次，再验证后续请求仍能成功；取消必须结束 JNI 调用且不能作为普通网络失败取消父任务。其他用例覆盖备份文件或设置回滚失败后保留暂存原件、继续其他回滚且不启动服务；运行/停止时拒绝删除选中配置、正常删除未选中配置，以及删除等待互斥锁期间选择变化的复核。下载的分块、gzip、大正文、取消和重定向循环由 [核心订阅测试](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_profile_test.go) 覆盖。
 - **设置持久化：** [PreferencePersistenceTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/database/preference/PreferencePersistenceTest.kt) 使用实际 Room 检查普通设置重新读取、提交失败后的缓存恢复、后续排队值保留、取消与回滚顺序，以及 UTF-8 字符串集合；“关闭弃用警告”显式关闭后重新读取及失败恢复仍为关闭。查询策略回归在每次切换 Root/Shizuku 并刷盘后重新打开 Room 数据库读取持久值，同时核对状态流，不以读取同一内存缓存代替持久化验证。
 - **LAN 缓存：** `lanCacheTracksEqualSizeWritesSuccessfulReloadsAndRecovery` 使用实际文件和 libbox，覆盖同大小同时间戳写入、保存与运行配置分离、成功重载、失败恢复和停服后的 LAN 状态。
-- **原生模块：** [ModuleConfigBindingTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/flutter/ModuleConfigBindingTest.kt) 使用实际 AAR 校验 `.bbmd` 原生贡献、格式化、完整配置、任务下标、附件、面板及无效格式/参数拒绝；不执行外部脚本或安装证书。
+- [ModuleConfigBindingTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/flutter/ModuleConfigBindingTest.kt) 使用实际 AAR 核对 Surge 原文与参数格式化回读、任务下标、二进制附件、静态和动态面板、MITM 证书需求、关闭的候选模块预检、批量安装时的跨模块规则集引用、策略引用与冲突，并检查旧 JSON、非字符串参数及无效分节行被拒绝。`ProfileRecoveryTest` 的 `profileHTTPRewritingUsesKeystoreRoutingAndReloadRecovery` 从本地服务器下载模块，关闭来源后核对带参数的 Map Local 优先于基础规则、重载失败恢复后仍生效、禁用后恢复基础响应。
 - **记录设置与 MITM CA：** `captureSettingsAreLocalAndCheckRevisions` 使用实际 libbox 和 AtomicFile，覆盖 version 3 设置迁移/保存/重新打开、raw TCP 开关、修订冲突、本机 HTTPS 字段移除和退役选项拒绝。[MitmCertificateTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/flutter/MitmCertificateTest.kt) 使用实际 Android Keystore 与 sing-ffi，验证 CA 自签名、预哈希签名、私钥不可导出、无自动生成、修订冲突/轮换、AtomicFile 恢复、密钥缺失、大小限制，以及 CRT/模块仅含公钥和完整脚本；不安装设备证书或 Root 模块。
 - **路由 MITM：** `routedMITMUsesKeystoreAndTheOriginalOutbound` 将实际 Android TLS 客户端经 mixed CONNECT 入口送入本地服务，使用 Keystore CA 解密、原 selector/direct 出站与独立证书库验证测试服务器。覆盖普通 HTTPS、开启 TCP 解密但无 ALPN 的 HTTP/1.1，以及服务器先发数据的二进制 TLS/TCP；核对 URL、原路由及 TLS 元数据，HTTP 检查重复 Cookie/cURL，TCP 检查双向字节、完整性与 cURL 拒绝，并验证重载停抓。同一用例在服务运行时调用生成的 `UICaptureInjectTask` JNI，检查不存在的合法流 ID、单次使用、非法 Base64 及 `close()` 后注入的取消错误；这些检查不使用 JVM 替身，也不增加独立仪器测试条数。测试服务器证书由 smoke 脚本提供，见 [模拟器 smoke 矩阵](#模拟器-smoke-矩阵)；自有 CA 客户端测试不等于第三方信任库、CT/ECH 或 Root 模块的兼容性验收。
 - **HTTP 改写、资源导入与 Cron：** `profileHTTPRewritingUsesKeystoreRoutingAndReloadRecovery` 使用实际 sing-ffi、Keystore、mixed CONNECT 和 HTTP 服务器，覆盖平级 MITM/脚本与改写、HTTPS 离线 Mock、跨域映射重新匹配路由、响应改写、停记录后继续处理及应用失败恢复；复合条件检查嵌套 all/any、方法/头部及状态匹配、各阶段不匹配，以及改写方法、Host 和头部后仍使用原请求/响应快照。资源用例先通过实际 `content://` 文档流完成本地文件和脚本导入，再检查 999 状态、MIME、后查找/内部反向引用 → jq → 脚本的顺序及本地文件更新。[HTTPCompoundMatchConfigTest.kt](app/src/androidTest/java/io/nekohasekai/sfa/flutter/HTTPCompoundMatchConfigTest.kt) 检查实际 libbox AAR 对各类条件的完整校验及格式化、非法对象和禁用请求规则中的响应条件拒绝。`localResourceImportsKeepRevisionsRecoverFailuresAndCleanCancelledCopies` 覆盖重名资源、修订冲突、应用失败恢复、文档读取失败和阻塞读取期间取消后的清理。`independentCronUsesRoutingAndStopsWithTheService` 覆盖定时路由请求、抓包启停、非法 Cron 保存拒绝及移除配置后不再请求。本地订阅/定时请求服务器按连接处理对端断开，允许服务重载或停止时取消在途 Cron 请求后继续接受新请求；监听失败及其他异常仍使测试失败，响应内容、请求次数、配置恢复和停止后的不再调度继续由原有断言检查。

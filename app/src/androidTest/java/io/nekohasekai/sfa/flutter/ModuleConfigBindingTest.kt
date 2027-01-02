@@ -191,6 +191,21 @@ class ModuleConfigBindingTest {
         }.isFailure)
     }
 
+    @Test fun sharedRuleSetIsResolvedDuringBatchPreflight() {
+        val use = module("use", "[Rule]\nRULE-SET,Ads.v2,REJECT", enabled = false)
+        val first = module("first", "[Ruleset Ads.v2]\nDOMAIN,one.test", enabled = false)
+        val second = module("second", "[Ruleset Ads.v2]\nDOMAIN,two.test", enabled = false)
+        val candidates = JSONArray().put(use).put(first).put(second).toString()
+        val preview = JSONObject(describeModule(use.toString()))
+        assertFalse(preview.optString("error"), preview.has("error"))
+        assertEquals(1, preview.getJSONObject("lines").getJSONArray("rule").length())
+        BoxProfiles.checkModulesContent("{}", candidates, listOf("use", "first", "second"))
+        BoxProfiles.checkModulesContent("{}", candidates, listOf("use", "second"))
+        assertTrue(runCatching {
+            BoxProfiles.checkModulesContent("{}", candidates, listOf("use"))
+        }.isFailure)
+    }
+
     @Test fun legacyJsonAndNonStringArgumentValuesAreRejected() {
         val source = module("legacy", """{"format":"b-box-module","version":1,"mitm":{"hosts":["sample.test"]}}""")
         val described = JSONObject(describeModule(source.toString()))

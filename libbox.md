@@ -12,7 +12,7 @@
 
 `v1.15.0-beta.6` 延续 `sing-wireguard`、`sing-tailscale` 与[参数化出站引用](#配置分组与停服选择)，包含上游 Tailscale DERP 无主机名空 DNS 查询及无 DNS 时显式地址不可达修复（`sing-tailscale aa4777dd2074`）、`sing-ffi v0.1.0-beta.6` 标准库 overlay 支持、Clash API 与 Web Bridge 的 WebSocket Origin 校验以及 SSM API 用户顺序保持。旧 fork 提交保留在 `b-box-1.15.0-beta.5` 与 [b-box-1.15.0-beta.4](https://github.com/giturass/sing-box/tree/b-box-1.15.0-beta.4)。
 
-WARP 注册继续生成上游原生 `masque-client` 与 `wireguard` 端点。上游原生 MASQUE 已覆盖自建 WARP 传输所需选项，B-box 的 `type: "masque"` 出站及 `WARPTransport` 已移除，不做兼容迁移。HTTP 调试、XHTTP/VLESS Encryption、路由生命周期和原生模块等未被上游覆盖的 B-box 功能继续保留。
+WARP 注册继续生成上游原生 `masque-client` 与 `wireguard` 端点。上游原生 MASQUE 已覆盖自建 WARP 传输所需选项，B-box 的 `type: "masque"` 出站及 `WARPTransport` 已移除，不做兼容迁移。HTTP 调试、XHTTP/VLESS Encryption、路由生命周期和 Surge 模块等未被上游覆盖的 B-box 功能继续保留。
 
 上游 [AutoRedirectHandler](https://github.com/SagerNet/sing-box/blob/ad93cbc1c4088f025dcc57842f66e76cb8c29085/experimental/libbox/platform.go) 通过 `JudgeFlowFileDescriptor` 传递流判断请求，通过 `RedirectPacketFileDescriptor` 连接 Android IPv6 DNS 重定向的数据包通道。对应 Android FD 桥接及 Binder 事务兼容见 [应用文档](app.md#配置服务应用与备份)。`TunOptions.GetDNSMode` 返回实际默认模式。TUN 的 `auto_redirect_tproxy_mark` 选项已由上游移除；`route-options` / DNS `route-options` 拒绝未知字段，数字 `fallback_delay` 保持兼容并报告弃用，应使用 duration 字符串。配置保存仍按当前 `CheckConfig` 的结果决定，不能静默改写用户配置。
 
@@ -38,6 +38,7 @@ WARP 注册继续生成上游原生 `masque-client` 与 `wireguard` 端点。上
 | 局域网代理配置绑定 | [ui_lan.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_lan.go) | 读取 mixed/http/socks 监听端点、修改 listen 或显式新增 mixed 入站 |
 | 请求与数据流抓取 | [httpdebug/](https://github.com/giturass/sing-box/tree/b-box/experimental/httpdebug)、[route/](https://github.com/giturass/sing-box/tree/b-box/route)、[ui_capture.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture.go)、[ui_capture_body.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_body.go)、[ui_capture_inject.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_inject.go)、[ui_capture_replay.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_replay.go)、[ui_capture_breakpoint.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_capture_breakpoint.go) | HTTP/1.1/2/3 录制及 MITM、TCP/WebSocket 消息与注入、请求重放与 HTTP 断点、平台签名、域名提取、可取消正文读取与派生视图、记录及导出绑定 |
 | 独立配置处理 | [核心源码](https://github.com/giturass/sing-box/tree/b-box/experimental/httpdebug)、[ui_processing.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_processing.go)、[processing.go](https://github.com/giturass/sing-box/blob/b-box/option/processing.go) | 独立的 MITM、HTTP 改写及 HTTP/Stream/Cron/事件/Generic 脚本，统一校验及服务生命周期 |
+| [Surge 模块](#b-box-模块) | [ui_module_surge.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_module_surge.go)、[ui_modules.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules.go) | 解析分节文本和参数，按配置展开原生规则、处理脚本和面板 |
 
 ## 新增接口与行为
 
@@ -71,7 +72,7 @@ WARP 注册继续生成上游原生 `masque-client` 与 `wireguard` 端点。上
 
 [ui_rule_set.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_rule_set.go) 的 `CommandServer.NewUIRuleSetUpdateTask(tag)` 绑定当前运行实例中已有的 remote 规则集，拒绝停服、重载准入及 local/inline 条目。任务创建后开始更新，`Run` 单次等待结果，`Close` 取消下载，`Join` 等待下载、解析、缓存提交和回调退出；服务重载、停止及 CommandServer 关闭均先取消并等待这些任务，再销毁实例。Android 的配置与会话校验见 [应用说明](app.md#配置服务应用与备份)。
 
-[rule_set_remote.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_remote.go) 的 `RemoteRuleSet.Update` 复用该规则集原有的 HTTP transport、ETag、source/binary 解析、语义校验、缓存及更新回调，与自动更新串行。新内容通过解析和语义校验后，先成功保存启用的缓存，再发布运行规则；下载、解析或缓存保存失败保留原规则、ETag 和更新时间。304 保留原内容并更新检查时间，缓存写入失败返回错误。手动更新不修改配置 JSON，也不重置自动更新调度。
+[rule_set_remote.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_remote.go) 的 `RemoteRuleSet.Update` 复用该规则集原有的 HTTP transport、ETag、规则集解析、语义校验、缓存及更新回调，与自动更新串行。新内容通过解析和语义校验后，先成功保存启用的缓存，再发布运行规则；下载、解析或缓存保存失败保留原规则、ETag 和更新时间。304 保留原内容并更新检查时间，缓存写入失败返回错误。手动更新不修改配置 JSON，也不重置自动更新调度。
 
 ### 节点分享
 
@@ -535,30 +536,29 @@ Cron 规则含 `cron`、可选 `name`/`disabled`、`timezone`、`argument`、`ti
 
 #### B-box 模块
 
-B-box 模块文件使用 **`.bbmd`** 扩展名，内容为 UTF-8 JSON。模块直接声明当前 sing-box/B-box 已有选项，不解析或转换 Surge 分节文本、策略名称、参数占位符或行规则。完整示例见 [example.bbmd](examples/example.bbmd)。
+模块使用 UTF-8 的 Surge 分节文本，示例见 [example.sgmodule](examples/example.sgmodule)。[解析器](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_module_surge.go) 识别 `#!name`、`#!desc` 和 `#!arguments`，接受 UTF-8 BOM、CRLF 和以 `#`、`;`、`//` 开头的整行注释。分节关键字不区分大小写，内联规则集名称按原文匹配。旧版 JSON 模块不再支持，也不自动转换。
 
-文档根对象必须包含 `"format": "b-box-module"`、`"version": 1`，可填写 `name`、`description`。当前贡献范围如下；数组中的规则使用对应原生 JSON 对象，未知字段、重复键、非法类型、未知版本或任一无效条目使整个模块校验失败。完整文档先经标准 `encoding/json` 语法检查，再保留数字并检查重复键，深度边界沿用原生 JSON 解码器。
+`#!arguments=policy:REJECT` 声明参数和默认值。多个参数用逗号分隔，含逗号的值可用双引号包围。核心先收集声明，再对配置行中的 `{{{policy}}}` 等占位符做一次替换。配置中的同名字符串覆盖默认值，允许空字符串，禁止换行和 NUL。重复声明、未闭合或未声明的占位符会报错，URL Rewrite 保留内置的 `{{{GATEWAY_ADDRESS}}}`。模块原文及替换后的配置行总量各限 4 MiB。
 
-| 模块字段 | 当前能力及合并方式 |
+| 分节 | sing-box 转换与合并顺序 |
 | --- | --- |
-| `dns.servers` / `dns.rules` | 原生 DNS 服务器追加、DNS 规则前插 |
-| `route.rule_set` / `route.rules` | 原生规则集追加、路由规则前插；支持 inline 和 remote 规则集，不支持需要模块文件落盘的 local `path` 或 remote `initial_path` |
-| `mitm.hosts` | 严格校验的主机模式追加到基础列表；不覆盖基础主机或修改协议/证书选项 |
-| `http_rewrite` | URL、Header、Body、Map Local、Map Remote 对象数组前插，以及原生 `resources` 字典 |
-| `scripts` | HTTP 和 TCP/WebSocket `stream` 数组前插；Cron、event、generic 追加到基础任务后；支持原生 `resources` 字典 |
-| `panels` | JSON 面板对象，绑定本模块内唯一同名的 generic 任务 |
+| [Host](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_module_hosts.go) | 域名或通配符映射到一个或多个 IP，生成 A、AAAA 两条 `predefined` DNS 规则，缺少某一地址族时对该族返回空答案。`server:` 生成指定解析器的 DNS 路由，支持 `system`、`syslib`、UDP、TCP、TLS、QUIC、HTTPS、H3，UDP/TCP 要求 IP 地址。DNS 规则前插，服务器追加，同一模块内相同解析器复用标签。若基础配置没有服务器，追加模块解析器前先补入默认的 `local` |
+| [Rule](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_module_routing.go) | 保留基础路由开头连续的 `sniff` 和 `hijack-dns`，在其后插入模块路由。按匹配条件补充 `sniff` 或仅用于路由的 `resolve`，`no-resolve` 阻止相应条件触发额外解析 |
+| `[Ruleset 名称]` | 按名称合并基础配置和已启用模块的内联规则集。基础条目在前，模块按列表顺序追加。可跨模块先引用后声明，同名集合在 `route.rule_set` 中只保留一份。关闭模块后移除该模块贡献的条目 |
+| `[MITM]` | 只接受 `hostname`。带 `%APPEND%` 时追加，带 `%INSERT%` 时前插，**不带标记时替换当前主机列表**。按行依次处理，沿用[主机模式校验](#独立-mitm-配置) |
+| `[URL Rewrite]`、`[Header Rewrite]`、`[Body Rewrite]`、`[Map Local]`、`[Map Remote]` | 分别前插到 `experimental.http_rewrite` 的对应列表。前四类复用 [Surge 行写法](#surge-行写法)，模块 URL 改写还支持省去替换字段的 `<正则> reject`。Map Remote 接受空白分隔的正则和替换目标 |
+| [Script](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_module_scripts.go) | `http-request`、`http-response` 和 `tcp`、`websocket` 分别前插到 HTTP 和流脚本列表。`cron`、`event`、`generic` 追加到对应基础任务后。脚本存储命名空间按模块 ID 隔离 |
+| [Panel](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_module_panels.go) | 接受 `title`、`content`、`style` 和 `script-name`。`style` 可为 `good`、`info`、`alert`、`error`。动态面板绑定本模块内唯一同名的 generic 任务，`update-interval` 以秒计，正值要求已绑定脚本。面板名在模块内唯一。`icon`、`icon-color` 仅保留在原文中 |
 
-模块按列表顺序合并，模块内数组顺序保留。DNS 服务器、规则集和策略引用保持原生标签；重复标签和缺失引用由完整配置检查报错，不生成 `DIRECT` 出站或猜测策略。模块不能设置全局 `enabled`、处理端口/应用范围、正文限额、基础 DNS/路由默认策略、入站或代理节点；对应设置继续由配置页面管理。启用模块不会替用户打开 MITM、HTTP 改写或脚本总开关。
+[路由条件解析器](https://github.com/giturass/sing-box/blob/b-box/common/surgemodule/rules.go) 支持域名、后缀、关键词、通配符、域名正则、源和目的 IP/CIDR、端口及范围、进程、包名、源 MAC 地址、TCP/UDP/ICMP、HTTP/QUIC/STUN/TLS 和 `SUBNET` 的 SSID、BSSID、网络类型条件，以及最多十层 `AND`、`OR`、`NOT`。`REJECT`、`REJECT-DROP`、`REJECT-NO-DROP` 映射为原生拒绝动作。`DIRECT` 复用同名的 `direct` 出站，缺失时仅在展开后的配置中追加，同名非直连出站会报错。其余策略按现有出站标签引用，由完整配置校验检查。模块不接管入站、代理节点或全局开关。
 
-`experimental.modules` 在所属配置中保存唯一 `id`、`name`、`enabled`、JSON 原文 `content`、可选来源 `url`、`updated_at`（Unix 毫秒）和按文件名索引的 base64 `attachments`。格式化、导出和备份保留模块文档，不将贡献规则写回基础配置。检查、CA 需求判断和服务启动共用 [ui_modules.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules.go) 的展开函数，禁用或移除后对应贡献消失；数字通过 `UseNumber` 保留，JSON 注释及本地节点标记仍遵循配置自己的保存规则。
+`RULE-SET` 先匹配内置名称，再查同名内联集合，最后解析本地附件或远程列表。内置 `LAN` 对应本地和特殊用途网段。单条预览允许暂缺的内联名称，由完整配置预检解析。远程模块引用无扩展名的相对文件时用 `./文件名`，避免把缺少的内联名称当成下载地址。`DOMAIN-SET` 接受附件或远程域名列表，普通域名精确匹配，前导点表示后缀匹配。规则集内不能嵌套其他规则集，也不接受 `MAC-ADDRESS` 和依赖嗅探的应用层 `PROTOCOL` 条件。远程列表使用扩展格式 `surge` 和 `surge-domain`，可设 `update-interval` 正整数秒，复用[远程规则集更新和缓存](#远程规则集手动更新)。模块预检不下载列表，实际内容在加载时解析。未知分节、不支持的规则或策略选项、`RULE-SET,SYSTEM` 和无法求值的 `#!REQUIREMENT` 会使整个模块解析失败。
 
-模块中的 `script_path` 及资源/Map Local 的 `data_type: "file"`、`data` 使用现有资源模型：HTTP(S) 地址直接使用，远程相对地址相对于模块来源 URL 解析，本地相对地址仅取该模块的附件，脚本附件还须为 UTF-8。本地附件内嵌为 base64 或脚本源码，不读取配置目录里的同名脚本/数据文件。资源字典按模块 ID 隔离，并只改写显式 `resource` 引用；同名资源不会替换基础配置或其他模块的资源。校验不下载资源或执行脚本，运行中资源的缓存、取消及失败恢复沿用[既有加载器](#文件和-url-资源加载)。
+脚本支持命名声明和旧式类型开头的声明，均通过 `script-path` 指定源码。旧式 HTTP、Cron 和事件声明可用 `tag` 命名。命名声明省略 `type` 时按 `generic` 处理。`timeout` 从秒转换为毫秒，支持 `-1`，`script-update-interval` 以秒计，显式指定 `engine` 时只接受 `auto`。执行能力由[现有脚本引擎](#独立脚本与-cron)提供。脚本、Map Local 文件和规则集可直接引用 HTTP(S) 地址，远程模块的相对地址以模块 URL 为基准。本地模块可用文件名或 `./文件名` 引用自身附件，Android 文件选择器不保留子目录。单个附件限 4 MiB，脚本附件须为 UTF-8。按引用累计的资源 URL 和附件 Base64 文本上限为 64 MiB。校验不执行脚本，在线脚本和映射数据沿用[资源加载器](#文件和-url-资源加载)。
 
-面板字段为 `name`、`title`、`content`、`style`、`script`、`update_interval`；`style` 可为 `good`、`info`、`alert`、`error`，不接收 SF Symbol 或 Surge 面板字段。脚本绑定缺失、重名或面板名重复时报错。面板和模块详情的 generic/Cron/event 下标包含基础任务、前面已启用模块及禁用任务占位；首项下标 `0` 同样显式序列化，界面不猜测缺失下标。描述中的脚本及绑定面板还带有原生 `disabled` 标记，界面据此控制运行入口；执行继续复用真实服务的互斥、取消和生命周期检查。
+配置的 `experimental.modules` 保存唯一非空 `id`、`name`、`enabled`、原文 `content`、参数覆盖 `arguments`、可选来源 `url`、`updated_at`（Unix 毫秒）和按文件名索引的 Base64 `attachments`。[ui_modules.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules.go) 在 `CheckConfig`、CA 需求判断和服务启动时按列表顺序展开已启用模块，保留同类条目顺序。任一启用模块无效即报错，禁用模块跳过正文解析。格式化保留原文和参数，不把展开结果写回基础配置。启用模块不会打开 MITM、HTTP 改写或脚本总开关。
 
-新描述绑定为 `DescribeModule`、`DescribeProfileModule`、`DescribeProfileModulePanels`；返回原生贡献项、脚本种类/下标和面板。Surge 模块及旧 `arguments` 字段直接废弃，不提供兼容解析、迁移或转换。非 B-box 格式和无效内容返回错误诊断，导入、更新和启用均须拒绝；有效配置展开遇到启用的无效模块同样报错，不能静默跳过或只应用部分内容。界面与平台事务见 [模块管理](flclash.md#b-box-模块)和 [Android 桥接](app.md#模块导入与面板)。
-
-[ui_modules_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules_test.go) 的原生模块回归由统一工作流的 `^TestUI` 步骤运行；旧 Surge 目录转换回放工具已移除，历史结果不能作为 `.bbmd` 模块的验证结论。
+`DescribeModule` 接收单条模块存储对象的 JSON，返回元数据、参数默认值及生效值、按类别整理的配置行和脚本、面板信息。解析失败时返回错误及已收集的参数声明，不保留部分规则。`DescribeProfileModule` 按所属配置计算任务下标，`DescribeProfileModulePanels` 只列出启用模块的面板。Cron、event、generic 下标计入基础任务、前序已启用模块和禁用任务占位，首项显式返回 `0`，静态面板为 `-1`。操作与保存流程见[模块管理](flclash.md#b-box-模块)和 [Android 桥接](app.md#模块导入与面板)。
 
 #### 脚本解压工具
 
@@ -648,18 +648,20 @@ HTTP 调试的 MITM 域名判断由 [mitm_hosts.go](https://github.com/giturass/
   1. `go test -ldflags=-checklinkname=0 github.com/sagernet/sing-tun -run '^TestAndroidIngressDiscard' -count=1`：Android ingress-discard map 布局兼容。
   2. `go test -tags=with_xhttp -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUI' -count=1`：全部 `TestUI` 扩展回归；随后以 `-tags=with_xhttp,with_quic,with_wireguard,with_tailscale,with_utls,with_clash_api` 单独运行 `^TestUINode`，核对节点协议、WireGuard peer 和 Tailscale 出口选择。
   3. `go test -tags=with_xhttp,with_quic -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUIMASQUE' -count=1` 检查原生 MASQUE 配置、示例与传输。`go test -race -tags=with_xhttp,with_quic,with_wireguard -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUIWARP' -count=1 -timeout=3m` 检查两种 WARP 注册、端点及取消流程。
-  4. `go test -race -tags=with_xhttp -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUI(Egress|Route|HTTP|Profile|Processing|RuleSet|CaptureBody|CaptureReplay)' -count=1`：路由、出口探测、HTTP 任务、订阅、脚本处理、规则集更新、正文读取及重放任务生命周期的数据竞争；随后运行 `go test -race -ldflags=-checklinkname=0 ./route/rule -run '^TestBboxRuleSet' -count=1`，检查规则集下载串行和缓存失败。
+  4. `go test -race -tags=with_xhttp -ldflags=-checklinkname=0 ./experimental/libbox -run '^TestUI(Egress|Route|HTTP|Profile|Processing|RuleSet|CaptureBody|CaptureReplay)' -count=1`：路由、出口探测、HTTP 任务、订阅、脚本处理、规则集更新、正文读取及重放任务生命周期的数据竞争；随后运行 `go test -race -ldflags=-checklinkname=0 ./route/rule -run '^TestBboxRuleSet' -count=1`，检查规则集下载串行、缓存失败和 Surge 文本列表刷新。
   5. `go test -json -race ./experimental/httpdebug -count=1 -timeout=5m` 与 `go test -json -race -ldflags=-checklinkname=0 ./route -run '^TestBboxHTTPDebug' -count=1 -timeout=5m`，再以 `-tags=with_quic -ldflags=-checklinkname=0` 运行相同两个包：HTTP/TCP/WebSocket 抓取、消息脚本、存储及路由回归；QUIC 构建额外验证真实 HTTP/3 多流、正文、证书校验、离线 Mock、取消与未命中数据报回放。四条命令分为独立步骤并保留 JSON 用例结果；首条实际运行后，其余步骤在前一测试失败时仍执行，前置准备失败或工作流取消时跳过，任何失败继续使核心作业失败。
 - 获准本机测试时可使用 [verify_httpdebug.py](tools/verify_httpdebug.py) 以受限并发运行独立的抓取引擎测试，它不构建 Android 绑定。
 
 ### 回归文件覆盖
 
 - [ui_rule_set_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_rule_set_test.go) 覆盖真实服务的规则更新、ETag、304、非法内容保留旧规则、非远程条目拒绝、任务单次使用及取消/退出等待；[rule_set_manual_update_test.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_manual_update_test.go) 覆盖手动与自动更新串行、排队取消，以及缓存失败保留运行规则、ETag、更新时间和回调。统一工作流以 race 运行两组，实际结果见 [应用验证记录](app.md#当前验证记录)。
+- [rule_set_surge_test.go](https://github.com/giturass/sing-box/blob/b-box/route/rule/rule_set_surge_test.go) 在步骤 4 直接加载两种 Surge 远程列表的字节内容，检查域名精确和后缀匹配，以及空列表、非法规则或无效 UTF-8 被拒绝后保留原规则。
 
 下列文件按 core job 的入口分组，描述各文件断言的行为。Linux 上的回归不能代替 Android 系统 CA 模块、Keystore/libbox FFI 签名或目标应用的实机验收，后者的仪器测试范围见 [app.md](app.md#android-仪器测试)；大样本越过旧阈值只证明不再因该阈值拒绝，不代表 Android 容量测量。
 
 **核心扩展（`./experimental/libbox`，步骤 2；路由、出口、HTTP、订阅、配置处理、规则集及正文读取另由步骤 4 以 race 运行）**
 
+- [ui_modules_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_modules_test.go) 覆盖 Surge 模块参数与限额、格式化和展开、MITM 顺序与 CA 需求、路由策略、同名内联规则集合并和停用、DNS 映射、改写、附件和相对 URL、脚本隔离与任务下标、面板绑定、无效模块整体拒绝、旧版 JSON 拒绝和禁用恢复。
 - [ui_http_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_http_test.go)：WebDAV 状态/内容/重定向及超过旧大小上限的传输，HTTP 任务关闭时取消等待中的响应头与正文，Release 元数据的重定向、大响应、重定向循环和共享期限。
 - [ui_profile_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_profile_test.go)：订阅请求头保留、超过旧容量的正文、覆盖响应头与正文的期限、错误状态不读正文、重定向循环和非法地址。
 - [ui_nodes_profile_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_profile_test.go) 与 [ui_nodes_config_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_config_test.go)：直接追加、重名及重复导入、端点分类、单节点编辑/删除、默认配置、远端刷新只保留本地节点、冲突节点链改名、消失的上游引用拒绝、标记在标准格式化/平台编辑/删除后保留或清除，以及无本地节点时保持超过 16 MiB 的订阅原文。[ui_nodes_default_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_default_test.go) 补充默认 auto 的混合 direct 成员、重复导入、订阅新增及刷新清理，按实际类型区分直连成员与节点名称，以及空组兜底和删除最后节点的恢复。[ui_nodes_headers_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_headers_test.go) 验证普通配置及远端声明的 direct 成员保留，节点追加、合并和改名不会改写自由 HTTP 头内容或把头键误判为出站引用。[ui_nodes_parse_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_parse_test.go)、[ui_nodes_document_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_document_test.go)、[ui_nodes_link_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_link_test.go) 与 [ui_nodes_wireguard_test.go](https://github.com/giturass/sing-box/blob/b-box/experimental/libbox/ui_nodes_wireguard_test.go) 保留 URI、订阅文档和 WireGuard 协议解析覆盖。上述文件描述当前断言范围，实际运行结果以 [应用验证记录](app.md#当前验证记录) 为准。

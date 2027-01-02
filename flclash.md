@@ -14,7 +14,7 @@ FlClash 应用层固定参考 [chen08209/FlClash v0.9.6-pre.3+1](https://github.
 | `adaptedFiles` | 仪表盘、配置/代理、外观、备份、选项列表行、IP 质量查询、`prism_ui 0.2.0` 适配的 `lib/ui` 文件及参考测试等适配文件；记录原始来源哈希和实际改动说明 |
 | `adaptedNativeFiles` | 核心子模块 `core/experimental/libbox/ui_egress.go` 对 FlClash IP 查询的适配来源；独立保留 v0.9.2 的 `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7` 参考，不随界面升级改写原生查询 |
 | `prismUi` | 独立组件提交、fork 子模块、FlClash 参考子模块、B-box 适配及许可资源。219 个包文件纳入哈希核验，213 个与上游逐字节相同；另外六个保留上游及 fork 两套哈希。包含两个 shader 和上游测试及辅助文件 |
-| `supplementalReferences` | 独立于整体 UI 基线的 MITM dev、正文查看、声明式复合匹配及脚本事件/调试补充参考，按原样导入、改写或设计参考记录源文件哈希；本地路径相对仓库根目录 |
+| `supplementalReferences` | 独立于整体 UI 基线的 Surge 模块、MITM dev、正文查看、声明式复合匹配及脚本事件/调试补充参考，按原样导入、改写或设计参考记录源文件哈希；本地路径相对仓库根目录 |
 
 清单中 `files` 和 `adaptedFiles` 的本地路径相对 `flutter/`，`adaptedNativeFiles` 的本地路径相对仓库根目录；`source`/`sources` 指向各自固定参考提交内的上游路径。跨仓库的 `supportingSources` 单独标注 `repository` 和 `commit`，未标注的沿用所属清单参考。`prismUi.files` 相对其 `localPath`，记录实际本地文件哈希；其中的适配文件和许可资源相对 `flutter/`，适配条目单独保留原始上游 `sourceSHA256`。清单记录逐文件哈希和改动来源，本文维护使用说明，两者一并保留。
 
@@ -187,23 +187,19 @@ XHTTP 与 VLESS Encryption 使用现有节点链接、订阅及 sing-box JSON �
 
 MITM 页面首先提供单一证书入口，再显示 HTTPS、域名、HTTP/2、HTTP/3、服务器证书校验、“解密TCP”和 QUIC 回退设置；证书入口独立于配置加载。页面顶部不显示配置名或解密说明，TCP 和 QUIC 开关仅显示标题。解密域名页直接显示输入框和添加抓取域名的入口，不展示语法说明或示例域名。编辑时保留域名及排除项的输入顺序、通配符和端口后缀，新增抓取域名追加在列表末尾。端口、应用等额外筛选通过同页 JSON 编辑入口修改，见 [MITM 配置](libbox.md#独立-mitm-配置)。
 
-脚本页依次显示启用开关、通用（Generic）/ HTTP / 数据流（Stream）/ 事件（Event）/ Cron 五类脚本及其数量，以及资源和配置编辑入口，不显示配置名。HTTP 改写首页依次显示 URL Rewrite、Header Rewrite、Body Rewrite（含 jq）、Map Local / API Mock、Map Remote，下方提供资源及完整 JSON 编辑入口。改写首页、规则表单、上述五类脚本的 JSON 表单及脚本/改写资源页不展示使用说明或匹配示例，保留条目数量、字段标签、事件选择、错误提示和运行结果。条件由原生完整配置校验，不在界面重复实现语义校验。脚本及改写资源页提供“导入本地资源”、已有资源的 JSON 编辑及整个资源字典编辑；导入期间禁用重复提交，取消保留原配置，成功后显示可供规则引用的资源名，失败显示原因。文件位置、修订检查和备份边界见 [Android 导入流程](app.md#配置处理生命周期)。复合匹配、前后查找/反向引用、URL 资源及独立正文限额通过 JSON 表单配置，字段及运行行为见 [libbox.md](libbox.md#json-配置中的-http-改写)。新建规则/任务示例默认禁用。
+脚本页依次显示启用开关、通用（Generic）/ HTTP / 数据流（Stream）/ 事件（Event）/ Cron 五类脚本及其数量，以及资源和配置编辑入口，不显示配置名。HTTP 改写首页依次显示 URL Rewrite、Header Rewrite、Body Rewrite（含 jq）、Map Local / API Mock、Map Remote，下方提供资源及完整 JSON 编辑入口。前四类规则同时接受对象和独立[行写法](libbox.md#surge-行写法)，Map Remote 在该页使用对象。改写首页、规则表单、上述五类脚本的 JSON 表单及脚本/改写资源页不展示使用说明或匹配示例，保留条目数量、字段标签、事件选择、错误提示和运行结果。条件由原生完整配置校验，不在界面重复实现语义校验。脚本及改写资源页提供“导入本地资源”、已有资源的 JSON 编辑及整个资源字典编辑；导入期间禁用重复提交，取消保留原配置，成功后显示可供规则引用的资源名，失败显示原因。文件位置、修订检查和备份边界见 [Android 导入流程](app.md#配置处理生命周期)。复合匹配、前后查找/反向引用、URL 资源及独立正文限额通过 JSON 表单配置，字段及运行行为见 [libbox.md](libbox.md#json-配置中的-http-改写)。新建规则/任务示例默认禁用。
 
 #### B-box 模块
 
-配置文件 → 修改 → **脚本**下面的**模块**打开 [modules.dart](flutter/lib/pages/modules.dart)。B-box 模块文件扩展名为 **`.bbmd`**，内容是 JSON，格式和合并规则由 [核心文档](libbox.md#b-box-模块)维护；[example.bbmd](examples/example.bbmd) 可作为本地新建或导入示例。模块独立组织 DNS、路由、MITM 主机、HTTP 改写、HTTP/流消息/Cron/event/generic 脚本及信息面板，直接使用 B-box 现有能力。
+在配置文件的编辑页，点按脚本下方的[模块](flutter/lib/pages/modules.dart)进入列表。列表继续使用 Prism 的排序、添加菜单和来源控件。模块导入、编辑器、附件和参数交互另参考 [concord-net/FlClash `7fe521a`](https://github.com/concord-net/FlClash/tree/7fe521aa8125e8c4d75bacdaeb2084bf137f00a3)，逐文件来源见[清单](flutter/flclash-manifest.json)的 `surge-modules`。分节解析、校验和运行由 [sing-box 核心](libbox.md#b-box-模块)负责。
 
-页面复用固定 FlClash 的 Prism 列表、排序、空态、添加菜单和来源展示，业务格式由 B-box 实现。支持新建 JSON、HTTP(S) URL 批量导入和文件导入；本地文件先进入未保存编辑器，可补齐、替换或删除附件，JSON 和附件一起通过校验后提交，不接受 `surge://` 安装链接或 Surge 模块文本。未知字段、版本及无效规则报错，不能以忽略部分内容的方式安装。Surge 模块直接废弃，非 B-box 格式按无效模块拒绝，不设置兼容或迁移入口。取材和业务适配差异见 [来源清单](flutter/flclash-manifest.json)。
+- **新建与文件导入**使用 Surge 分节文本，示例见 [example.sgmodule](examples/example.sgmodule)。本地文件先进入编辑器，正文和增删、替换的附件一起保存。旧 `.bbmd` JSON 在列表中标为无效，不能启用。可关闭、删除或改写为 Surge 文本。若多份无效模块仍开启，关闭其中一份时可确认一起关闭。
+- **通过 URL 导入**接受以空白分隔的 HTTP(S) 地址，以及粘贴的 `surge:///install-module?url=…` 和 `surge://install-module?url=…`。安装链接只展开一次，按实际 HTTP(S) 地址去重、下载和保存。批量导入跳过已有来源，整批预检通过后按原修订一次写入。取消参数输入、下载失败、校验失败或修订冲突均不提交部分结果。
+- **来源与更新**支持在详情中复制地址和编辑正文。长按本地模块可删除，长按远程模块还可主动更新或更换 URL。更换地址先下载并校验，成功后一起保存新地址和正文。模块来源不在后台轮询。
+- **参数**来自 `#!arguments`。导入或更新正文时可在完整配置校验前调整值。详情中 `true` / `false` 使用开关，其他值可编辑和重置。只保存与默认值不同的覆盖项，正文不做替换，更新时移除已取消声明的参数。
+- **开关与详情**按类别展示解析后的条目和数量，显示校验错误及配置中已关闭的 MITM、HTTP 改写或脚本状态。模块不改变这些总开关。含脚本的模块在首次安装或正文、来源地址、参数、附件改变后默认关闭，需手动开启。即使模块将保持关闭，保存这些改动前仍执行[完整配置预检](app.md#模块导入与面板)。
 
-长按本地模块仅提供删除，长按远程模块可更新、更换 URL 或删除；正文编辑入口保留在详情页。复制完整 URL 位于详情的来源一栏。更换来源先下载和校验，成功才同时替换地址及内容；不后台轮询模块 URL。批量导入跳过重复来源，所有内容检查成功后按原修订一次保存，下载、校验或修订失败保留原配置。
-
-详情按原生贡献类别显示条数及 JSON 对象，MITM 主机逐项展示；包含 Map Remote、DNS 服务器/规则、规则集和流消息脚本。模块描述在开关下以独立正文行完整换行显示，可选择和复制；来源分组不显示重复标题，配置条目下不显示规则顺序说明，模块编辑页不显示格式说明。模块总开关不代替配置中的 MITM、改写和脚本总开关，详情显示其关闭状态。含脚本的新模块及修改正文、来源或附件后的模块默认关闭，需要手动开启；保存前仍以临时启用的候选完整配置预检，不因默认关闭而漏掉无效引用。移除旧参数替换及“忽略行”界面。附件仍可导入，原生 `script_path`、`data_type: "file"` 按模块自己的附件或 URL 解析。
-
-仪表盘右上角仅图标入口打开**信息面板**，展示当前本地配置中已启用的模块面板，也可从模块详情进入 [module_panels.dart](flutter/lib/pages/module_panels.dart)。静态标题和多行正文在未刷新时可见，刷新绑定本模块 generic；成功才替换显示结果，失败保留原值并显示错误。`update_interval` 只在进入页面或恢复前台时检查，无间隔时仅手动刷新。状态图标使用 B-box 的 `style`，没有 SF Symbol 映射。手动调试和面板刷新均要求实际本地运行配置、有效修订及已开启脚本，远程会话不读取本机模块结果，禁用任务不提供立即运行或刷新。
-
-[module_test.dart](flutter/test/module_test.dart) 维护原生 JSON 导入、来源操作、脚本开关、批量写入/冲突/失败及面板交互回归。测试使用桥接替身，不能证明新核心绑定、真机字体或完整视觉已验收；实际运行记录单独维护于[验证记录](#当前验证记录)。
-
-HTTP 改写页面的四个列表仍接受原先的对象或独立[行写法](libbox.md#surge-行写法)，该既有配置能力与 `.bbmd` 模块格式分开，模块只接收原生对象。
+仪表盘右上角的**信息面板**打开 [module_panels.dart](flutter/lib/pages/module_panels.dart)，展示本机所选配置中已启用模块的面板。模块详情也可单独打开本模块的面板。静态面板无刷新按钮，动态面板通过 `script-name` 绑定本模块的 generic 任务。刷新成功后显示新结果，失败保留上次结果或静态内容并显示错误。进入页面或恢复可见时按 `update-interval`（秒）检查是否到期，未设置正间隔时仅手动刷新。图标使用 `style`，Surge 的 `icon`、`icon-color` 保留在原文中。脚本调试和面板刷新均要求本地服务正在运行该修订、脚本已开启且任务可用。远程会话不读取本机结果。
 
 字段修改通过 ProfileConfigStore.set，本地资源导入通过独立桥接；二者均保留其他字段、修订及原生校验/失败恢复；关闭失败表单前保留草稿。CA 不写入配置，活跃 MITM 或手动记录时禁用重新生成，独立脚本/改写不占用证书。映射请求详情继续把连接出站/规则标为原连接。
 
@@ -273,6 +269,7 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 - [configuration_test.dart](flutter/test/configuration_test.dart)：NTP、证书、证书提供者、HTTP 客户端、网络命名空间与服务六个 sing-box 顶层配置分项的入口展示、结构化选项/多行编辑器/列表增删与 JSON 保存及无关字段保留；MITM、HTTP 改写、脚本三种配置及 Cron 草稿通过独立路径保存，HTTP/2、HTTP/3、证书校验及 QUIC 的显式选项正确保存，关闭改写保留 MITM/脚本，校验失败保留内容，原始编辑按修订写入内容且不改动配置元数据。HTTP 改写和 HTTP 脚本经实际规则表单提交复合条件，原生校验拒绝后保留草稿、原配置及修订，修正后保存嵌套 all/any 和原有其他扩展；桥接替身只验证编辑及传输流程。带本地节点注释的格式化内容可加载和保存后回读，原始编辑保留注释，JSON 字符串中的 URL/注释样式文字及其他注释不被统一剥除。
 - [route_rule_actions_test.dart](flutter/test/route_rule_actions_test.dart) 与配置页测试覆盖带参数的默认出站与 NTP 拨号、快速路由规则保存、bypass 和同名普通端点选择。
 - [script_configuration_test.dart](flutter/test/script_configuration_test.dart)：事件/Generic/Stream 草稿和触发器编辑，校验失败后保留草稿；Cron/event/generic 手动运行、结果/错误/日志与复制、同名/未命名原下标和独立并行、取消期间保留忙状态、旧菜单及已显示弹层失效。另覆盖配置/服务/会话/可见性变化后的取消与迟到结果隔离，以及中英文窄屏/大字号下输出滚动、固定操作和事件编辑器布局；使用桥接替身。两项 Linux 字体用例将中文 320 宽、1.8 倍字号的输出滚动前后、脚本入口、事件编辑器、三个触发器菜单及 JSON 截图写入 `build/screenshots/scripts/`，字体来源及测试边界见 [测试字体说明](flutter/test/support/fonts/README.md)。
+- [module_test.dart](flutter/test/module_test.dart) 覆盖安装链接解析与去重、附件草稿、参数修改和重置、更新时清理失效参数、脚本默认关闭、批量预检与冲突、排序和删除、无效模块恢复、任务下标及面板刷新与取消。另将列表、详情和规则行与测试内的适配参考逐像素比较。
 - [code_editor_test.dart](flutter/test/code_editor_test.dart)：加载应用实际的等宽字体，对照 `RenderEditable` 检查行号在折行、宽度/字号变化及滚动后的对齐，覆盖空行、末尾换行和替换内容；另在 390×844 手机视口打开真实 `CardPageRoute`，检查首次布局和转场完成后的行号。选区用例在 0.8、1.0、1.4 倍字号下实际拖动两端手柄，检查跨行选择、折行文档滚动后的定位，以及通过复制菜单取得的原文范围。
 - [backup_test.dart](flutter/test/backup_test.dart)：取消本地选择器不报告成功也不恢复数据，导出使用紧凑 JSON；恢复传递范围与策略，失败后可重试；WebDAV 上传等待服务器确认且不打开本地选择器；WebDAV 表单校验目录 URL，保存失败和取消关闭后保留长输入。
 
