@@ -36,10 +36,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream
 import java.net.URI
+import java.net.URISyntaxException
+import java.nio.charset.CharacterCodingException
 import java.util.Date
 import java.util.UUID
 
@@ -454,6 +457,29 @@ internal class BoxProfiles(
         fun revision(content: String): String = ProfileContent.revision(content)
         fun validate(content: String) = ProfileContent.validate(content)
 
+        internal fun readModuleFile(input: InputStream, documentName: String, attachment: Boolean): Map<String, String> {
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(output.size() + count <= 4 * 1024 * 1024) { "Module files must not exceed 4 MiB" }
+                output.write(buffer, 0, count)
+            }
+            val name = documentName.substringAfterLast('/').substringAfterLast('\\')
+            val bytes = output.toByteArray()
+            if (attachment) {
+                return mapOf("name" to name, "base64" to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+            }
+            val content = try {
+                bytes.decodeToString(throwOnInvalidSequence = true)
+            } catch (error: CharacterCodingException) {
+                throw IllegalArgumentException("Surge modules must be UTF-8 text", error)
+            }
+            require('\u0000' !in content) { "Surge modules must be UTF-8 text" }
+            return mapOf("name" to name, "content" to content)
+        }
+
         /** Validate candidate modules as enabled without changing the saved profile or service. */
         fun checkModulesContent(content: String, modules: String, checkIds: List<String>) {
             require(checkIds.isNotEmpty() && checkIds.all(String::isNotBlank) && checkIds.toSet().size == checkIds.size) {
@@ -498,10 +524,15 @@ internal class BoxProfiles(
         }
 
         fun validateModuleUrl(value: String): String {
-            val uri = URI(value)
-            require(uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank() && uri.userInfo.isNullOrEmpty()) {
-                "Enter an HTTP or HTTPS URL without embedded credentials"
+            val message = "Enter an HTTP or HTTPS URL without embedded credentials"
+            val uri = try {
+                URI(value)
+            } catch (_: URISyntaxException) {
+                // URI's exception message can include a private module URL.
+                throw IllegalArgumentException(message)
             }
+            require(uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank() &&
+                uri.rawUserInfo == null && (uri.port == -1 || uri.port in 1..65535)) { message }
             return value
         }
 

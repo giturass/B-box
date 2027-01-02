@@ -24,7 +24,7 @@
     "test/module_test.dart": {
       "source": "lib/views/config/mitm_modules.dart",
       "sourceSHA256": "b38009864992f07c4ec4ec7d2a558ce18bcdae2f9d8b3c48a4446ec9b1fe24a2",
-      "changes": "Freeze the FlClash-derived populated list, local module detail and routing-item presentations with native B-box JSON fixture labels for zero-tolerance RGBA comparisons. The detail fixture follows B-box with a selectable body row for the description and without the duplicate source heading or routing-order footer. Native binding mocks cover first .bbmd imports with staged attachments, strict format and integration validation, all contribution categories, enabled and disabled script indexes including a manual generic index-zero task and rejection of a missing index, atomic writes and panel refreshes without duplicating the core parser. The visual fixtures use SDK Roboto, the real navigation stack and a 390 × 844 viewport. Phone file import exercises the first card-route editor layout, with staged exception checks and full Flutter error stacks. They do not cover every state or replace comparison on Android. Detail reference uses prism_ui 0.2.0 SectionsView."
+      "changes": "Compare list, detail and rule row pixels against the adapted FlClash views. Exercise Surge install links, staged attachments, parameter changes, profile preflight, atomic updates, revision conflicts, script indices and panel lifecycle through bridge doubles."
     },
     "lib/pages/modules.dart": {
       "source": "lib/views/config/mitm_modules.dart",
@@ -39,7 +39,7 @@
           "sourceSHA256": "293f8dc9efb9b6740a35ede4c81b64ddc991de688ebe4719eb9077638afdedb2"
         }
       ],
-      "changes": "Retain the FlClash-derived module list, sort mode, add menu, source rows, attachment controls and item drill-down for native B-box .bbmd modules. The JSON editor starts with a complete static-panel module without format help. Long-press menus omit content editing; details retain the editor, show descriptions as selectable multiline body rows and omit the duplicate source heading and routing-order footer. Its shared B-box gutter uses RenderEditable-local selection endpoints, including scroll offsets, so first phone-route layout needs no ancestor transform. File imports open an unsaved draft whose attachment additions, replacements and removals remain local until a single save. Only HTTP(S) URLs are accepted. Strict core format and profile integration validation precede saves and updates, including sources saved with scripts off; invalid modules report errors without partial conversion or ignored lines. Details list native DNS servers/rules, rule sets, routing, MITM hosts, five HTTP rewrite categories, all five script types and panels. Local attachments use script_path or native file resources; parameters and Surge section presentation are removed. New or replaced script sources stay off and batch imports use one revision-checked write. Source URL copying and content editing remain available for remote snapshots. Native panels retain their script lifecycle and cache with B-box styles; disabled tasks cannot expose manual run or refresh actions. The entry follows Scripts on the profile Edit page. Uses prism_ui 0.2.0 SectionsView."
+      "changes": "Keep the FlClash-derived Prism list, sort mode, source controls, editor and section navigation. Import Surge text and parameters through the existing Android bridge. sing-box validates enabled candidates before a single revision-checked profile write. Changed script sources and arguments require manual re-enabling. The independent Surge module reference below covers the additional file and parameter interactions."
     },
     "lib/components/profile_panel.dart": {
       "source": "lib/views/dashboard/widgets/profiles.dart",
@@ -516,6 +516,53 @@
     }
   },
   "supplementalReferences": [
+    {
+      "name": "surge-modules",
+      "repository": "https://github.com/concord-net/FlClash",
+      "commit": "7fe521aa8125e8c4d75bacdaeb2084bf137f00a3",
+      "scope": "Module management and Surge import only. B-box uses sing-box for parsing, validation and runtime processing.",
+      "files": [
+        {
+          "source": "lib/common/mitm_module_file.dart",
+          "sourceSHA256": "690e356fbfc5bc60fd62b3776f5f9525136dd3823af986d8f8db4a06414b7bf8",
+          "usage": "design-reference",
+          "localPaths": [
+            "flutter/lib/pages/modules.dart",
+            "flutter/test/module_test.dart",
+            "core/experimental/libbox/ui_module_surge.go"
+          ],
+          "changes": "Handle Surge install links in the URL form and recognize the short URL reject action. Retain the underlying HTTP(S) source and module-local attachments."
+        },
+        {
+          "source": "lib/views/config/mitm_module_detail.dart",
+          "sourceSHA256": "2c6276ffde79890e0541372fef9cc067d3b785f75be52a2ef09d80cc651bbf49",
+          "usage": "design-reference",
+          "localPaths": [
+            "flutter/lib/pages/modules.dart",
+            "flutter/test/module_test.dart"
+          ],
+          "changes": "Adapt the file and parameter controls to Prism and profile revisions. Keep only parameter names, values, actions and errors."
+        },
+        {
+          "source": "lib/views/config/mitm_modules.dart",
+          "sourceSHA256": "e4dfd4e34cd0f5dde5ab9ce2ba5e8d4fd4bb8f92c362dc13a9ee6dcfaa0ee83f",
+          "usage": "design-reference",
+          "localPaths": [
+            "flutter/lib/pages/modules.dart"
+          ],
+          "changes": "Keep the existing B-box navigation and atomic batch updates for local profiles."
+        },
+        {
+          "source": "lib/features/mitm/module_editor.dart",
+          "sourceSHA256": "756df1fa2aa4e43aea64ce967681ecb74114057a8bbecb4040bccdbcbcada6cf",
+          "usage": "design-reference",
+          "localPaths": [
+            "flutter/lib/pages/modules.dart"
+          ],
+          "changes": "Edit sectioned text and stage local files until the profile is saved."
+        }
+      ]
+    },
     {
       "name": "mitm-dev",
       "repository": "https://github.com/chen08209/FlClash",

@@ -41,6 +41,7 @@ import io.nekohasekai.sfa.database.preference.KeyValueDatabase
 import io.nekohasekai.sfa.vendor.PackageQueryManager
 import io.nekohasekai.sfa.utils.CommandClient
 import io.nekohasekai.sfa.utils.CommandTarget
+import io.nekohasekai.sfa.utils.HTTPClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -208,6 +209,21 @@ class ProfileRecoveryTest {
                                     || ${'$'}response.headers['Content-Type'] !== 'text/plain') throw Error('wrong rewritten message');
                                 ${'$'}done({status:203,body:${'$'}response.body.replace('compound-body','compound-script')});
                             """.trimIndent()))
+                    // The module must take precedence only while enabled. Close
+                    // its server before startup so a reload cannot depend on it.
+                    extension.getJSONArray("map_local").put(JSONObject().put("pattern", "/module$").put("data", "base-response"))
+                    val module = SubscriptionServer("""
+                        #!name=Local test
+                        #!arguments=body:default-response
+                        [Map Local]
+                        /module$ data-type=text data={{{body}}}
+                    """.trimIndent()).use { source ->
+                        val url = BoxProfiles.validateModuleUrl(source.url)
+                        val text = HTTPClient.withTask { it.moduleGet(url, HTTPClient.userAgent) }
+                        assertEquals(source.content, text)
+                        JSONObject().put("id", "remote").put("url", url).put("enabled", true)
+                            .put("content", text).put("arguments", JSONObject().put("body", "module-response"))
+                    }
                     val config = JSONObject("""{
                         "inbounds":[{"type":"mixed","tag":"rewrite-in","listen":"127.0.0.1","listen_port":$proxyPort}],
                         "outbounds":[{"type":"direct","tag":"original"},{"type":"direct","tag":"mapped"}],
@@ -216,6 +232,7 @@ class ProfileRecoveryTest {
                             {"inbound":["rewrite-in"],"domain":["mapped.test"],"action":"route","outbound":"mapped","override_address":"127.0.0.1"}
                         ]}
                     }""").put("experimental", JSONObject().put("http_rewrite", extension).put("scripts", scripts)
+                        .put("modules", JSONArray().put(module))
                         .put("mitm", JSONObject().put("enabled", true).put("hosts", JSONArray().put("offline.test")))).toString()
                     profiles.writeContent(id, config, BoxProfiles.revision(profiles.read(id)))
                     assertEquals(Status.Started, activity.serviceStatus.value)
@@ -224,6 +241,7 @@ class ProfileRecoveryTest {
                     val static = request("offline.test", 443, "/static", true)
                     assertTrue(static.startsWith("HTTP/1.1 201"))
                     assertTrue(static.endsWith("local-response"))
+                    assertTrue(request("offline.test", 443, "/module", true).endsWith("module-response"))
                     assertTrue(request("offline.test", 443, "/dynamic", true).endsWith("script-mock"))
                     val fileMock = request("offline.test", 443, "/file", true)
                     assertTrue(fileMock.startsWith("HTTP/1.1 999"))
@@ -292,7 +310,13 @@ class ProfileRecoveryTest {
                         assertTrue(JSONObject(readUICaptureStatus()).getBoolean("rewriteActive"))
                         assertTrue(request("offline.test", 443, "/dynamic", true).endsWith("script-mock"))
                         assertTrue(request("offline.test", 443, "/file", true).endsWith("""{"message":"fresh-jq"}"""))
+                        assertTrue(request("offline.test", 443, "/module", true).endsWith("module-response"))
                     }
+                    val disabled = JSONObject(config).apply {
+                        getJSONObject("experimental").getJSONArray("modules").getJSONObject(0).put("enabled", false)
+                    }
+                    profiles.writeContent(id, disabled.toString(), BoxProfiles.revision(config))
+                    assertTrue(request("offline.test", 443, "/module", true).endsWith("base-response"))
                     profiles.writeContent(id, "{}", BoxProfiles.revision(profiles.read(id)))
                     assertFalse(JSONObject(readUICaptureStatus()).getBoolean("rewriteActive"))
                 }

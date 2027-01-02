@@ -149,9 +149,9 @@ class _PanelsState extends State<_Panels> with WidgetsBindingObserver {
               onPressed: store.isScriptCanceling('generic', index) ? null : () => _cancel(key)),
           ])
         : IconButton(tooltip: context.tr('Refresh'),
-            icon: const GlyphIcon(AppGlyphs.refresh), onPressed: canRun ? () => _refresh(panel) : null))],
-      footer: disabled ? context.tr('This task is disabled.') : errors[key] != null ? context.tr(errors[key]!)
-        : index >= 0 && visible && !serviceReady && !running && !store.isScriptRunning('generic', index)
-          ? context.tr('Start the local service and enable scripts to refresh this panel.') : null);
+            icon: const GlyphIcon(AppGlyphs.refresh), onPressed: canRun ? () => _refresh(panel) : null)),
+      if (disabled) ListItem(title: Text(context.tr('This task is disabled.'))),
+      if (errors[key] case final String error) ListItem(title: Text(context.tr(error), style: TextStyle(color: context.colorScheme.error))),
+    ]);
   }
 }

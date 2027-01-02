@@ -1,0 +1,17 @@
+#!name=B-box
+#!arguments=policy:REJECT
+
+[Host]
+local.example.test = 192.0.2.10
+
+[Rule]
+RULE-SET,Blocked,{{{policy}}}
+
+[Ruleset Blocked]
+DOMAIN-SUFFIX,blocked.example.test
+
+[Map Local]
+^http://api\.example\.test/mock$ data-type=text data="{"ok":true}" status-code=200 header="Content-Type:application/json"
+
+[Panel]
+Example = title=B-box,content=example.test,style=info

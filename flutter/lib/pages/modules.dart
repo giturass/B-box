@@ -5,17 +5,17 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../components/code_editor.dart';
+import '../components/form.dart';
 import '../components/profile_card.dart';
 import '../widgets.dart';
 import 'configuration.dart';
 import 'module_panels.dart';
-import 'profile_editor.dart' show JsonEditorController;
 
 const _path = ['experimental', 'modules'];
-const _scriptRisk = 'Its scripts can read and change traffic for matching hosts, including cookies and tokens, and send requests. Only enable scripts from a source you trust.';
-const _scriptsOff = 'New or changed module scripts are off. Review the source before enabling the module.';
+const _scriptsOff = 'Script module disabled';
 const _noLines = 'This module has no configuration entries.';
-const _unsupported = 'Only B-box JSON modules (.bbmd) are supported.';
+const _unsupported = 'Invalid Surge module (.sgmodule)';
+const _invalidUrl = 'Enter an HTTP, HTTPS or Surge module link';
 typedef _PreparedModule = ({Json item, bool scriptsOff});
 const _sections = {
   'dns servers': 'DNS servers', 'dns rules': 'DNS rules', 'rule sets': 'Rule sets', 'rule': 'Routing rules',
@@ -34,17 +34,50 @@ String moduleCount(BuildContext context, int count) => context.tr(count == 1 ? '
 
 bool _hasApplicableLines(Json lines) => lines.values.any((value) => value is List && value.isNotEmpty);
 
+bool _valid(Json info) => info['supported'] == true && (info['error'] as String? ?? '').isEmpty && _hasApplicableLines(json(info['lines']));
+
+bool _switchArgument(String initial, String value) =>
+  (initial == 'true' || initial == 'false') && (value == 'true' || value == 'false');
+
+// Only unwrap an install link once. The source saved in the profile and sent to
+// the downloader must always be the underlying HTTP(S) URL.
+final _invalidUrlChars = RegExp(r'[\s\x00-\x1F\x7F-\x9F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]');
+
 List<String> moduleUrls(String text) {
   final urls = <String>{};
   for (final token in text.trim().split(RegExp(r'\s+'))) {
-    final uri = Uri.tryParse(token);
-    if (uri == null || !{'http','https'}.contains(uri.scheme) || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
-      throw const FormatException('Enter an HTTP or HTTPS URL');
+    var url = token;
+    var uri = Uri.tryParse(url);
+    if (uri != null && uri.scheme == 'surge') {
+      final install = (uri.host == 'install-module' && (uri.path.isEmpty || uri.path == '/')) ||
+        (uri.host.isEmpty && uri.path == '/install-module');
+      final targets = uri.queryParametersAll['url'];
+      if (!install || uri.userInfo.isNotEmpty || uri.hasPort || targets == null || targets.length != 1) {
+        throw const FormatException(_invalidUrl);
+      }
+      url = targets.single;
+      uri = Uri.tryParse(url);
+    }
+    if (uri == null || !{'http','https'}.contains(uri.scheme) || uri.host.isEmpty ||
+        (uri.hasPort && (uri.port <= 0 || uri.port > 65535)) ||
+        uri.userInfo.isNotEmpty || _invalidUrlChars.hasMatch(url)) {
+      throw const FormatException(_invalidUrl);
     }
     urls.add(uri.toString());
   }
   return urls.toList();
 }
+
+void _validateDescription(BuildContext context, Json info) {
+  if (info['error'] case final String error when error.isNotEmpty) throw FormatException(error);
+  if (info['supported'] != true) throw FormatException(context.tr(_unsupported));
+  if (!_hasApplicableLines(json(info['lines']))) throw FormatException(context.tr(_noLines));
+}
+
+Json _overrides(Json defaults, Json values) => {
+  for (final entry in values.entries)
+    if (defaults.containsKey(entry.key) && defaults[entry.key] != entry.value) entry.key: entry.value,
+};
 
 class ModuleActions extends ChangeNotifier {
   ModuleActions(this.store) : session = store.box.sessionRevision;
@@ -99,18 +132,54 @@ class ModuleActions extends ChangeNotifier {
     'id': store.profile['id'], 'revision': revision, 'moduleId': id,
   }) as String));
 
-  Future<_PreparedModule> _prepare(BuildContext context, Json candidate, String revision, {String? fallback}) async {
+  Future<Json?> _requestArguments(BuildContext context, Json info) {
+    final defaults = json(info['defaults']);
+    final values = {...defaults, ...json(info['arguments'])};
+    return openForm<Json>(context, StatefulBuilder(builder: (context, setState) => FormPage(
+      title: 'Arguments', error: info['error'] as String?,
+      onSave: () => Navigator.pop(context, values),
+      children: [generateSection(items: [
+        for (final entry in defaults.entries)
+          if (_switchArgument(entry.value as String, values[entry.key] as String))
+            ListItem.toggle(title: Text(entry.key), value: values[entry.key] == 'true',
+              onChanged: (value) => setState(() => values[entry.key] = value.toString()))
+          else
+            FormRow(title: entry.key, trailing: FormRowTextField(
+              initialValue: values[entry.key] as String, autocorrect: false, enableSuggestions: false,
+              onChanged: (value) => values[entry.key] = value,
+            )),
+      ])],
+    )));
+  }
+
+  Future<_PreparedModule?> _prepare(BuildContext context, Json source, String revision, {String? fallback}) async {
     check(revision);
+    final candidate = Json.of(source);
     final previous = candidate['id'] == null ? null : find(candidate['id'] as String);
-    final info = await describe(candidate);
+    var info = await describe(candidate);
     check(revision);
+    if (!context.mounted) return null;
     final content = candidate['content'] as String;
-    if (!context.mounted) throw StateError('Module editor closed');
-    if (info['supported'] != true) throw FormatException(context.tr(_unsupported));
-    if (info['error'] case final String error when error.isNotEmpty) throw FormatException(error);
-    if (!_hasApplicableLines(json(info['lines']))) throw FormatException(context.tr(_noLines));
+    // A new or updated source can declare a policy missing from this profile.
+    // Let the user choose it before the complete profile is checked.
+    while (previous?['content'] != content && info['supported'] == true && json(info['defaults']).isNotEmpty) {
+      final values = await _requestArguments(context, info);
+      if (!context.mounted || values == null) return null;
+      check(revision);
+      final overrides = _overrides(json(info['defaults']), values);
+      if (mapEquals(overrides, json(candidate['arguments']))) break;
+      candidate['arguments'] = overrides;
+      info = await describe(candidate);
+      check(revision);
+      if (!context.mounted) return null;
+      if ((info['error'] as String? ?? '').isEmpty) break;
+    }
+    _validateDescription(context, info);
+    final arguments = _overrides(json(info['defaults']), json(candidate.remove('arguments')));
+    if (arguments.isNotEmpty) candidate['arguments'] = arguments;
     final enabled = previous == null || previous['enabled'] == true;
     final changed = previous == null || previous['content'] != content || previous['url'] != candidate['url'] ||
+      !mapEquals(json(previous['arguments']), arguments) ||
       !mapEquals(json(previous['attachments']), json(candidate['attachments']));
     final name = info['name'] as String? ?? '', hasScripts = info['hasScripts'] as bool;
     final scriptsOff = enabled && changed && hasScripts;
@@ -119,16 +188,17 @@ class ModuleActions extends ChangeNotifier {
       'updated_at': DateTime.now().millisecondsSinceEpoch}, scriptsOff: scriptsOff);
   }
 
-  Future<void> save(BuildContext context, Json candidate, String revision, {String? fallback}) async {
+  Future<bool> save(BuildContext context, Json candidate, String revision, {String? fallback}) async {
     final next = await _prepare(context, candidate, revision, fallback: fallback);
+    if (next == null) return false;
     await put(next.item, revision, validate: true);
     if (context.mounted) _reportImport(context, [next]);
+    return true;
   }
 
   void _reportImport(BuildContext context, List<_PreparedModule> imported) {
     if (!local) return;
-    final notices = [if (imported.any((entry) => entry.scriptsOff)) context.tr(_scriptsOff)];
-    if (notices.isNotEmpty) store.box.messages.add(notices.join('\n'));
+    if (imported.any((entry) => entry.scriptsOff)) store.box.messages.add(context.tr(_scriptsOff));
   }
 
   String _newId() {
@@ -136,13 +206,30 @@ class ModuleActions extends ChangeNotifier {
     return List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   }
 
-  Future<bool> toggle(BuildContext context, Json item, bool enabled, String revision) => action(item['id'] as String, () async {
+  Future<bool> toggle(BuildContext context, Json item, bool enabled, String revision, {bool invalid = false}) => action(item['id'] as String, () async {
     check(revision);
     if (enabled) {
       final info = await describe(item);
-      if (info['supported'] != true) throw FormatException(context.tr(_unsupported));
-      if (info['error'] case final String error when error.isNotEmpty) throw FormatException(error);
-      if (!_hasApplicableLines(json(info['lines']))) throw FormatException(context.tr(_noLines));
+      if (!context.mounted) return;
+      _validateDescription(context, info);
+    } else if (invalid) {
+      // Leaving another broken module enabled would fail the same profile
+      // validation. Offer one reversible switch change for the affected set.
+      final current = modules;
+      final broken = <Json>[item];
+      for (final other in current) {
+        if (other['id'] == item['id'] || other['enabled'] != true) continue;
+        final info = await description(other);
+        check(revision);
+        if (!_valid(info)) broken.add(other);
+      }
+      if (broken.length > 1) {
+        if (!context.mounted || !await confirm(context, 'Disable invalid modules?', action: 'Turn off',
+            message: broken.map((entry) => entry['name'] ?? entry['id']).join('\n'))) return;
+        final ids = broken.map((entry) => entry['id']).toSet();
+        await write([for (final entry in current) ids.contains(entry['id']) ? {...entry, 'enabled': false} : entry], revision);
+        return;
+      }
     }
     await put({...item, 'enabled': enabled}, revision);
   });
@@ -163,10 +250,10 @@ class ModuleActions extends ChangeNotifier {
         title: context.tr('Edit URL'), value: url, keyboardType: TextInputType.url, validator: (value) {
           try {
             final urls = moduleUrls(value ?? '');
-            if (urls.length != 1) return context.tr('Enter an HTTP or HTTPS URL');
+            if (urls.length != 1) return context.tr(_invalidUrl);
             if (modules.any((other) => other['id'] != item['id'] && other['url'] == urls.single)) return context.tr('Module already exists');
             return null;
-          } on FormatException { return context.tr('Enter an HTTP or HTTPS URL'); }
+          } on FormatException { return context.tr(_invalidUrl); }
         }));
       if (!context.mounted || value == null) return;
       final next = moduleUrls(value).single;
@@ -192,7 +279,9 @@ class ModuleActions extends ChangeNotifier {
       if (!context.mounted) return;
       final uri = Uri.parse(url);
       final name = uri.pathSegments.lastOrNull;
-      added.add(await _prepare(context, {'url': url, 'content': content}, revision, fallback: name == null || name.isEmpty ? uri.host : name));
+      final prepared = await _prepare(context, {'url': url, 'content': content}, revision, fallback: name == null || name.isEmpty ? uri.host : name);
+      if (prepared == null) return;
+      added.add(prepared);
     }
     if (added.isEmpty) throw const FormatException('Module already exists');
     if (!context.mounted) return;
@@ -222,7 +311,7 @@ class _BBoxModulesPageState extends State<BBoxModulesPage> {
     if (remote) {
       final text = await showBoxDialog<String>(context: context, builder: (context) => InputDialog(
         title: context.moduleTr('Import from URL'), value: '', keyboardType: TextInputType.url, validator: (value) {
-          try { moduleUrls(value ?? ''); return null; } on FormatException { return context.tr('Enter an HTTP or HTTPS URL'); }
+          try { moduleUrls(value ?? ''); return null; } on FormatException { return context.tr(_invalidUrl); }
         }));
       if (!mounted || text == null) return;
       await actions.action('import', () => actions.importUrls(context, text, revision));
@@ -264,17 +353,16 @@ class _BBoxModulesPageState extends State<BBoxModulesPage> {
       ], child: ItemPositionProvider(position: ItemPosition.get(index, modules.length), child: FutureBuilder<Json>(
         future: actions.description(item), builder: (context, snapshot) {
           final info = snapshot.data;
-          final supported = info?['supported'] == true;
-          final valid = supported && (info?['error'] as String? ?? '').isEmpty && !snapshot.hasError;
+          final valid = info != null && _valid(info) && !snapshot.hasError;
           final note = snapshot.hasError || (info != null && !valid) ? context.tr('Invalid module')
-            : info?['hasScripts'] == true ? context.tr('Only enable scripts you trust') : '';
+            : info?['hasScripts'] == true ? context.tr('Script') : '';
           return DecorationListItem(
             contentPadding: const EdgeInsets.only(left: 16), title: Text(item['name'] as String? ?? context.tr('Module'), maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(note.isEmpty ? source : '$source · $note', style: context.listCaptionStyle),
             trailing: Padding(padding: const EdgeInsetsDirectional.only(end: 8), child: actions.working == id || snapshot.connectionState != ConnectionState.done
               ? const Padding(padding: EdgeInsetsDirectional.only(end: 8), child: ActivityIndicator(size: 24))
               : Switch(value: item['enabled'] == true,
-                onChanged: available && (valid || item['enabled'] == true) ? (value) => actions.toggle(context, item, value, revision) : null)),
+                onChanged: available && (valid || item['enabled'] == true) ? (value) => actions.toggle(context, item, value, revision, invalid: !valid) : null)),
             onPressed: () => BaseNavigator.push(context, _ModuleDetail(actions: actions, id: id)),
           );
         }))));
@@ -315,11 +403,8 @@ class _ModuleEditorState extends State<_ModuleEditor> {
   bool get dirty => text.text != initial || !mapEquals(initialAttachments, attachments);
   @override void didChangeDependencies() {
     super.didChangeDependencies(); if (initialized) return; initialized = true;
-    initial = widget.item?['content'] as String? ?? configEncoder.convert({
-      'format': 'b-box-module', 'version': 1, 'name': context.tr('Module'), 'description': '',
-      'panels': [{'name': 'status', 'title': 'B-box', 'content': context.tr('Module is ready.'), 'style': 'info'}],
-    });
-    text = JsonEditorController()..text = initial;
+    initial = widget.item?['content'] as String? ?? '#!name=${context.tr('Module')}\n\n[Rule]\n';
+    text = TextEditingController(text: initial);
     attachments = json(widget.item?['attachments']);
     initialAttachments = Map<String, dynamic>.of(attachments);
   }
@@ -333,10 +418,13 @@ class _ModuleEditorState extends State<_ModuleEditor> {
   Future<void> _save() async {
     if (busy) return;
     setState(() => saving = true);
-    final ok = await widget.actions.action('editor', () => widget.actions.save(context,
-      {...?widget.item, 'content': text.text, 'attachments': Map<String, dynamic>.of(attachments)}, widget.revision, fallback: widget.fallback));
+    var saved = false;
+    await widget.actions.action('editor', () async {
+      saved = await widget.actions.save(context,
+        {...?widget.item, 'content': text.text, 'attachments': Map<String, dynamic>.of(attachments)}, widget.revision, fallback: widget.fallback);
+    });
     if (!mounted) return;
-    if (ok) { Navigator.pop(context); } else { setState(() => saving = false); }
+    if (saved) { Navigator.pop(context); } else { setState(() => saving = false); }
   }
   Future<void> _attachment({String? remove}) async {
     if (busy || widget.actions.working != null) return;
@@ -396,6 +484,25 @@ class _ModuleDetailState extends State<_ModuleDetail> {
   String? loaded;
   Future<Json>? details;
 
+  Widget _argument(Json item, String revision, String key, String value, String defaultValue) {
+    void save(String? next) {
+      if (!mounted || next == null || value == next) return;
+      actions.action(widget.id, () async {
+        await actions.save(context, {...item, 'arguments': {...json(item['arguments']), key: next}}, revision);
+      });
+    }
+    if (_switchArgument(defaultValue, value)) {
+      return ListItem.toggle(title: Text(key), value: value == 'true', onChanged: (next) => save(next.toString()));
+    }
+    return ListItem.input(
+      title: Text(key), dialogTitle: key, value: value, resetValue: defaultValue, keyboardType: TextInputType.url,
+      trailing: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 160),
+        child: Text(value, style: context.listCaptionStyle, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      validator: (next) => next != null && next.contains(RegExp(r'[\r\n]')) ? context.tr('Invalid value') : null,
+      onChanged: save,
+    );
+  }
+
   Future<void> _attachment(Json item, String revision, {String? remove}) async {
     await actions.action(widget.id, () async {
       final attachments = json(item['attachments']);
@@ -424,27 +531,32 @@ class _ModuleDetailState extends State<_ModuleDetail> {
         if (mounted && actions.local && loaded == revision && actions.store.revision == revision) setState(() => loaded = null);
       }));
       final refreshing = snapshot.connectionState != ConnectionState.done, info = snapshot.data;
-      final supported = info?['supported'] == true;
       final validationError = info?['error'] as String? ?? '';
-      final valid = supported && validationError.isEmpty;
+      final valid = info != null && _valid(info);
       final description = info?['description'] as String? ?? '';
       final lines = json(info?['lines']);
       bool hasLines(String section) => lines[section] is List && (lines[section] as List).isNotEmpty;
-      final about = [if (validationError.isNotEmpty) validationError,
-        if (info != null && !supported && validationError.isEmpty) context.tr(_unsupported),
-        if (info?['hasScripts'] == true) context.tr(_scriptRisk),
+      final defaults = json(info?['defaults']), arguments = json(info?['arguments']);
+      final statuses = [
         if (hasLines('script') && actions.store.value([...ScriptsConfigPage.path, 'enabled']) != true) context.tr('Scripts are off in this profile.'),
         if (hasLines('mitm') && actions.store.value([...MitmConfigPage.path, 'enabled']) != true) context.tr('HTTPS decryption is off in this profile.'),
         if (const ['url rewrite','header rewrite','body rewrite','map local','map remote'].any(hasLines) && actions.store.value([...HttpRewriteConfigPage.path, 'enabled']) != true) context.tr('HTTP rewriting is off in this profile.'),
-      ].join('\n\n');
+      ];
       final url = item['url'] as String? ?? '';
       final remote = url.isNotEmpty, busy = refreshing || actions.working != null || actions.store.saving || actions.store.loading;
       return Scaffold(title: item['name'] as String? ?? context.tr('Module'), body: NullStatusSwitcher(isLoading: info == null, child: IgnorePointer(ignoring: refreshing, child: SectionsView(
         children: [
           generateSection(items: [ListItem.toggle(title: Text(context.moduleTr('Enabled')), value: item['enabled'] == true,
-            onChanged: busy || (!valid && item['enabled'] != true) ? null : (enabled) => actions.toggle(context, item, enabled, revision)),
+            onChanged: busy || (!valid && item['enabled'] != true) ? null : (enabled) => actions.toggle(context, item, enabled, revision, invalid: !valid)),
             if (description.isNotEmpty) ListItem(title: SelectableText(description), minVerticalPadding: 12),
-          ], footer: about.isEmpty ? null : about),
+            if (info != null && !valid) ListItem(title: SelectableText(validationError.isEmpty ? context.tr(_unsupported) : validationError,
+              style: TextStyle(color: context.colorScheme.error))),
+            for (final status in statuses) ListItem(title: Text(status)),
+          ]),
+          if (defaults.isNotEmpty) IgnorePointer(ignoring: busy, child: generateSection(title: context.tr('Arguments'), items: [
+            for (final entry in defaults.entries)
+              _argument(item, revision, entry.key, (arguments[entry.key] ?? entry.value) as String, entry.value as String),
+          ])),
           generateSection(items: [
             ListItem(title: Text(context.moduleTr('Source')), subtitle: Text(remote ? url : context.tr('Local')),
               trailing: remote ? IconButton(tooltip: context.tr('Copy URL'), icon: const GlyphIcon(AppGlyphs.copy), onPressed: () => actions.copyUrl(context, item, revision)) : null),
@@ -527,9 +639,9 @@ class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver 
     await showBoxDialog<void>(context: context, builder: (_) => ScriptOutputDialog(name: line['text'] as String, output: output!, invalidation: invalidation, isValid: valid));
   }
 
-  Future<void> _cancel(String kind, int index) async {
-    final requestId = store.scriptRequestId(kind, index);
-    if (requestId == null || store.isScriptCanceling(kind, index)) return;
+  Future<void> _cancel(String kind, int index, String requestId) async {
+    if (!mounted || !visible || !current || !requests.contains(requestId) ||
+        store.scriptRequestId(kind, index) != requestId || store.isScriptCanceling(kind, index)) return;
     canceled.add(requestId);
     try { await store.cancelScript(requestId); }
     catch (failure) {
@@ -541,20 +653,20 @@ class _ModuleLinesState extends State<_ModuleLines> with WidgetsBindingObserver 
   @override Widget build(BuildContext context) => Scaffold(title: context.moduleTr(widget.title), body: !current ? EmptyState('Configuration changed; reload it before saving') : PrismListView(
     padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 16 + context.bottomInset), itemCount: widget.lines.length, itemBuilder: (_, position) {
       final line = widget.lines[position], kind = line['kind'] as String? ?? '', index = line['index'] as int? ?? -1, epoch = invalidation.value;
-      final running = store.isScriptRunning(kind, index), canRun = line['disabled'] != true && visible &&
+      final requestId = store.scriptRequestId(kind, index), canRun = line['disabled'] != true && visible &&
         widget.actions.find(widget.id)?['enabled'] == true && store.canRunScript(kind, index, moduleRevision: widget.revision);
-      final canCancel = running && visible && !store.isScriptCanceling(kind, index);
+      final cancel = requestId != null && requests.contains(requestId) && visible && !store.isScriptCanceling(kind, index)
+        ? () => _cancel(kind, index, requestId) : null;
       final menuItems = [
         if (canRun) PopupMenuItem(glyph: AppGlyphs.playPause(0), label: context.tr('Run now'), onPressed: () => _run(line, kind, index, epoch)),
-        if (canCancel) PopupMenuItem(glyph: AppGlyphs.close, label: context.tr('Cancel script'), onPressed: () => _cancel(kind, index)),
+        if (cancel != null) PopupMenuItem(glyph: AppGlyphs.close, label: context.tr('Cancel script'), onPressed: cancel),
       ];
       return ItemPositionProvider(position: ItemPosition.get(position, widget.lines.length), child: ContextMenuRegion(
         menuItems: menuItems.isEmpty ? null : menuItems, child: DecorationListItem(title: Text(line['text'] as String),
         subtitle: line['disabled'] == true ? Text(context.tr('This task is disabled.'), style: context.listCaptionStyle) : null,
-        trailing: running ? Row(mainAxisSize: MainAxisSize.min, children: [
+        trailing: requestId != null && requests.contains(requestId) ? Row(mainAxisSize: MainAxisSize.min, children: [
           const ActivityIndicator(size: 18),
-          IconButton(tooltip: context.tr('Cancel script'), icon: const GlyphIcon(AppGlyphs.close),
-            onPressed: canCancel ? () => _cancel(kind, index) : null),
+          IconButton(tooltip: context.tr('Cancel script'), icon: const GlyphIcon(AppGlyphs.close), onPressed: cancel),
         ]) : null)));
     }));
 }

@@ -599,20 +599,11 @@ internal class BoxBridge(private val activity: BoxHost, messenger: BinaryMesseng
             "profiles.moduleFile" -> {
                 val uri = activity.pickDocument() ?: return null
                 withContext(Dispatchers.IO) {
-                    val bytes = activity.contentResolver.openInputStream(uri)?.use { input ->
-                        val output = ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            require(output.size() + count <= 4 * 1024 * 1024) { "Module files must not exceed 4 MiB" }
-                            output.write(buffer, 0, count)
-                        }
-                        output.toByteArray()
+                    val attachment = args["attachment"] == true
+                    val name = activity.documentName(uri, if (attachment) "attachment" else "module.sgmodule")
+                    activity.contentResolver.openInputStream(uri)?.use { input ->
+                        BoxProfiles.readModuleFile(input, name, attachment)
                     } ?: error("Unable to read document")
-                    val name = activity.documentName(uri, "module.bbmd").substringAfterLast('/').substringAfterLast('\\')
-                    if (args["attachment"] == true) mapOf("name" to name, "base64" to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
-                    else mapOf("name" to name, "content" to bytes.decodeToString(throwOnInvalidSequence = true))
                 }
             }
             "profiles.moduleFetch" -> {

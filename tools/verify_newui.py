@@ -121,9 +121,11 @@ if len(android_platforms) != 1 or android_platforms[0].get("id") != "android-mai
 ffi_tags = set(ffi["build"]["tags"])
 if "with_xhttp" not in ffi_tags or "with_tailscale" not in ffi_tags or ffi_tags & {"ts_omit_ssh", "ts_omit_taildrop"}:
     errors.append("Core sing-ffi bindings must include XHTTP and complete Tailscale SSH/Taildrop")
-module_example = json.loads((ROOT / "examples/example.bbmd").read_text())
-if module_example.get("format") != "b-box-module" or module_example.get("version") != 1:
-    errors.append("The .bbmd example must use the current B-box JSON module format")
+module_example = (ROOT / "examples/example.sgmodule").read_text(encoding="utf-8-sig")
+if not module_example.startswith("#!name=") or not re.search(r"(?m)^\[Rule\]\n\S", module_example):
+    errors.append("The Surge module example must declare a name and at least one routing rule")
+if list((ROOT / "examples").glob("*.bbmd")):
+    errors.append("Retired JSON module example remains")
 manifest = json.loads((ROOT / "flutter/flclash-manifest.json").read_text())
 flutter = ROOT / "flutter"
 

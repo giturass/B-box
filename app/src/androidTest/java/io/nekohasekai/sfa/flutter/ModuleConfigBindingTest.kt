@@ -12,15 +12,8 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ModuleConfigBindingTest {
-    private fun payload(): JSONObject = JSONObject()
-        .put("format", "b-box-module")
-        .put("version", 1)
-
-    private fun generic(name: String, disabled: Boolean = false): JSONObject = JSONObject()
-        .put("name", name).put("source", "${'$'}done();").put("disabled", disabled)
-
-    private fun module(id: String, content: JSONObject, enabled: Boolean = true): JSONObject = JSONObject()
-        .put("id", id).put("name", id).put("enabled", enabled).put("content", content.toString())
+    private fun module(id: String, content: String, enabled: Boolean = true): JSONObject = JSONObject()
+        .put("id", id).put("name", id).put("enabled", enabled).put("content", content)
 
     private fun profile(vararg modules: JSONObject, scripts: JSONObject? = null): String {
         val experimental = JSONObject().put("modules", JSONArray(modules.toList()))
@@ -28,35 +21,49 @@ class ModuleConfigBindingTest {
         return JSONObject().put("experimental", experimental).toString()
     }
 
-    @Test fun nativeContributionsRoundTripThroughTheActualAndroidBindings() {
-        val payload = payload().put("name", "Native tools").put("description", "B-box rules and tasks")
-            .put("dns", JSONObject().put("rules", JSONArray().put(
-                JSONObject().put("domain", JSONArray().put("dns.native.test")).put("action", "reject"))))
-            .put("route", JSONObject().put("rules", JSONArray().put(
-                JSONObject().put("domain", JSONArray().put("route.native.test")).put("action", "reject"))))
-            .put("mitm", JSONObject().put("hosts", JSONArray().put("native.test")))
-            .put("http_rewrite", JSONObject().put("map_local", JSONArray().put(
-                JSONObject().put("pattern", "^http://native.test/body$").put("data", "native body"))))
-            .put("scripts", JSONObject()
-                .put("cron", JSONArray().put(JSONObject().put("name", "cron").put("cron", "* * * * *").put("source", "${'$'}done();")))
-                .put("event", JSONArray().put(JSONObject().put("name", "event").put("event", "engine-started").put("source", "${'$'}done();")))
-                .put("generic", JSONArray().put(generic("helper"))))
-            .put("panels", JSONArray()
-                .put(JSONObject().put("name", "Static").put("title", "Native panel").put("content", "One\nTwo").put("style", "info"))
-                .put(JSONObject().put("name", "Dynamic").put("script", "helper").put("update_interval", 60)))
-        val source = module("native", payload)
-        val described = JSONObject(describeModule(source.toString()))
-        assertTrue(described.getBoolean("supported"))
-        assertTrue(described.getBoolean("hasScripts"))
-        assertEquals("Native tools", described.getString("name"))
-        assertEquals("B-box rules and tasks", described.getString("description"))
-        val lines = described.getJSONObject("lines")
-        assertEquals("native.test", lines.getJSONArray("mitm").getJSONObject(0).getString("text"))
-        for (kind in listOf("dns rules", "rule", "map local")) assertEquals(1, lines.getJSONArray(kind).length())
+    private fun savedModule(formatted: String): JSONObject =
+        JSONObject(formatted).getJSONObject("experimental").getJSONArray("modules").getJSONObject(0)
 
+    private fun scriptModule(id: String, content: String, enabled: Boolean = true): JSONObject =
+        module(id, content, enabled).put("attachments", JSONObject().put("helper.js", "JGRvbmUoKTs="))
+
+    @Test fun surgeTextAndArgumentsRoundTripThroughAndroidBindings() {
+        val text = """
+            #!name=测试模块
+            #!desc=Rules and tasks
+            #!arguments=host:sample.test
+            [Rule]
+            DOMAIN,{{{host}}},REJECT
+            [MITM]
+            hostname = %APPEND% {{{host}}}
+            [Script]
+            scheduled = type=cron,cronexp="* * * * *",script-path=helper.js
+            startup = type=event,event-name=engine-started,script-path=helper.js
+            helper = type=generic,script-path=helper.js
+            [Panel]
+            Static = title=Status,content=Ready
+            Dynamic = script-name=helper,update-interval=60
+        """.trimIndent().replace("\n", "\r\n")
+        val file = BoxProfiles.readModuleFile(text.byteInputStream(), "demo.sgmodule", attachment = false)
+        val source = scriptModule("surge", file.getValue("content"))
+        val initial = JSONObject(describeModule(source.toString()))
+        assertFalse(initial.optString("error"), initial.has("error"))
+        assertEquals("sample.test", initial.getJSONObject("arguments").getString("host"))
+        source.put("arguments", JSONObject().put("host", "override.test"))
         val content = profile(source)
-        for (description in listOf(described, JSONObject(describeProfileModule(content, "native")))) {
-            val scripts = description.getJSONObject("lines").getJSONArray("script")
+        for (description in listOf(describeModule(source.toString()), describeProfileModule(content, "surge"))) {
+            val described = JSONObject(description)
+            assertTrue(described.getBoolean("supported"))
+            assertFalse(described.optString("error"), described.has("error"))
+            assertTrue(described.getBoolean("hasScripts"))
+            assertEquals("测试模块", described.getString("name"))
+            assertEquals("Rules and tasks", described.getString("description"))
+            assertEquals("sample.test", described.getJSONObject("defaults").getString("host"))
+            assertEquals("override.test", described.getJSONObject("arguments").getString("host"))
+            val lines = described.getJSONObject("lines")
+            assertEquals("override.test", lines.getJSONArray("mitm").getJSONObject(0).getString("text"))
+            assertEquals("DOMAIN,override.test,REJECT", lines.getJSONArray("rule").getJSONObject(0).getString("text"))
+            val scripts = lines.getJSONArray("script")
             assertEquals(3, scripts.length())
             for (kind in listOf("cron", "event", "generic")) {
                 val line = (0 until scripts.length()).map(scripts::getJSONObject).single { it.getString("kind") == kind }
@@ -66,32 +73,39 @@ class ModuleConfigBindingTest {
         }
         checkConfig(content)
         assertFalse(needsUIMITMCA(content))
+        val withMitm = JSONObject(content)
+        withMitm.getJSONObject("experimental").put("mitm", JSONObject().put("enabled", true))
+        assertTrue(needsUIMITMCA(withMitm.toString()))
         val formatted = formatConfig(content)
         checkConfig(formatted)
-        val saved = JSONObject(formatted).getJSONObject("experimental").getJSONArray("modules").getJSONObject(0)
-        assertEquals(payload.toString(), saved.getString("content"))
-        assertEquals("native", saved.getString("id"))
+        val saved = savedModule(formatted)
+        assertEquals(text, saved.getString("content"))
+        assertEquals("override.test", saved.getJSONObject("arguments").getString("host"))
+        assertEquals("surge", saved.getString("id"))
         assertTrue(saved.getBoolean("enabled"))
         val panels = JSONArray(describeProfileModulePanels(formatted))
         assertEquals(2, panels.length())
-        assertEquals("native", panels.getJSONObject(0).getString("moduleId"))
-        assertEquals("One\nTwo", panels.getJSONObject(0).getString("content"))
+        assertEquals("surge", panels.getJSONObject(0).getString("moduleId"))
+        assertEquals("Ready", panels.getJSONObject(0).getString("content"))
         assertEquals(-1, panels.getJSONObject(0).getInt("index"))
+        assertEquals("helper", panels.getJSONObject(1).getString("script"))
         assertEquals(0, panels.getJSONObject(1).getInt("index"))
         assertEquals(60, panels.getJSONObject(1).getInt("updateInterval"))
-        for (index in 0 until panels.length()) {
-            assertFalse(panels.getJSONObject(index).has("icon"))
-            assertFalse(panels.getJSONObject(index).has("icon-color"))
-        }
     }
 
     @Test fun taskIndexesKeepBaseAndDisabledArrayPositionsWithoutCountingDisabledModules() {
-        val first = module("first", payload().put("scripts", JSONObject().put("generic", JSONArray().put(generic("first")))))
-        val disabled = module("off", payload().put("scripts", JSONObject().put("generic", JSONArray().put(generic("off")))), false)
-        val target = module("target", payload()
-            .put("scripts", JSONObject().put("generic", JSONArray().put(generic("disabled", true)).put(generic("helper"))))
-            .put("panels", JSONArray().put(JSONObject().put("name", "Dynamic").put("script", "helper"))))
-        val base = JSONObject().put("enabled", true).put("generic", JSONArray().put(generic("base disabled", true)).put(generic("base")))
+        val first = scriptModule("first", "[Script]\nfirst = type=generic,script-path=helper.js")
+        val disabled = scriptModule("off", "[Script]\noff = type=generic,script-path=helper.js", enabled = false)
+        val target = scriptModule("target", """
+            [Script]
+            other = type=generic,script-path=helper.js
+            helper = type=generic,script-path=helper.js
+            [Panel]
+            Dynamic = script-name=helper
+        """.trimIndent())
+        fun generic(name: String, disabled: Boolean) = JSONObject()
+            .put("name", name).put("source", "\$done();").put("disabled", disabled)
+        val base = JSONObject().put("enabled", true).put("generic", JSONArray().put(generic("base disabled", true)).put(generic("base", false)))
         val content = profile(first, disabled, target, scripts = base)
         checkConfig(content)
         val details = JSONObject(describeProfileModule(content, "target"))
@@ -108,63 +122,77 @@ class ModuleConfigBindingTest {
         assertTrue(runCatching { describeProfileModule(content, "missing") }.isFailure)
     }
 
-    @Test fun localAttachmentsUseNativeResourceFieldsAndRemainInTheStoredModule() {
-        val content = payload()
-            .put("scripts", JSONObject().put("generic", JSONArray().put(JSONObject().put("name", "helper").put("script_path", "helper.js"))))
-            .put("http_rewrite", JSONObject().put("map_local", JSONArray().put(
-                JSONObject().put("pattern", "^http://native.test/body$").put("data_type", "file").put("data", "body.txt"))))
-        val attachments = JSONObject().put("helper.js", "JGRvbmUoKTs=").put("body.txt", "aGVsbG8=")
-        val source = module("files", content).put("attachments", attachments)
+    @Test fun binaryAttachmentsRemainIntactAndScriptsRequireUtf8() {
+        val text = """
+            [Script]
+            helper = type=generic,script-path=helper.js
+            [Map Local]
+            ^https://sample\.test/body data-type=file data=body.txt
+        """.trimIndent()
+        val binary = byteArrayOf(0xFF.toByte(), 0x00, 0x01)
+        val attachment = BoxProfiles.readModuleFile(binary.inputStream(), "resources/body.txt", attachment = true)
+        assertEquals("body.txt", attachment["name"])
+        assertEquals("/wAB", attachment["base64"])
+        val source = scriptModule("files", text)
+        assertTrue(runCatching { checkConfig(profile(source)) }.isFailure)
+        val attachments = source.getJSONObject("attachments").put("body.txt", attachment.getValue("base64"))
         val described = JSONObject(describeModule(source.toString()))
         assertTrue(described.getBoolean("supported"))
+        assertFalse(described.optString("error"), described.has("error"))
         assertTrue(described.getBoolean("hasScripts"))
-        val profile = profile(source)
-        checkConfig(profile)
-        val formatted = formatConfig(profile)
+        assertEquals(1, described.getJSONObject("lines").getJSONArray("map local").length())
+        val content = profile(source)
+        checkConfig(content)
+        val formatted = formatConfig(content)
         checkConfig(formatted)
-        val saved = JSONObject(formatted).getJSONObject("experimental").getJSONArray("modules").getJSONObject(0)
-        assertEquals(content.toString(), saved.getString("content"))
-        assertEquals(attachments.getString("helper.js"), saved.getJSONObject("attachments").getString("helper.js"))
-        assertEquals(attachments.getString("body.txt"), saved.getJSONObject("attachments").getString("body.txt"))
+        val saved = savedModule(formatted)
+        assertEquals(text, saved.getString("content"))
+        for (name in listOf("helper.js", "body.txt")) {
+            assertEquals(attachments.getString(name), saved.getJSONObject("attachments").getString(name))
+        }
+        attachments.put("helper.js", attachment.getValue("base64"))
+        assertTrue(runCatching { checkConfig(profile(source)) }.isFailure)
     }
 
-    @Test fun installationPreflightChecksReferencesAndRuleSetCollisionsInDisabledCandidates() {
-        val missingOutbound = module("candidate", payload()
-            .put("route", JSONObject().put("rules", JSONArray().put(
-                JSONObject().put("domain", JSONArray().put("native.test")).put("outbound", "module-direct"))))
-            .put("scripts", JSONObject().put("generic", JSONArray().put(generic("helper")))), false)
-        val described = JSONObject(describeModule(missingOutbound.toString()))
+    @Test fun installationPreflightChecksDisabledCandidatesAndResolvesArgumentsInTheFullProfile() {
+        val candidate = scriptModule("candidate", """
+            #!arguments=policy:REJECT
+            [Rule]
+            DOMAIN,sample.test,{{{policy}}}
+            [Script]
+            helper = type=generic,script-path=helper.js
+        """.trimIndent(), enabled = false).put("arguments", JSONObject().put("policy", "module-direct"))
+        val described = JSONObject(describeModule(candidate.toString()))
         assertTrue(described.getBoolean("supported"))
-        assertFalse(described.has("error"))
-        checkConfig(profile(missingOutbound))
-        val candidates = JSONArray().put(missingOutbound).toString()
+        assertFalse(described.optString("error"), described.has("error"))
+        checkConfig(profile(candidate))
+        val candidates = JSONArray().put(candidate).toString()
         assertTrue(runCatching { BoxProfiles.checkModulesContent("{}", candidates, listOf("candidate")) }.isFailure)
         val withOutbound = JSONObject().put("outbounds", JSONArray().put(
             JSONObject().put("type", "direct").put("tag", "module-direct"))).toString()
         BoxProfiles.checkModulesContent(withOutbound, candidates, listOf("candidate"))
 
-        val shared = JSONObject().put("tag", "shared").put("rules", JSONArray().put(JSONObject().put("domain", JSONArray().put("native.test"))))
-        val withRuleSet = JSONObject().put("route", JSONObject().put("rule_set", JSONArray().put(shared))).toString()
-        val duplicateRuleSet = module("duplicate", payload()
-            .put("route", JSONObject().put("rule_set", JSONArray().put(shared)))
-            .put("scripts", JSONObject().put("generic", JSONArray().put(generic("helper")))), false)
-        checkConfig(withRuleSet)
-        assertTrue(JSONObject(describeModule(duplicateRuleSet.toString())).getBoolean("supported"))
+        val direct = module("direct", "[Rule]\nDOMAIN,sample.test,DIRECT", enabled = false)
+        val directCandidates = JSONArray().put(direct).toString()
+        BoxProfiles.checkModulesContent(withOutbound, directCandidates, listOf("direct"))
+        val conflict = JSONObject(withOutbound)
+        conflict.getJSONArray("outbounds").put(JSONObject().put("type", "selector").put("tag", "DIRECT")
+            .put("outbounds", JSONArray().put("module-direct")))
+        checkConfig(conflict.toString())
         assertTrue(runCatching {
-            BoxProfiles.checkModulesContent(withRuleSet, JSONArray().put(duplicateRuleSet).toString(), listOf("duplicate"))
+            BoxProfiles.checkModulesContent(conflict.toString(), directCandidates, listOf("direct"))
         }.isFailure)
 
         for (ids in listOf(emptyList(), listOf("missing"), listOf("candidate", "candidate"))) {
             assertTrue(runCatching { BoxProfiles.checkModulesContent(withOutbound, candidates, ids) }.isFailure)
         }
         assertTrue(runCatching {
-            BoxProfiles.checkModulesContent(withOutbound, JSONArray().put(missingOutbound).put(missingOutbound).toString(), listOf("candidate"))
+            BoxProfiles.checkModulesContent(withOutbound, JSONArray().put(candidate).put(candidate).toString(), listOf("candidate"))
         }.isFailure)
     }
 
-    @Test fun surgeModuleTextAndRemovedArgumentFieldsAreRejected() {
-        val surge = "#!name=Old module\n[MITM]\nhostname = native.test\n[Script]\nhelper = type=generic,script-path=helper.js\n[Panel]\nOld = script-name=helper"
-        val source = JSONObject().put("id", "legacy").put("enabled", true).put("content", surge)
+    @Test fun legacyJsonAndNonStringArgumentValuesAreRejected() {
+        val source = module("legacy", """{"format":"b-box-module","version":1,"mitm":{"hosts":["sample.test"]}}""")
         val described = JSONObject(describeModule(source.toString()))
         assertFalse(described.getBoolean("supported"))
         assertFalse(described.getBoolean("hasScripts"))
@@ -175,42 +203,37 @@ class ModuleConfigBindingTest {
         assertTrue(runCatching { needsUIMITMCA(content) }.isFailure)
         assertTrue(runCatching { describeProfileModulePanels(content) }.isFailure)
         assertFalse(JSONObject(describeProfileModule(content, "legacy")).getBoolean("supported"))
-        val removedArguments = module("arguments", payload()).put("arguments", JSONObject().put("host", "native.test"))
-        val removedContent = profile(removedArguments)
-        assertTrue(runCatching { describeModule(removedArguments.toString()) }.isFailure)
-        assertTrue(runCatching { checkConfig(removedContent) }.isFailure)
-        assertTrue(runCatching { formatConfig(removedContent) }.isFailure)
+        val malformed = module("arguments", "#!arguments=host:sample.test\n[Rule]\nDOMAIN,{{{host}}},REJECT")
+            .put("arguments", JSONObject().put("host", true))
+        assertTrue(runCatching { describeModule(malformed.toString()) }.isFailure)
+        assertTrue(runCatching { checkConfig(profile(malformed)) }.isFailure)
+        assertTrue(runCatching { formatConfig(profile(malformed)) }.isFailure)
     }
 
-    @Test fun invalidNativeModulesHaveNoContributionsAndCannotBeEnabled() {
+    @Test fun invalidSurgeLinesHaveNoContributionsAndCannotBeEnabled() {
         val invalid = listOf(
-            payload().put("version", 2),
-            payload().put("unknown", true),
-            payload().put("arguments", JSONObject().put("host", "native.test")),
-            payload().put("mitm", JSONObject().put("enabled", true).put("hosts", JSONArray().put("native.test"))),
-            payload().put("scripts", JSONObject().put("enabled", false).put("generic", JSONArray().put(generic("helper")))),
-            payload().put("scripts", JSONObject().put("generic", JSONArray().put(generic("helper", true).put("source", "const =")))),
-            payload().put("scripts", JSONObject().put("generic", JSONArray().put(generic("helper", true).put("surge_type", "panel")))),
-            payload().put("panels", JSONArray().put(JSONObject().put("name", "Legacy icon").put("title", "Native").put("icon-color", "#FFFFFF"))),
-            payload().put("panels", JSONArray().put(JSONObject().put("name", "Missing").put("script", "absent"))),
+            "[Rule]\nDOMAIN,sample.test",
+            "[Script]\nhelper = type=unknown,script-path=helper.js",
+            "[Panel]\nMissing = script-name=absent",
+            "[Map Local]\n^https://sample.test/ data-type=file data=missing.txt",
         )
-        for ((index, native) in invalid.withIndex()) {
+        for ((index, line) in invalid.withIndex()) {
+            val text = "#!name=Invalid\n[MITM]\nhostname = %APPEND% sample.test\n$line"
             for (enabled in listOf(false, true)) {
-                val source = module("invalid-$index", native, enabled)
+                val source = scriptModule("invalid-$index", text, enabled)
                 val content = profile(source)
                 for (description in listOf(describeModule(source.toString()), describeProfileModule(content, "invalid-$index"))) {
                     val described = JSONObject(description)
                     assertTrue(described.getBoolean("supported"))
-                    assertTrue("Invalid native module $index had no preview error", described.getString("error").isNotBlank())
+                    assertTrue("Missing preview error for case $index", described.getString("error").isNotBlank())
                     assertFalse(described.getBoolean("hasScripts"))
                     assertEquals(0, described.getJSONObject("lines").length())
                 }
                 val formatted = formatConfig(content)
-                val saved = JSONObject(formatted).getJSONObject("experimental").getJSONArray("modules").getJSONObject(0)
-                assertEquals(native.toString(), saved.getString("content"))
+                assertEquals(text, savedModule(formatted).getString("content"))
                 if (enabled) {
-                    assertTrue("checkConfig accepted enabled invalid native module $index", runCatching { checkConfig(content) }.isFailure)
-                    assertTrue("checkConfig accepted formatted enabled invalid native module $index", runCatching { checkConfig(formatted) }.isFailure)
+                    assertTrue("Enabled case $index passed validation", runCatching { checkConfig(content) }.isFailure)
+                    assertTrue("Formatted case $index passed validation", runCatching { checkConfig(formatted) }.isFailure)
                 } else {
                     checkConfig(content)
                     checkConfig(formatted)
