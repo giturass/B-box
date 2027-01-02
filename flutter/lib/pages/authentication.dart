@@ -7,6 +7,119 @@ bool sameVPNTarget(Json first, Json second) =>
   first['endpointTag'] == second['endpointTag'] &&
   first['challengeId'] == second['challengeId'];
 
+class VPNAuthentication extends StatelessWidget {
+  const VPNAuthentication({super.key, required this.challenge});
+  final Json challenge;
+
+  @override Widget build(BuildContext context) {
+    final links = json(challenge['links']);
+    final target = json(challenge['target']);
+    final input = challenge['form'] is Map || challenge['browser'] is Map;
+    if (!input && ['username', 'banner', 'message', 'error'].every((key) => (challenge[key] ?? '') == '') &&
+        rows(links['urls']).isEmpty && links['canRequestDeviceCode'] != true) {
+      return const SizedBox.shrink();
+    }
+    return generateSection(title: context.tr('Authentication'), items: [
+      if (input)
+        ListItem.open(title: Text(context.tr('Authenticate')), widget: AuthenticationPage(challenge: challenge))
+      else ...[
+        if ((challenge['username'] ?? '') != '')
+          ListItem(title: Text(context.tr('Username')), trailing: Text(challenge['username'].toString())),
+        for (final key in ['banner', 'message', 'error'])
+          if ((challenge[key] ?? '') != '') ListItem(title: SelectableText(challenge[key].toString())),
+      ],
+      for (final link in rows(links['urls']))
+        if ((link['url'] ?? '') != '') AuthURL(
+          url: link['url'] as String, local: link['local'] == true, code: link['code'] as String? ?? '',
+          deadline: (link['deadline'] as num? ?? 0).toInt(),
+        ),
+      if (links['canRequestDeviceCode'] == true) _DeviceCodeRequest(
+        key: ValueKey((target['endpointType'], target['endpointTag'], target['challengeId'])), target: target),
+    ]);
+  }
+}
+
+class _DeviceCodeRequest extends StatefulWidget {
+  const _DeviceCodeRequest({super.key, required this.target});
+  final Json target;
+  @override State<_DeviceCodeRequest> createState() => _DeviceCodeRequestState();
+}
+
+class _DeviceCodeRequestState extends State<_DeviceCodeRequest> {
+  bool _busy = false;
+  @override Widget build(BuildContext context) => ListItem(
+    title: Text(context.tr('Request device code')),
+    trailing: _busy ? const ActivityIndicator(size: 20) : null,
+    onTap: _busy ? null : () async {
+      setState(() => _busy = true);
+      await context.box.act('tools.vpn.requestDeviceCode', {'target': widget.target});
+      if (mounted) setState(() => _busy = false);
+    },
+  );
+}
+
+class AuthURL extends StatefulWidget {
+  const AuthURL({super.key, required this.url, this.local = false, this.code = '', this.deadline = 0});
+  final String url, code;
+  final bool local;
+  final int deadline;
+  @override State<AuthURL> createState() => _AuthURLState();
+}
+
+class _AuthURLState extends State<AuthURL> {
+  Timer? _expiry;
+  bool _showQR = false;
+
+  @override void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+  @override void didUpdateWidget(AuthURL oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.url != oldWidget.url) _showQR = false;
+    if (widget.deadline != oldWidget.deadline) _scheduleExpiry();
+  }
+  void _scheduleExpiry() {
+    _expiry?.cancel();
+    final remaining = widget.deadline * 1000 - DateTime.now().millisecondsSinceEpoch;
+    if (remaining > 0) _expiry = Timer(Duration(milliseconds: remaining), () => setState(() {}));
+  }
+  @override void dispose() {
+    _expiry?.cancel();
+    super.dispose();
+  }
+  Widget _copy(String text) => IconButton(
+    tooltip: context.tr('Copy'), icon: const GlyphIcon(AppGlyphs.copy),
+    onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+  );
+  @override Widget build(BuildContext context) {
+    final box = context.watchBox(BoxAspect.state);
+    final expires = widget.deadline * 1000;
+    if (expires > 0 && expires <= DateTime.now().millisecondsSinceEpoch) {
+      return ListItem(title: Text(context.tr('Expired')));
+    }
+    final copyOnly = widget.local && box.remote;
+    final withCode = widget.code.isNotEmpty;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (withCode) ListItem(title: Text(widget.code), trailing: _copy(widget.code)),
+      ListItem(
+        title: Text(context.tr(copyOnly ? 'Local sign-in link' : withCode ? 'Open verification page' : 'Open sign-in page')),
+        leading: copyOnly ? null : const GlyphIcon(AppGlyphs.openExternal),
+        trailing: _copy(widget.url),
+        onTap: copyOnly ? null : () => box.act('url.open', {'url': widget.url}),
+      ),
+      if (expires > 0) ListItem(title: Text(context.tr('Expires at')), trailing: Text(localDate(expires))),
+      if (!widget.local) ...[
+        if (!withCode) ListItem(
+          title: Text(context.tr('QR code')), leading: const GlyphIcon(AppGlyphs.qrCode),
+          onTap: () => setState(() => _showQR = !_showQR),
+        ),
+        if (withCode || _showQR) Center(child: QrCodeView(data: widget.url)),
+      ],
+    ]);
+  }
+}
+
 class AuthenticationPage extends StatefulWidget {
   const AuthenticationPage({super.key, required this.challenge});
   final Json challenge;
@@ -17,8 +130,7 @@ class _AuthenticationPageState extends State<AuthenticationPage> {
   final _controllers = <String, TextEditingController>{};
   final _values = <String, String>{};
   Timer? _countdown;
-  bool _busy = false, _complete = false;
-  BoxController? _box;
+  bool _busy = false;
   Json get _target => json(widget.challenge['target']);
   List<Json> get _fields => rows(json(widget.challenge['form'])['fields']);
   int get _deadline => (widget.challenge['deadline'] as num? ?? 0).toInt();
@@ -38,11 +150,9 @@ class _AuthenticationPageState extends State<AuthenticationPage> {
       });
     }
   }
-  @override void didChangeDependencies() { super.didChangeDependencies(); _box ??= context.box; }
   @override void dispose() {
     _countdown?.cancel();
     for (final controller in _controllers.values) { controller.dispose(); }
-    if (!_complete) _box?.act('tools.vpn.cancel', {'target': _target});
     super.dispose();
   }
   Future<void> _submit() async {
@@ -51,10 +161,10 @@ class _AuthenticationPageState extends State<AuthenticationPage> {
       for (final field in _fields) field['submissionKey'].toString():
         field['kind'] == 'select' ? _values[field['submissionKey']] ?? '' : _controllers[field['submissionKey']]!.text,
     };
-    final ok = await _box!.act('tools.vpn.submit', {'target': _target, 'values': values});
+    final ok = await context.box.act('tools.vpn.submit', {'target': _target, 'values': values});
     if (!mounted) return;
     setState(() => _busy = false);
-    if (ok) { _complete = true; Navigator.pop(context); }
+    if (ok) Navigator.pop(context);
   }
   @override Widget build(BuildContext context) {
     final challenge = widget.challenge;
@@ -62,7 +172,7 @@ class _AuthenticationPageState extends State<AuthenticationPage> {
     final hasForm = challenge['form'] is Map;
     final expired = _deadline > 0 && _remaining == 0;
     return BoxEditGuard(dirty: false, busy: _busy, child: BoxPage(title: 'Authentication', loading: _busy, children: [
-      for (final key in ['banner', 'message', 'error'])
+      for (final key in ['username', 'banner', 'message', 'error'])
         if ((challenge[key] ?? '') != '') Padding(padding: const EdgeInsets.all(16), child: SelectableText(challenge[key].toString())),
       if (_deadline > 0) Padding(padding: const EdgeInsets.all(16),
         child: Text('${_remaining ~/ 60}:${(_remaining % 60).toString().padLeft(2, '0')}')),
@@ -84,20 +194,17 @@ class _AuthenticationPageState extends State<AuthenticationPage> {
       )) else if (browser.isNotEmpty) generateSection(title: context.tr('Authentication'), items: [
         ListItem(title: Text(context.tr('Open sign-in page')), onTap: _busy || expired ? null : () async {
           if (browser['headers'] is Map) {
-            await _box!.act('url.open', {'url': browser['url']});
+            await context.box.act('url.open', {'url': browser['url']});
           } else {
             final completed = await openPage<bool>(context, AuthBrowser(target: _target));
-            if (completed == true && context.mounted) { _complete = true; Navigator.pop(context); }
+            if (completed == true && context.mounted) Navigator.pop(context);
           }
         }),
         ListItem(title: Text(context.tr('Enter authentication response')), onTap: _busy || expired ? null : () async {
           final completed = await openForm<bool>(context, VPNBrowserResponsePage(target: _target, browser: browser));
-          if (completed == true && context.mounted) { _complete = true; Navigator.pop(context); }
+          if (completed == true && context.mounted) Navigator.pop(context);
         }),
-      ]) else if ((challenge['openURL'] as String? ?? '').isNotEmpty) ListItem(
-        title: Text(context.tr('Open sign-in page')), subtitle: SelectableText(challenge['openURL'].toString()),
-        onTap: expired ? null : () => _box!.act('url.open', {'url': challenge['openURL']}),
-      ),
+      ]),
     ]));
   }
 }

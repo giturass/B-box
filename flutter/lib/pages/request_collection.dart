@@ -320,7 +320,7 @@ class _RequestCollectionPageState extends State<RequestCollectionPage> {
           if (_items != null && filtered.isEmpty)
             EmptyState(
               searching ? 'No matching saved requests' : 'No saved requests yet',
-              glyph: AppGlyphs.star,
+              glyph: AppGlyphs.listAdd,
               action: searching
                   ? null
                   : FilledButton(

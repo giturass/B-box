@@ -13,7 +13,7 @@ class QrCodeView extends StatelessWidget {
 
   static const _quietZone = 4;
 
-  static bool fits(String data) => QrMatrix.encode(data) != null;
+  static bool fits(String data) => QrMatrix.fits(data);
 
   @override
   Widget build(BuildContext context) {

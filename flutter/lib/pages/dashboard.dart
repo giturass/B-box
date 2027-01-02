@@ -142,7 +142,7 @@ class _SpeedTile extends StatelessWidget {
         child: Stack(children: [
           Positioned(left: -2, right: -2, top: chartTop, bottom: -2, child: RepaintBoundary(child: LineChart(
             values: List.of(upload ? box.uploadHistory : box.downloadHistory), revision: box.sampleRevision,
-            capacity: 30, minScale: 8 * 1024, baselineRatio: 1,
+            capacity: 30, minScale: 8 * 1024,
             color: upload ? Color.alphaBlend(colors.primary.withValues(alpha: .45), SurfaceLevel.card.colorOf(colors)) : colors.primary,
           ))),
           Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 12), child: Column(

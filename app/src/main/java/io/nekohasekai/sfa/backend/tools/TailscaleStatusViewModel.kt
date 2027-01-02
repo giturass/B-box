@@ -59,6 +59,20 @@ data class TailscaleEndpointData(
     val unreadFileCount: Int,
 ) {
     val taildropFileCount: Int get() = waitingFileCount + receivingFileCount
+    val running: Boolean get() = backendState == "Running"
+
+    fun peer(id: String): TailscalePeerData? {
+        if (selfPeer?.id == id) return selfPeer
+        return userGroups.firstNotNullOfOrNull { group -> group.peers.firstOrNull { it.id == id } }
+    }
+
+    fun canPing(peer: TailscalePeerData): Boolean =
+        running && peer.online && peer.id != selfPeer?.id && peer.tailscaleIPs.isNotEmpty()
+
+    fun canSSH(peer: TailscalePeerData): Boolean = canPing(peer) && peer.sshHostKeys.isNotEmpty()
+
+    fun canSendFiles(peer: TailscalePeerData): Boolean =
+        running && canShareFiles && peer.online && peer.canReceiveFiles && peer.id != selfPeer?.id
 
     val hasExitNodeCandidates: Boolean
         get() {
@@ -75,6 +89,7 @@ data class TailscaleStatusState(
     val isSubscribed: Boolean = false,
     val hasUpdate: Boolean = false,
     val supportsReauthenticate: Boolean = false,
+    val remoteId: Long? = null,
 )
 
 class TailscaleStatusViewModel : BaseViewModel<TailscaleStatusState>() {
@@ -89,14 +104,16 @@ class TailscaleStatusViewModel : BaseViewModel<TailscaleStatusState>() {
     fun subscribe() {
         if (currentState.isSubscribed) return
         val token = statusSubscription.open()
-        updateState { copy(isSubscribed = true) }
+        val remoteId = CommandTarget.remoteServer?.id
+        updateState { TailscaleStatusState(isSubscribed = true, remoteId = remoteId) }
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val session = CommandTarget.useStandaloneClient { client ->
+                    check(statusSubscription.isCurrent(token) && remoteId == CommandTarget.remoteServer?.id)
                     val supportsReauthenticate = client.getAPIVersion() >= MIN_API_VERSION_REAUTHENTICATE
                     viewModelScope.launch {
-                        if (!currentState.isSubscribed) return@launch
+                        if (!statusSubscription.isCurrent(token)) return@launch
                         updateState { copy(supportsReauthenticate = supportsReauthenticate) }
                     }
                     checkNotNull(
@@ -104,18 +121,16 @@ class TailscaleStatusViewModel : BaseViewModel<TailscaleStatusState>() {
                             override fun onStatusUpdate(status: TailscaleStatusUpdate) {
                                 val endpoints = convertUpdate(status)
                                 viewModelScope.launch {
-                                    if (!currentState.isSubscribed) return@launch
+                                    if (!statusSubscription.isCurrent(token) || remoteId != CommandTarget.remoteServer?.id) return@launch
                                     updateState { copy(endpoints = endpoints, hasUpdate = true) }
                                 }
                             }
 
                             override fun onError(message: String) {
-                                statusSubscription.discard(token)
                                 viewModelScope.launch {
-                                    if (!currentState.isSubscribed) return@launch
-                                    updateState {
-                                        copy(endpoints = emptyList(), isSubscribed = false, hasUpdate = false, supportsReauthenticate = false)
-                                    }
+                                    if (!statusSubscription.isCurrent(token)) return@launch
+                                    statusSubscription.discard(token)
+                                    updateState { TailscaleStatusState() }
                                     sendErrorMessage(message)
                                 }
                             }
@@ -125,9 +140,9 @@ class TailscaleStatusViewModel : BaseViewModel<TailscaleStatusState>() {
                 statusSubscription.store(token, session)
             } catch (_: Exception) {
                 viewModelScope.launch {
-                    updateState {
-                        copy(endpoints = emptyList(), isSubscribed = false, hasUpdate = false, supportsReauthenticate = false)
-                    }
+                    if (!statusSubscription.isCurrent(token)) return@launch
+                    statusSubscription.discard(token)
+                    updateState { TailscaleStatusState() }
                 }
             }
         }
@@ -135,9 +150,7 @@ class TailscaleStatusViewModel : BaseViewModel<TailscaleStatusState>() {
 
     fun cancel() {
         statusSubscription.close()
-        updateState {
-            copy(endpoints = emptyList(), isSubscribed = false, hasUpdate = false, supportsReauthenticate = false)
-        }
+        updateState { TailscaleStatusState() }
     }
 
     fun setExitNode(endpointTag: String, stableID: String) {
@@ -170,16 +183,10 @@ class TailscaleStatusViewModel : BaseViewModel<TailscaleStatusState>() {
         }
     }
 
-    fun endpoint(tag: String): TailscaleEndpointData? = currentState.endpoints.firstOrNull { it.endpointTag == tag }
-
-    fun peer(endpointTag: String, peerId: String): TailscalePeerData? {
-        val ep = endpoint(endpointTag) ?: return null
-        if (ep.selfPeer?.id == peerId) return ep.selfPeer
-        for (group in ep.userGroups) {
-            val found = group.peers.firstOrNull { it.id == peerId }
-            if (found != null) return found
-        }
-        return null
+    fun endpoint(tag: String): TailscaleEndpointData {
+        val state = currentState
+        check(state.remoteId == CommandTarget.remoteServer?.id) { "Tailscale target changed" }
+        return state.endpoints.firstOrNull { it.endpointTag == tag } ?: error("Endpoint no longer exists")
     }
 
     override fun onCleared() {

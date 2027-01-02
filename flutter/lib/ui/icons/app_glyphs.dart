@@ -105,6 +105,14 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
+  static const phone = Glyph([
+    GlyphBox(6.5, 2.5, 17.5, 21.5, 2.8),
+    GlyphPolyline([
+      GlyphVertex(10.8, 18),
+      GlyphVertex(13.2, 18),
+    ], role: GlyphRole.detail),
+  ]);
+
   static const connections = Glyph([
     GlyphCircle(12, 5.2, 2.4),
     GlyphCircle(5.2, 17.6, 2.4),
@@ -131,17 +139,20 @@ abstract final class AppGlyphs {
   ]);
 
   static const logs = Glyph([
-    GlyphBox(3, 4.5, 21, 19.5, 3.5),
+    GlyphBox(3, 4, 21, 20, 3),
     GlyphPolyline([
-      GlyphVertex(7.3, 9.3),
-      GlyphVertex(9.9, 11.9, 0.4),
-      GlyphVertex(7.3, 14.5),
+      GlyphVertex(6.8, 8),
+      GlyphVertex(13, 8),
     ], role: GlyphRole.detail),
     GlyphPolyline([
-      GlyphVertex(12.2, 14.5),
-      GlyphVertex(16.2, 14.5),
+      GlyphVertex(6.8, 12),
+      GlyphVertex(17.2, 12),
     ], role: GlyphRole.detail),
-  ]);
+    GlyphPolyline([
+      GlyphVertex(6.8, 16),
+      GlyphVertex(15, 16),
+    ], role: GlyphRole.detail),
+  ], matchTextDirection: true);
 
   static const tools = Glyph([
     GlyphBox(3, 7, 21, 20, 2.8),
@@ -177,6 +188,18 @@ abstract final class AppGlyphs {
 
   static const arrowBack = Glyphs.arrowBack;
 
+  static const arrowForward = Glyph([
+    GlyphPolyline([
+      GlyphVertex(5, 12),
+      GlyphVertex(19, 12),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(12.5, 5.5),
+      GlyphVertex(19, 12, 0.4),
+      GlyphVertex(12.5, 18.5),
+    ], role: GlyphRole.line),
+  ], matchTextDirection: true);
+
   static const chevronBack = Glyphs.chevronBack;
 
   static const chevronForward = Glyphs.chevronForward;
@@ -192,8 +215,6 @@ abstract final class AppGlyphs {
   ]);
 
   static const picker = Glyphs.picker;
-
-  static const caretDown = Glyphs.caretDown;
 
   static const arrowUp = Glyph([
     GlyphPolyline([
@@ -421,22 +442,20 @@ abstract final class AppGlyphs {
 
   static const close = Glyphs.close;
 
-  static const clearField = Glyphs.clearField;
-
   static const check = Glyphs.check;
 
-  static const checkDouble = Glyph([
+  static const apply = Glyph([
+    GlyphPath('M8.6 6A7.6 7.6 0 1 1 8.6 18', role: GlyphRole.line),
     GlyphPolyline([
-      GlyphVertex(2.9, 12.5),
-      GlyphVertex(6.7, 16.3),
-      GlyphVertex(14.45, 7.9),
+      GlyphVertex(2.6, 12),
+      GlyphVertex(14.4, 12),
     ], role: GlyphRole.line),
     GlyphPolyline([
-      GlyphVertex(11.8, 16.3),
-      GlyphVertex(13.2, 17.7),
-      GlyphVertex(20.95, 9.3),
+      GlyphVertex(10.8, 8.4),
+      GlyphVertex(14.4, 12, 0.4),
+      GlyphVertex(10.8, 15.6),
     ], role: GlyphRole.line),
-  ]);
+  ], matchTextDirection: true);
 
   static const checkCircle = Glyph([
     GlyphCircle(12, 12, 8.8),
@@ -495,9 +514,13 @@ abstract final class AppGlyphs {
     GlyphCircle(16.6, 12, 1.4, role: GlyphRole.detail, solid: true),
   ]);
 
-  static const dragHandle = Glyphs.dragHandle;
-
   static const sort = Glyphs.sort;
+  static const sortDone = Glyph([
+    GlyphPath(
+      'M4 7H20 M4 12H13 M4 17H9 M12.5 16L15.5 19L21 12.5',
+      role: GlyphRole.line,
+    ),
+  ], matchTextDirection: true);
 
   static const filter = Glyph([
     GlyphPolyline([
@@ -720,6 +743,15 @@ abstract final class AppGlyphs {
 
   static const search = Glyphs.search;
 
+  static const lookup = Glyph([
+    GlyphCircle(10.3, 10.3, 6.9),
+    GlyphPath('M6.9 10.3 A3.4 3.4 0 0 1 10.3 6.9', role: GlyphRole.detail),
+    GlyphPolyline([
+      GlyphVertex(15.18, 15.18),
+      GlyphVertex(20.6, 20.6),
+    ], role: GlyphRole.line),
+  ]);
+
   static const matchCase = Glyph([
     GlyphPolyline([
       GlyphVertex(2.4, 18.5),
@@ -776,10 +808,12 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.detail),
   ]);
 
+  static const _cloud = GlyphPath(
+    'M7 19.4A4.2 4.2 0 0 1 5.06 11.47A6 6 0 1 1 16.95 9.83A4.8 4.8 0 0 1 16.4 19.4Z',
+  );
+
   static const cloudDownload = Glyph([
-    GlyphPath(
-      'M7 19.4A4.2 4.2 0 0 1 5.06 11.47A6 6 0 1 1 16.95 9.83A4.8 4.8 0 0 1 16.4 19.4Z',
-    ),
+    _cloud,
     GlyphPolyline([
       GlyphVertex(12, 8.4),
       GlyphVertex(12, 16),
@@ -791,27 +825,50 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.detail),
   ]);
 
-  static const cloudSync = Glyph([
-    GlyphPath(
-      'M7 19.4A4.2 4.2 0 0 1 5.06 11.47A6 6 0 1 1 16.95 9.83A4.8 4.8 0 0 1 16.4 19.4Z',
-    ),
-    GlyphArc(
-      11,
-      13.2,
-      3,
-      math.pi * 0.1944,
-      math.pi * 1.5,
-      role: GlyphRole.detail,
-    ),
+  static const cloudUpload = Glyph([
+    _cloud,
     GlyphPolyline([
-      GlyphVertex(12.72, 10.74),
-      GlyphVertex(13.46, 11.26),
+      GlyphVertex(12, 16),
+      GlyphVertex(12, 8.4),
     ], role: GlyphRole.detail),
     GlyphPolyline([
-      GlyphVertex(13.01, 8.7),
-      GlyphVertex(13.46, 11.26, 0.4),
-      GlyphVertex(10.9, 11.71),
+      GlyphVertex(9, 11.4),
+      GlyphVertex(12, 8.4, 0.4),
+      GlyphVertex(15, 11.4),
     ], role: GlyphRole.detail),
+  ]);
+
+  static const cloudCheck = Glyph([
+    _cloud,
+    GlyphPolyline([
+      GlyphVertex(8.4, 12.8),
+      GlyphVertex(10.9, 15.3),
+      GlyphVertex(15.6, 10.2),
+    ], role: GlyphRole.detail),
+  ]);
+
+  static const cloudError = Glyph([
+    _cloud,
+    GlyphPolyline([
+      GlyphVertex(12, 8.2),
+      GlyphVertex(12, 12.6),
+    ], role: GlyphRole.detail),
+    GlyphCircle(12, 16, 1.4, role: GlyphRole.detail, solid: true),
+  ]);
+
+  static const backupRestore = Glyph([
+    GlyphCircle(12, 12, 5.4),
+    GlyphPolyline([
+      GlyphVertex(12, 9.3),
+      GlyphVertex(12, 12),
+      GlyphVertex(14.2, 13.3),
+    ], role: GlyphRole.detail),
+    GlyphPath('M3.54 8.92A9 9 0 1 1 5.11 17.79', role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(6.18, 7.11),
+      GlyphVertex(3.54, 8.92),
+      GlyphVertex(2.69, 5.84),
+    ], role: GlyphRole.line),
   ]);
 
   static const link = Glyph([
@@ -900,6 +957,19 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
+  static const terminal = Glyph([
+    GlyphBox(3, 4.6, 21, 19.4, 2.8),
+    GlyphPolyline([
+      GlyphVertex(7.2, 9),
+      GlyphVertex(10.2, 12, 0.5),
+      GlyphVertex(7.2, 15),
+    ], role: GlyphRole.detail),
+    GlyphPolyline([
+      GlyphVertex(12.8, 15),
+      GlyphVertex(16.8, 15),
+    ], role: GlyphRole.detail),
+  ]);
+
   static const settings = Glyph([
     GlyphPolyline([
       GlyphVertex(9.87, 5.44, 0.6),
@@ -960,16 +1030,6 @@ abstract final class AppGlyphs {
     GlyphCircle(15.5, 18.5, 2.5),
   ]);
 
-  static const wrench = Glyph([
-    GlyphPath(
-      'M3.58 17.59L10.1 11.07A1.2 1.2 0 0 0 10.41 9.89'
-      'A5.4 5.4 0 0 1 16.36 3.05A0.9 0.9 0 0 1 16.87 4.58L14.04 7.41'
-      'A1.8 1.8 0 0 0 16.59 9.96L19.42 7.13A0.9 0.9 0 0 1 20.95 7.64'
-      'A5.4 5.4 0 0 1 14.11 13.59A1.2 1.2 0 0 0 12.93 13.9L6.41 20.42'
-      'A2 2 0 0 1 3.58 17.59Z',
-    ),
-  ]);
-
   static const toggle = Glyph([
     GlyphBox(2.9, 6.5, 21.1, 17.5, 5.5),
     GlyphCircle(8.4, 12, 2.8, role: GlyphRole.detail, solid: true),
@@ -1016,13 +1076,6 @@ abstract final class AppGlyphs {
       GlyphVertex(17.19, 15.91),
       GlyphVertex(15.07, 18.04),
     ], role: GlyphRole.line),
-  ]);
-
-  static const password = Glyph([
-    GlyphBox(2.9, 6, 21.1, 18, 3),
-    GlyphCircle(7.4, 12, 1.4, role: GlyphRole.detail, solid: true),
-    GlyphCircle(12, 12, 1.4, role: GlyphRole.detail, solid: true),
-    GlyphCircle(16.6, 12, 1.4, role: GlyphRole.detail, solid: true),
   ]);
 
   static const account = Glyph([
@@ -1094,21 +1147,6 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
-  static const star = Glyph([
-    GlyphPolyline([
-      GlyphVertex(12, 3.2, 1.2),
-      GlyphVertex(14.41, 9.48, 0.6),
-      GlyphVertex(21.13, 9.83, 1.2),
-      GlyphVertex(15.9, 14.07, 0.6),
-      GlyphVertex(17.64, 20.57, 1.2),
-      GlyphVertex(12, 16.9, 0.6),
-      GlyphVertex(6.36, 20.57, 1.2),
-      GlyphVertex(8.1, 14.07, 0.6),
-      GlyphVertex(2.87, 9.83, 1.2),
-      GlyphVertex(9.59, 9.48, 0.6),
-    ], closed: true),
-  ]);
-
   static const puzzle = Glyph([
     GlyphPath(
       'M3 10A2.2 2.2 0 0 1 5.2 7.8H7.94A2.6 2.6 0 1 1 11.26 7.8H14'
@@ -1133,22 +1171,46 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
-  static const layers = Glyph([
+  static const resourceBox = Glyph([
+    GlyphPolyline(
+      [
+        GlyphVertex(4, 11, 1),
+        GlyphVertex(20, 11, 1),
+        GlyphVertex(20, 19, 2.5),
+        GlyphVertex(4, 19, 2.5),
+      ],
+      closed: true,
+      role: GlyphRole.line,
+    ),
     GlyphPolyline([
-      GlyphVertex(12, 3, 1.5),
-      GlyphVertex(20.8, 7.6, 1.2),
-      GlyphVertex(12, 12.2, 1.5),
-      GlyphVertex(3.2, 7.6, 1.2),
-    ], closed: true),
-    GlyphPolyline([
-      GlyphVertex(3.2, 12),
-      GlyphVertex(12, 16.6, 1.5),
-      GlyphVertex(20.8, 12),
+      GlyphVertex(6.5, 11),
+      GlyphVertex(6.5, 8, 1),
+      GlyphVertex(11, 8, 1),
+      GlyphVertex(11, 11),
     ], role: GlyphRole.line),
     GlyphPolyline([
-      GlyphVertex(3.2, 16.4),
-      GlyphVertex(12, 21, 1.5),
-      GlyphVertex(20.8, 16.4),
+      GlyphVertex(13, 11),
+      GlyphVertex(13, 5, 1),
+      GlyphVertex(17.5, 5, 1),
+      GlyphVertex(17.5, 11),
+    ], role: GlyphRole.line),
+  ]);
+
+  static const layers = Glyph([
+    GlyphPolyline(
+      [
+        GlyphVertex(12, 5, 1),
+        GlyphVertex(20, 9, 1),
+        GlyphVertex(12, 13, 1),
+        GlyphVertex(4, 9, 1),
+      ],
+      closed: true,
+      role: GlyphRole.line,
+    ),
+    GlyphPolyline([
+      GlyphVertex(4, 15),
+      GlyphVertex(12, 19, 1),
+      GlyphVertex(20, 15),
     ], role: GlyphRole.line),
   ]);
 
@@ -1282,21 +1344,6 @@ abstract final class AppGlyphs {
       GlyphVertex(4.4, 16),
       GlyphVertex(7.6, 16),
     ], role: GlyphRole.line),
-  ]);
-
-  static const blur = Glyph([
-    GlyphCircle(9.4, 9.4, 1.6, role: GlyphRole.line, solid: true),
-    GlyphCircle(14.6, 9.4, 1.6, role: GlyphRole.line, solid: true),
-    GlyphCircle(9.4, 14.6, 1.6, role: GlyphRole.line, solid: true),
-    GlyphCircle(14.6, 14.6, 1.6, role: GlyphRole.line, solid: true),
-    GlyphCircle(9.4, 4.2, 1.1, role: GlyphRole.line, solid: true),
-    GlyphCircle(14.6, 4.2, 1.1, role: GlyphRole.line, solid: true),
-    GlyphCircle(4.2, 9.4, 1.1, role: GlyphRole.line, solid: true),
-    GlyphCircle(19.8, 9.4, 1.1, role: GlyphRole.line, solid: true),
-    GlyphCircle(4.2, 14.6, 1.1, role: GlyphRole.line, solid: true),
-    GlyphCircle(19.8, 14.6, 1.1, role: GlyphRole.line, solid: true),
-    GlyphCircle(9.4, 19.8, 1.1, role: GlyphRole.line, solid: true),
-    GlyphCircle(14.6, 19.8, 1.1, role: GlyphRole.line, solid: true),
   ]);
 
   static const liquidGlass = Glyph([
@@ -1449,7 +1496,7 @@ abstract final class AppGlyphs {
     ),
   ]);
 
-  static const torch = Glyph([
+  static const _torchBody = [
     GlyphPolyline([
       GlyphVertex(2.24, 17.66, 1.8),
       GlyphVertex(6.34, 21.76, 1.8),
@@ -1461,6 +1508,10 @@ abstract final class AppGlyphs {
       GlyphVertex(8.82, 11.08, 1.2),
     ], closed: true),
     GlyphCircle(8.68, 15.32, 1.1, role: GlyphRole.detail, solid: true),
+  ];
+
+  static const torch = Glyph([
+    ..._torchBody,
     GlyphPolyline([
       GlyphVertex(13.27, 5.64),
       GlyphVertex(15.25, 3.66),
@@ -1475,32 +1526,10 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
-  static const torchOff = Glyph([
-    GlyphPolyline([
-      GlyphVertex(2.24, 17.66, 1.8),
-      GlyphVertex(6.34, 21.76, 1.8),
-      GlyphVertex(12.92, 15.18, 1.2),
-      GlyphVertex(15.61, 14.76, 0.8),
-      GlyphVertex(16.74, 13.63, 1.2),
-      GlyphVertex(10.37, 7.26, 1.2),
-      GlyphVertex(9.24, 8.39, 0.8),
-      GlyphVertex(8.82, 11.08, 1.2),
-    ], closed: true),
-    GlyphCircle(8.68, 15.32, 1.1, role: GlyphRole.detail, solid: true),
-  ]);
+  static const torchOff = Glyph(_torchBody);
 
   static const torchAuto = Glyph([
-    GlyphPolyline([
-      GlyphVertex(2.24, 17.66, 1.8),
-      GlyphVertex(6.34, 21.76, 1.8),
-      GlyphVertex(12.92, 15.18, 1.2),
-      GlyphVertex(15.61, 14.76, 0.8),
-      GlyphVertex(16.74, 13.63, 1.2),
-      GlyphVertex(10.37, 7.26, 1.2),
-      GlyphVertex(9.24, 8.39, 0.8),
-      GlyphVertex(8.82, 11.08, 1.2),
-    ], closed: true),
-    GlyphCircle(8.68, 15.32, 1.1, role: GlyphRole.detail, solid: true),
+    ..._torchBody,
     GlyphPolyline([
       GlyphVertex(16.3, 8),
       GlyphVertex(18.7, 2.9, 0.4),
@@ -1528,6 +1557,36 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.detail),
   ]);
 
+  static const _tunPort = [
+    GlyphPath(
+      'M20 8.8V7.8Q20 2.8 15 2.8H7.8Q2.8 2.8 2.8 7.8V15Q2.8 20 7.8 20H9.2',
+    ),
+    GlyphPath(
+      'M7 12.3Q6.5 12.3 6.5 11.8V9.4Q6.5 8.9 7 8.9H8.1Q8.3 8.9 8.3 8.7V7.2'
+      'Q8.3 6.7 8.8 6.7H11.2Q11.7 6.7 11.7 7.2V8.7Q11.7 8.9 11.9 8.9H13'
+      'Q13.5 8.9 13.5 9.4V11.8Q13.5 12.3 13 12.3Z',
+      role: GlyphRole.detail,
+      solid: true,
+    ),
+  ];
+
+  static const tun = Glyph([
+    ..._tunPort,
+    GlyphPath(
+      'M19.47 13.83Q19.6 13.3 19.23 13.71L15.17 18.24Q14.8 18.65 15.35 18.65'
+      'H17.65Q17.85 18.65 17.8 18.84L17.13 21.57Q17 22.1 17.37 21.69'
+      'L21.43 17.16Q21.8 16.75 21.25 16.75H18.95Q18.75 16.75 18.8 16.56Z',
+      role: GlyphRole.line,
+      solid: true,
+    ),
+  ]);
+
+  static const tunFailed = Glyph([
+    ..._tunPort,
+    GlyphPath('M18.8 13.4V17.2', role: GlyphRole.line),
+    GlyphCircle(18.8, 20.7, 1.15, role: GlyphRole.line, solid: true),
+  ]);
+
   static const status = Glyph([
     GlyphBox(3, 4.2, 21, 19.8, 4.5),
     GlyphPolyline([
@@ -1537,22 +1596,6 @@ abstract final class AppGlyphs {
       GlyphVertex(13.4, 16.4, 0.5),
       GlyphVertex(15, 12.3, 0.5),
       GlyphVertex(17.6, 12.3),
-    ], role: GlyphRole.detail),
-  ]);
-
-  static const verified = Glyph([
-    GlyphPolyline([
-      GlyphVertex(12, 2.9, 1.5),
-      GlyphVertex(19.6, 5.5, 2),
-      GlyphVertex(19.6, 12.5, 5),
-      GlyphVertex(12, 21.1, 2.5),
-      GlyphVertex(4.4, 12.5, 5),
-      GlyphVertex(4.4, 5.5, 2),
-    ], closed: true),
-    GlyphPolyline([
-      GlyphVertex(8.7, 11.8),
-      GlyphVertex(11, 14.1),
-      GlyphVertex(15.3, 9.6),
     ], role: GlyphRole.detail),
   ]);
 
@@ -1827,6 +1870,43 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
+  static const onDemand = Glyph([
+    GlyphPath('M3.32 8.16 A13.5 13.5 0 0 1 20.68 8.16', role: GlyphRole.line),
+    GlyphPath('M6.54 11.99 A8.5 8.5 0 0 1 17.46 11.99', role: GlyphRole.line),
+    GlyphPath(
+      'M9.2 15.1Q9.2 14.1 10.07 14.59L15.33 17.51Q16.2 18 15.33 18.49L10.07 21.41Q9.2 21.9 9.2 20.9Z',
+      role: GlyphRole.line,
+      solid: true,
+    ),
+  ]);
+
+  static const onDemandPaused = Glyph([
+    GlyphPath('M3.32 8.16 A13.5 13.5 0 0 1 20.68 8.16', role: GlyphRole.line),
+    GlyphPath('M6.54 11.99 A8.5 8.5 0 0 1 17.46 11.99', role: GlyphRole.line),
+    GlyphPath(
+      'M8.7 15.7A1.1 1.1 0 0 1 9.8 14.6H9.9A1.1 1.1 0 0 1 11 15.7V20.3A1.1 1.1 0 0 1 9.9 21.4H9.8A1.1 1.1 0 0 1 8.7 20.3Z',
+      role: GlyphRole.line,
+      solid: true,
+    ),
+    GlyphPath(
+      'M13 15.7A1.1 1.1 0 0 1 14.1 14.6H14.2A1.1 1.1 0 0 1 15.3 15.7V20.3A1.1 1.1 0 0 1 14.2 21.4H14.1A1.1 1.1 0 0 1 13 20.3Z',
+      role: GlyphRole.line,
+      solid: true,
+    ),
+  ]);
+
+  static const cellular = Glyph([
+    GlyphBox(3, 15, 6, 20.5, 1.1),
+    GlyphBox(8, 11.4, 11, 20.5, 1.1),
+    GlyphBox(13, 7.6, 16, 20.5, 1.1),
+    GlyphBox(18, 3.6, 21, 20.5, 1.1),
+  ]);
+
+  static const ethernet = Glyph([
+    GlyphBox(3.5, 3.5, 20.5, 20.5, 4.5),
+    GlyphPath('M8 16V10.5H10V8H14V10.5H16V16Z', role: GlyphRole.detail),
+  ]);
+
   static const gavel = Glyph([
     GlyphPolyline([
       GlyphVertex(14.93, 7.15, 1.5),
@@ -1860,6 +1940,17 @@ abstract final class AppGlyphs {
       GlyphVertex(10.5, 19),
       GlyphVertex(20.5, 19),
     ], role: GlyphRole.line),
+  ]);
+
+  static const navigationBar = Glyph([
+    GlyphBox(3, 4.5, 21, 19.5, 3.5),
+    GlyphPolyline([
+      GlyphVertex(3, 14),
+      GlyphVertex(21, 14),
+    ], role: GlyphRole.detail),
+    GlyphCircle(7.5, 16.8, 1, role: GlyphRole.detail, solid: true),
+    GlyphCircle(12, 16.8, 1, role: GlyphRole.detail, solid: true),
+    GlyphCircle(16.5, 16.8, 1, role: GlyphRole.detail, solid: true),
   ]);
 
   static const iconTile = Glyph([
@@ -1930,6 +2021,4 @@ abstract final class AppGlyphs {
       1.2,
     );
   }
-
-  static Glyph backFor(TargetPlatform platform) => Glyphs.backFor(platform);
 }

@@ -18,6 +18,14 @@ class _InboxPageState extends State<InboxPage> {
   @override void dispose() { _box?.act('taildrop.unsubscribe'); super.dispose(); }
   @override Widget build(BuildContext context) {
     final box = context.watchBox(BoxAspect.transfers);
+    final tools = context.watchBox(BoxAspect.tools).toolState;
+    if (tools['tailscaleUpdated'] == true && !rows(tools['tailscale']).any((endpoint) =>
+        endpoint['endpointTag'] == widget.endpoint && endpoint['backendState'] == 'Running' && endpoint['canShareFiles'] == true)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) context.safeNestedPop();
+      });
+      return const SizedBox.shrink();
+    }
     final state = box.inbox;
     return BoxPage(title: 'Received files', children: [
       if (rows(state['files']).isEmpty && rows(state['receiving']).isEmpty) const EmptyState('No received files'),
@@ -69,7 +77,7 @@ class _SharePageState extends State<SharePage> {
   @override void dispose() { if (!_sent) _box?.act('share.discard', {'token': widget.token}); super.dispose(); }
   @override Widget build(BuildContext context) {
     final box = context.watchBox(BoxAspect.tools);
-    final endpoints = rows(box.toolState['tailscale']).where((e) => e['canShareFiles'] == true).toList();
+    final endpoints = rows(box.toolState['tailscale']).where((e) => e['backendState'] == 'Running' && e['canShareFiles'] == true).toList();
     return BoxDataSubscription(data: BoxData.tools, child: BoxPage(title: 'Send with Taildrop', loading: _sending, children: [
       if (!box.running) EmptyState('Service not started', action: FilledButton(
         onPressed: () => box.act('service.start'), child: Text(context.tr('Start')))),

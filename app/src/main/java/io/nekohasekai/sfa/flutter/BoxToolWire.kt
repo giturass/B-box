@@ -81,7 +81,13 @@ internal fun io.nekohasekai.libbox.VPNBrowserRequest.toWire(): Map<String, Any?>
 
 internal fun io.nekohasekai.libbox.VPNAuthChallenge.toWire(): Map<String, Any?> = mapOf(
     "target" to target.toWire(), "username" to username, "banner" to banner, "message" to message, "error" to error,
-    "deadline" to deadline, "openURL" to openURL,
+    "deadline" to deadline,
+    "links" to if (hasLinks) mapOf(
+        "urls" to links.urls.map { link ->
+            mapOf("url" to link.url, "local" to link.local, "code" to link.code, "deadline" to link.deadline)
+        },
+        "canRequestDeviceCode" to links.canRequestDeviceCode,
+    ) else null,
     "form" to if (hasForm) mapOf("fields" to form.fields.map { field -> mapOf(
         "submissionKey" to field.submissionKey, "name" to field.name, "label" to field.label, "kind" to field.kind,
         "value" to field.value, "options" to field.options.map { mapOf("value" to it.value, "label" to it.label) },

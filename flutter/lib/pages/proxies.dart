@@ -131,7 +131,7 @@ class _ProxiesPageState extends State<ProxiesPage> {
         PopupMenuItem(section: const PopupMenuSection(), glyph: AppGlyphs.edit, label: this.context.tr('Edit'), onPressed: edit),
         PopupMenuItem(glyph: AppGlyphs.upload, label: this.context.tr('Share'),
           onPressed: () => _share([tag], profileId: profileId, session: session, showQr: true)),
-        PopupMenuItem(glyph: AppGlyphs.checkDouble, label: this.context.tr('Select multiple'), onPressed: () => _pick(tag)),
+        PopupMenuItem(glyph: AppGlyphs.selectAll, label: this.context.tr('Select multiple'), onPressed: () => _pick(tag)),
         PopupMenuItem(danger: true, glyph: AppGlyphs.delete, label: this.context.tr('Delete'), onPressed: () => _remove([tag])),
       ],
     );

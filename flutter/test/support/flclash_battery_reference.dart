@@ -58,42 +58,41 @@ class _FlClashBatteryOptimizationItemState
     required VoidCallback onPressed,
   }) {
     final appLocalizations = context.appLocalizations;
-    return MinFilledButtonTheme(
-      child: ElasticButton(
-        child: FilledButton(
-          style: ButtonStyle.from(
-            backgroundColor: authorized
-                ? null
-                : context.colorScheme.errorContainer,
-            foregroundColor: authorized
-                ? null
-                : context.colorScheme.onErrorContainer,
-            padding: const EdgeInsets.symmetric(
-              horizontal: _authorizeButtonPadding,
-            ),
-            minimumSize: const Size(_minAuthorizeButtonWidth, 40),
+    return ElasticButton(
+      child: FilledButton(
+        style: ButtonStyle.from(
+          tapTargetSize: TapTargetSize.shrinkWrap,
+          backgroundColor: authorized
+              ? null
+              : context.colorScheme.errorContainer,
+          foregroundColor: authorized
+              ? null
+              : context.colorScheme.onErrorContainer,
+          padding: const EdgeInsets.symmetric(
+            horizontal: _authorizeButtonPadding,
           ),
-          onPressed: onPressed,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              ExcludeSemantics(
-                child: Opacity(
-                  opacity: 0,
-                  child: Text(
-                    authorized
-                        ? appLocalizations.tapToAuthorize
-                        : appLocalizations.authorized,
-                  ),
+          minimumSize: const Size(_minAuthorizeButtonWidth, 40),
+        ),
+        onPressed: onPressed,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            ExcludeSemantics(
+              child: Opacity(
+                opacity: 0,
+                child: Text(
+                  authorized
+                      ? appLocalizations.tapToAuthorize
+                      : appLocalizations.authorized,
                 ),
               ),
-              Text(
-                authorized
-                    ? appLocalizations.authorized
-                    : appLocalizations.tapToAuthorize,
-              ),
-            ],
-          ),
+            ),
+            Text(
+              authorized
+                  ? appLocalizations.authorized
+                  : appLocalizations.tapToAuthorize,
+            ),
+          ],
         ),
       ),
     );

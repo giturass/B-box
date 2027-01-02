@@ -76,12 +76,109 @@ void main() {
       {'target': opaqueTarget, 'values': <String, String>{}});
   });
 
-  testWidgets('dismissal cancels only the full current challenge target', (tester) async {
+  testWidgets('dismissal leaves the VPN challenge available', (tester) async {
     await mount(tester, const AuthenticationPage(challenge: {'target': target, 'form': {'fields': []}}));
     Navigator.pop(tester.element(find.byType(AuthenticationPage)));
     await tester.pumpAndSettle();
-    expect(calls.singleWhere((call) => call.$1 == 'tools.vpn.cancel').$2, {'target': target});
+    expect(calls.where((call) => call.$1 == 'tools.vpn.cancel'), isEmpty);
     expect(calls.where((call) => call.$1 == 'tools.vpn.submit'), isEmpty);
+  });
+
+  testWidgets('VPN links expire individually and device-code requests use the current identity', (tester) async {
+    await mount(tester, const EndpointPage(kind: 'vpn', tag: 'work-vpn'), tools: {
+      'vpn': [
+        {'endpointTag': 'work-vpn', 'endpointType': 'openconnect', 'protocolName': 'OpenConnect',
+          'stateText': 'Signing in', 'authChallenge': {
+            'target': target, 'links': {
+              'urls': [
+                {'url': 'https://login.test/old', 'deadline': 1, 'code': 'OLD'},
+                {'url': 'https://login.test/new', 'code': 'CODE-42'},
+              ],
+              'canRequestDeviceCode': true,
+            },
+          },
+        },
+      ],
+    });
+    expect(find.text('Expired'), findsOneWidget);
+    expect(find.text('OLD'), findsNothing);
+    expect(find.text('CODE-42'), findsOneWidget);
+    expect(tester.widget<QrCodeView>(find.byType(QrCodeView)).data, 'https://login.test/new');
+    await tester.tap(find.text('Open verification page'));
+    await tester.pumpAndSettle();
+    expect(calls.singleWhere((call) => call.$1 == 'url.open').$2, {'url': 'https://login.test/new'});
+    await tester.ensureVisible(find.text('Request device code'));
+    await tester.tap(find.text('Request device code'));
+    await tester.pumpAndSettle();
+    expect(calls.singleWhere((call) => call.$1 == 'tools.vpn.requestDeviceCode').$2, {'target': target});
+  });
+
+  testWidgets('remote local-only login links cannot launch on this device', (tester) async {
+    await mount(tester, const BoxPage(title: 'VPN', children: [
+      AuthURL(url: 'https://login.test/local', local: true),
+    ]));
+    events.add({'type': 'dashboard', 'value': {'remote': 'Office', 'remoteId': 9, 'remoteConnected': true}});
+    await tester.pumpAndSettle();
+    expect(find.text('Local sign-in link'), findsOneWidget);
+    expect(find.text('Open sign-in page'), findsNothing);
+    expect(find.byType(QrCodeView), findsNothing);
+    expect(calls.where((call) => call.$1 == 'url.open'), isEmpty);
+  });
+
+  testWidgets('NetBird scopes watches and network changes to one endpoint, owner and token', (tester) async {
+    const status = {'endpointType': 'netbird', 'endpointTag': 'office', 'protocolName': 'NetBird', 'stateText': 'Connected'};
+    await mount(tester, const EndpointPage(kind: 'vpn', tag: 'office', endpointType: 'netbird', session: 0), tools: {
+      'vpn': [status],
+    });
+    final watch = calls.singleWhere((call) => call.$1 == 'netbird.watch').$2;
+    expect(watch['remoteId'], 0);
+    expect(watch['endpoint'], 'office');
+    final detail = {
+      ...watch, 'token': 7, 'status': status,
+      'localPeer': {'publicKey': 'self', 'name': 'android', 'addresses': ['100.64.0.2']},
+      'networks': [{'id': 'office-net', 'routes': ['192.0.2.0/24'], 'enabled': false}],
+      'exitNodes': ['wan'], 'exitNode': {'mode': 'default'},
+      'peers': [{'publicKey': 'peer', 'name': 'laptop', 'connection': 'connected', 'addresses': ['100.64.0.1']}],
+    };
+    events.add({'type': 'netbird', 'value': {...detail, 'owner': -1}});
+    await tester.pumpAndSettle();
+    expect(find.text('office-net'), findsNothing);
+    events.add({'type': 'netbird', 'value': detail});
+    await tester.pumpAndSettle();
+    expect(find.text('Exit node'), findsOneWidget);
+    expect(find.text('laptop'), findsOneWidget);
+    await tester.tap(find.text('office-net'));
+    await tester.pumpAndSettle();
+    expect(calls.singleWhere((call) => call.$1 == 'netbird.network').$2,
+        {...watch, 'token': 7, 'id': 'office-net', 'enabled': true});
+    events.add({'type': 'dashboard', 'value': {'remote': 'Office', 'remoteId': 9, 'remoteConnected': true}});
+    await tester.pumpAndSettle();
+    expect(find.text('office-net'), findsNothing);
+    expect(calls.singleWhere((call) => call.$1 == 'netbird.unwatch').$2, watch);
+  });
+
+  testWidgets('Tailscale disables peer actions offline and hides the peer when stopped', (tester) async {
+    Json tools(String state, bool online) => {
+      'tailscale': [
+        {'endpointTag': 'mesh', 'backendState': state, 'canShareFiles': true, 'userGroups': [
+          {'peers': [
+            {'id': 'pc', 'online': online, 'canReceiveFiles': true, 'sshHostKeys': ['key'], 'tailscaleIPs': ['100.64.1.2']},
+          ]},
+        ]},
+      ],
+    };
+    await mount(tester, const PeerPage(endpoint: 'mesh', id: 'pc'), tools: tools('Running', true));
+    for (final action in ['Ping', 'SSH', 'Send file']) {
+      expect(find.text(action), findsOneWidget);
+    }
+    events.add({'type': 'tools', 'value': tools('Running', false)});
+    await tester.pumpAndSettle();
+    for (final action in ['Ping', 'SSH', 'Send file']) {
+      expect(find.text(action), findsNothing);
+    }
+    events.add({'type': 'tools', 'value': tools('Stopped', true)});
+    await tester.pumpAndSettle();
+    expect(find.text('Peer disconnected'), findsOneWidget);
   });
 
   testWidgets('static USB/IP endpoint hides device-sharing controls', (tester) async {

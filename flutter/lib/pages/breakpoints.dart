@@ -87,7 +87,7 @@ class _BreakpointsPageState extends State<BreakpointsPage> {
         final config = json(value?['config']), rules = rows(config['rules']), paused = rows(value?['paused']);
         final enabled = config['enabled'] == true, ready = value != null && !_busy;
         return BoxPage(title: 'Breakpoints', loading: _busy, actions: [
-          if (paused.isNotEmpty) IconButtonData(glyph: AppGlyphs.checkDouble, tooltip: context.tr('Release all'),
+          if (paused.isNotEmpty) IconButtonData(glyph: AppGlyphs.apply, tooltip: context.tr('Release all'),
             onPressed: ready ? _releaseAll : null),
           IconButtonData(glyph: AppGlyphs.add, tooltip: context.tr('Add rule'),
             onPressed: ready ? () => _editRule(enabled, rules, null) : null),

@@ -15,6 +15,7 @@ import 'components/navigation_bar.dart';
 // License titles and their files under assets/licenses.
 const _licenses = {
   'FlClash': 'LICENSE',
+  'Dart QR': 'dart_qr-LICENSE',
   'prism_ui': 'LICENSE',
   'prism_ui third-party notices': 'prism_ui-NOTICE',
   'prism_ui shapes / material_new_shapes': 'prism_shapes-LICENSE',
@@ -268,6 +269,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override Widget build(BuildContext context) {
     final mobile = context.isMobileView;
     final floating = context.box.preferences['floatingNavigation'] != false;
+    final destinations = [
+      for (final item in _items)
+        NavigationDestination(glyph: item.$2, label: context.tr(item.$1)),
+    ];
     final content = PageSwitcher(
       index: _index,
       animation: tabAnimationOf(context.box.preferences),
@@ -285,9 +290,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             expanded: _sidebarExpanded,
             onToggle: () => setState(() => _sidebarExpanded = !_sidebarExpanded),
             onSelected: (index) => setState(() => _index = index),
-            destinations: [for (final item in _items) SidebarDestination(
-              glyph: item.$2, label: context.tr(item.$1),
-            )],
+            destinations: destinations,
           ),
           Expanded(child: Stack(children: [
             Positioned.fill(child: BottomInsetScope(
@@ -299,7 +302,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               child: NavigationDock(
                 selectedIndex: _index,
                 onSelected: (index) => setState(() => _index = index),
-                destinations: [for (final item in _items) NavigationDockDestination(glyph: item.$2, label: context.tr(item.$1))],
+                destinations: destinations,
               ),
             ),
           ])),
@@ -307,9 +310,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (mobile && !floating) BoxNavigationBar(
           selectedIndex: _index,
           onDestinationSelected: (index) => setState(() => _index = index),
-          destinations: [for (final (i, item) in _items.indexed)
-            NavigationDestination(icon: AnimatedGlyph(glyph: item.$2, filled: i == _index), label: context.tr(item.$1)),
-          ],
+          destinations: destinations,
         ),
       ]),
     );

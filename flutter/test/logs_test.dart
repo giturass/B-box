@@ -110,6 +110,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('empty logs disable actions, filtered logs only disable export', (tester) async {
+    await mount(tester);
+    PopupMenuItem action(String label) => scaffold(tester).menuItems.singleWhere((item) => item.label == label);
+    expect(scaffold(tester).iconActions.single.onPressed, isNull);
+    expect(action('Pause').onPressed, isNull);
+    expect(action('Clear').onPressed, isNull);
+    await emit(tester, 'Error', [_records.first]);
+    expect(scaffold(tester).iconActions.single.onPressed, isNull);
+    expect(action('Pause').onPressed, isNotNull);
+    expect(action('Clear').onPressed, isNotNull);
+    await choose(tester, 'Pause');
+    await emit(tester, 'Error', []);
+    await choose(tester, 'All');
+    await expectExport(tester, ['Trace']);
+    await choose(tester, 'Resume');
+    expect(scaffold(tester).iconActions.single.onPressed, isNull);
+    expect(action('Pause').onPressed, isNull);
+    expect(action('Clear').onPressed, isNull);
+  });
+
   testWidgets('record filter chips combine with typed search and can be removed', (tester) async {
     await mount(tester);
     await emit(tester, null);
@@ -119,7 +139,7 @@ void main() {
     await expectExport(tester, ['Error']);
     scaffold(tester).searchState!.onSearch('Warn');
     await tester.pumpAndSettle();
-    await expectExport(tester, []);
+    expect(scaffold(tester).iconActions.single.onPressed, isNull);
     scaffold(tester).keywords!.value.single.onDeleted();
     await tester.pumpAndSettle();
     await expectExport(tester, ['Warn']);

@@ -335,7 +335,7 @@ class _RequestComposerPageState extends State<RequestComposerPage> {
         ],
         menuItems: [
           PopupMenuItem(
-            glyph: AppGlyphs.star,
+            glyph: AppGlyphs.listAdd,
             label: context.tr('Load saved request'),
             onPressed: _busy ? null : _loadSavedRequest,
           ),

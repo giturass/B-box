@@ -269,7 +269,7 @@ class ProxyGroupHeader extends StatelessWidget {
         BoxShadow(color: colors.shadow.withValues(alpha: .04 * strength * lift), blurRadius: 3, offset: const Offset(0, 1)),
       ]),
       child: Padding(padding: const EdgeInsets.all(_headerButtonInset), child: SurfaceScope(
-        level: SurfaceLevel.values[level.index - 1], child: Card(enterActionsOnRight: true, enterAnimated: false,
+        level: SurfaceLevel.values[level.index - 1], child: Card(enterActionsOnRight: true,
           radius: radius - _headerButtonInset, onPressed: onToggle,
           child: Padding(padding: const EdgeInsets.all(_headerInset - _headerButtonInset), child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -293,7 +293,7 @@ class ProxyGroupHeader extends StatelessWidget {
                 ElasticPress(child: IconButton(tooltip: context.tr(expanded ? 'Show less' : 'Show more'),
                   onPressed: onToggle, icon: AnimatedRotation(turns: expanded ? .5 : 0,
                     duration: context.motionDuration(const Duration(milliseconds: 200)), curve: Curves.fastOutSlowIn,
-                    child: const GlyphIcon(AppGlyphs.caretDown, fill: 1)))),
+                    child: const GlyphIcon(Glyphs.caretDown, fill: 1)))),
               ])),
             ],
           )),

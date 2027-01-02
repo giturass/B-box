@@ -42,7 +42,7 @@ void main() {
     expect(find.byType(ProxyNodeCard), findsNothing);
     final chevron = find.descendant(of: find.byType(ProxyGroupHeader), matching: find.byWidgetPredicate(
       (widget) => widget is RotationTransition && widget.child is GlyphIcon &&
-          (widget.child as GlyphIcon).glyph == AppGlyphs.caretDown && (widget.child as GlyphIcon).fill == 1));
+          (widget.child as GlyphIcon).glyph == Glyphs.caretDown && (widget.child as GlyphIcon).fill == 1));
     double chevronTurns() => tester.widget<RotationTransition>(chevron).turns.value;
     expect(chevronTurns(), 0);
     await tester.tap(find.byTooltip('Show more'));

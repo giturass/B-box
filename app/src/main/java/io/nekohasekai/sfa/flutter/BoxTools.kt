@@ -5,6 +5,8 @@ import io.nekohasekai.libbox.formatNATFiltering
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import io.nekohasekai.sfa.backend.tools.MaxRuntimeOption
+import io.nekohasekai.sfa.backend.tools.NetBirdTarget
+import io.nekohasekai.sfa.backend.tools.NetBirdViewModel
 import io.nekohasekai.sfa.backend.tools.NetworkQualityViewModel
 import io.nekohasekai.sfa.backend.tools.VPNStatusViewModel
 import io.nekohasekai.sfa.backend.tools.STUNTestViewModel
@@ -12,6 +14,7 @@ import io.nekohasekai.sfa.backend.tools.TaildropFiles
 import io.nekohasekai.sfa.backend.tools.TaildropSendFile
 import io.nekohasekai.sfa.backend.tools.TaildropSendManager
 import io.nekohasekai.sfa.backend.tools.TaildropViewModel
+import io.nekohasekai.sfa.backend.tools.TailscalePeerData
 import io.nekohasekai.sfa.backend.tools.TailscalePingViewModel
 import io.nekohasekai.sfa.backend.tools.TailscaleStatusViewModel
 import io.nekohasekai.sfa.backend.usbip.USBIPStatusViewModel
@@ -39,6 +42,8 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
     private val provider = ViewModelProvider(activity)
     val tailscale = provider[TailscaleStatusViewModel::class.java]
     val vpn = provider[VPNStatusViewModel::class.java]
+    private val netBird = provider[NetBirdViewModel::class.java]
+    private val netBirdTarget = MutableStateFlow<NetBirdTarget?>(null)
     private val usb = provider[USBIPStatusViewModel::class.java]
     private val stun = provider[STUNTestViewModel::class.java]
     private val quality = provider[NetworkQualityViewModel::class.java]
@@ -49,6 +54,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
     private val ssh = BoxSSH(scope, tailscale, emit)
     private val terminalSettings = BoxTerminalSettings(activity)
     private var inboxTag: String? = null
+    private var pingPeer: Pair<String, String>? = null
     private var sessionKey: Long? = null
     private val detailsVisible = MutableStateFlow(false)
     private val outboundsVisible = MutableStateFlow(false)
@@ -76,6 +82,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 if (sessionKey != target || !available) {
                     stun.onVpnDisconnected()
                     quality.onVpnDisconnected()
+                    pingPeer = null
                     ping.stopPing()
                     inbox.cancel()
                     inboxTag = null
@@ -87,9 +94,28 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                     // even when no tool detail page is visible.
                     tailscale.subscribe()
                     vpn.subscribe()
-                    inboxTag?.let { inbox.subscribe(it) }
                 } else {
                     inbox.cancel()
+                }
+            }
+        }
+        jobs += scope.launch {
+            tailscale.uiState.collect { state ->
+                if (!state.hasUpdate) return@collect
+                inboxTag?.let { tag ->
+                    if (state.endpoints.any { it.endpointTag == tag && it.running && it.canShareFiles }) {
+                        inbox.subscribe(tag)
+                    } else {
+                        inboxTag = null
+                        inbox.cancel()
+                    }
+                }
+                pingPeer?.let { (tag, id) ->
+                    val endpoint = state.endpoints.firstOrNull { it.endpointTag == tag }
+                    if (endpoint == null || endpoint.peer(id)?.let(endpoint::canPing) != true) {
+                        pingPeer = null
+                        ping.stopPing()
+                    }
                 }
             }
         }
@@ -113,6 +139,20 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 snapshot(detailed)
             }.distinctUntilChanged().collect { emit("tools", it) }
         }
+        jobs += scope.launch {
+            // Only the open endpoint needs the detailed peer and network stream.
+            combine(availability, netBirdTarget, vpn.uiState) { (connected, remoteId), requested, state ->
+                requested?.takeIf { target ->
+                    connected && target.remoteId == remoteId &&
+                        state.endpoints.any { it.endpointType == "netbird" && it.endpointTag == target.tag }
+                }
+            }.distinctUntilChanged().collect { target ->
+                netBird.cancel()
+                if (target != null) netBird.subscribe(target)
+            }
+        }
+        jobs += scope.launch { netBird.uiState.collect { emit("netbird", it.toWire()) } }
+        jobs += scope.launch { netBird.pingUpdates.collect { emit("netbirdPing", it.toWire()) } }
         jobs += scope.launch { stun.uiState.collect { emit("stun", stunSnapshot()) } }
         jobs += scope.launch { quality.uiState.collect { emit("quality", it.toWire()) } }
         jobs += scope.launch { ping.uiState.collect { emit("ping", it.toWire()) } }
@@ -125,9 +165,10 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
     fun setOutboundsVisible(visible: Boolean) { outboundsVisible.value = visible }
 
     private fun snapshot(detailed: Boolean): Map<String, Any?> = mapOf(
+        "tailscaleUpdated" to tailscale.uiState.value.hasUpdate,
         "tailscale" to tailscale.uiState.value.endpoints.map {
             if (detailed) it.toWire() + mapOf("supportsReauthenticate" to tailscale.uiState.value.supportsReauthenticate) else mapOf(
-                "endpointTag" to it.endpointTag, "stateText" to it.stateText,
+                "endpointTag" to it.endpointTag, "stateText" to it.stateText, "backendState" to it.backendState,
                 "authURL" to it.authURL, "canShareFiles" to it.canShareFiles,
                 "waitingFileCount" to it.waitingFileCount, "receivingFileCount" to it.receivingFileCount,
                 "unreadFileCount" to it.unreadFileCount,
@@ -153,6 +194,8 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
 
     fun synchronizeEvents() {
         emit("tools", snapshot(detailsVisible.value))
+        emit("netbird", netBird.uiState.value.toWire())
+        emit("netbirdPing", netBird.pingUpdates.value.toWire())
         emit("stun", stunSnapshot())
         emit("quality", quality.uiState.value.toWire())
         emit("ping", ping.uiState.value.toWire())
@@ -162,7 +205,20 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
         emit("terminal", ssh.snapshot())
     }
 
+    private fun fileRecipient(tag: String, id: String): TailscalePeerData {
+        val endpoint = tailscale.endpoint(tag)
+        val peer = endpoint.peer(id) ?: error("Peer no longer exists")
+        require(endpoint.canSendFiles(peer)) { "Peer is not available for file transfer" }
+        return peer
+    }
+
+    private fun requireInbox(tag: String) {
+        val endpoint = tailscale.endpoint(tag)
+        check(inboxTag == tag && endpoint.running && endpoint.canShareFiles) { "Taildrop inbox unavailable" }
+    }
+
     suspend fun invoke(method: String, args: Map<String, Any?>): Any? {
+        if (method.startsWith("netbird.")) return invokeNetBird(method, args)
         if (method.startsWith("terminal.")) return terminalSettings.invoke(method, args)
         if (method.startsWith("ssh.")) return ssh.invoke(method, args)
         fun string(key: String): String = args[key] as? String ?: error("Missing argument: " + key)
@@ -249,7 +305,8 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 return jsonObject(JSONObject(raw))
             }
             "tailscale.exit" -> {
-                val endpoint = tailscale.endpoint(string("endpoint")) ?: error("Endpoint no longer exists")
+                val endpoint = tailscale.endpoint(string("endpoint"))
+                check(endpoint.running) { "Tailscale endpoint is not running" }
                 val stableID = string("peer")
                 require(stableID.isEmpty() || endpoint.userGroups.any { group -> group.peers.any { it.stableID == stableID && it.exitNodeOption } }) { "Not an available exit node" }
                 withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.setTailscaleExitNode(endpoint.endpointTag, stableID) } }
@@ -257,27 +314,40 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
             "tailscale.logout" -> withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.tailscaleLogout(string("endpoint")) } }
             "tailscale.reauthenticate" -> withContext(Dispatchers.IO) { CommandTarget.useStandaloneClient { it.tailscaleReauthenticate(string("endpoint")) } }
             "tailscale.ping" -> {
-                val peer = tailscale.peer(string("endpoint"), string("peer")) ?: error("Peer no longer exists")
-                ping.stopPing()
-                ping.startPing(string("endpoint"), peer.tailscaleIPs.firstOrNull() ?: error("Peer has no address"))
+                val endpoint = tailscale.endpoint(string("endpoint"))
+                val peer = endpoint.peer(string("peer")) ?: error("Peer no longer exists")
+                require(endpoint.canPing(peer)) { "Peer is not available for ping" }
+                pingPeer = endpoint.endpointTag to peer.id
+                ping.startPing(endpoint.endpointTag, peer.tailscaleIPs.first())
             }
-            "tailscale.stopPing" -> ping.stopPing()
+            "tailscale.stopPing" -> {
+                pingPeer = null
+                ping.stopPing()
+            }
             "taildrop.subscribe" -> {
-                inboxTag = string("endpoint")
-                inbox.subscribe(inboxTag!!)
-                inbox.markInboxRead(inboxTag!!)
+                val endpoint = tailscale.endpoint(string("endpoint"))
+                check(endpoint.running && endpoint.canShareFiles) { "Taildrop inbox unavailable" }
+                inboxTag = endpoint.endpointTag
+                inbox.subscribe(endpoint.endpointTag)
+                inbox.markInboxRead(endpoint.endpointTag)
             }
             "taildrop.unsubscribe" -> { inboxTag = null; inbox.cancel() }
             "taildrop.delete" -> {
+                requireInbox(string("endpoint"))
                 val name = string("name")
                 require(inbox.uiState.value.files.any { it.name == name }) { "File no longer exists" }
                 inbox.delete(string("endpoint"), name)
             }
-            "taildrop.cancelReceive" -> inbox.cancelReceiving(string("endpoint"), string("sender"), string("name"))
+            "taildrop.cancelReceive" -> {
+                requireInbox(string("endpoint"))
+                inbox.cancelReceiving(string("endpoint"), string("sender"), string("name"))
+            }
             "taildrop.save" -> {
+                requireInbox(string("endpoint"))
                 val name = string("name")
                 require(inbox.uiState.value.files.any { it.name == name }) { "File no longer exists" }
                 val uri = activity.pickDocument(name) ?: return false
+                requireInbox(string("endpoint"))
                 val file = TaildropFiles.materialize(string("endpoint"), name)
                 withContext(Dispatchers.IO) {
                     activity.contentResolver.openOutputStream(uri, "wt")?.use { output -> file.inputStream().use { it.copyTo(output) } }
@@ -288,8 +358,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
             "share.discard" -> activity.discardShare(string("token"))
             "share.send" -> {
                 val endpoint = string("endpoint")
-                val peer = tailscale.peer(endpoint, string("peer")) ?: error("Peer no longer exists")
-                require(peer.canReceiveFiles && peer.online) { "Peer is not available for file transfer" }
+                val peer = fileRecipient(endpoint, string("peer"))
                 val token = string("token")
                 var files = emptyList<TaildropSendFile>()
                 var handedOff = false
@@ -297,6 +366,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                     // Capture inside IO: cancellation can discard withContext's return value.
                     withContext(Dispatchers.IO) { files = activity.openShare(token) }
                     currentCoroutineContext().ensureActive()
+                    check(fileRecipient(endpoint, peer.id).stableID == peer.stableID) { "Taildrop recipient changed" }
                     val id = TaildropSendManager.send(endpoint, peer.stableID, peer.displayName, files)
                     handedOff = id >= 0L
                     if (handedOff) activity.discardShare(token)
@@ -307,14 +377,14 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
             }
             "taildrop.send" -> {
                 val endpoint = string("endpoint")
-                val peer = tailscale.peer(endpoint, string("peer")) ?: error("Peer no longer exists")
-                require(peer.canReceiveFiles) { "This peer cannot receive files" }
+                val peer = fileRecipient(endpoint, string("peer"))
                 val uri = activity.pickDocument() ?: return null
                 var files = emptyList<TaildropSendFile>()
                 var handedOff = false
                 try {
                     withContext(Dispatchers.IO) { files = TaildropSendManager.openURIs(listOf(uri)) }
                     currentCoroutineContext().ensureActive()
+                    check(fileRecipient(endpoint, peer.id).stableID == peer.stableID) { "Taildrop recipient changed" }
                     val id = TaildropSendManager.send(endpoint, peer.stableID, peer.displayName, files)
                     handedOff = id >= 0L
                     return id
@@ -326,7 +396,7 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
             "taildrop.dismissSend" -> TaildropSendManager.dismiss((args["id"] as Number).toLong())
             "tools.vpn.submit" -> {
                 val target = vpnAuthTarget(args["target"])
-                require(vpn.challenge(target) != null) { "Authentication request expired" }
+                require(vpn.challenge(target)?.hasForm == true) { "Authentication request expired" }
                 val values = (args["values"] as? Map<*, *>).orEmpty().entries.associate {
                     (it.key as? String ?: error("Invalid authentication field")) to (it.value as? String ?: error("Invalid authentication value"))
                 }
@@ -337,10 +407,11 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
                 require(vpn.challenge(target)?.hasBrowser == true) { "Authentication request expired" }
                 check(vpn.submitBrowserResponse(target, vpnBrowserResult(args))) { "Browser authentication submission failed" }
             }
-            "tools.vpn.cancel" -> {
+            "tools.vpn.requestDeviceCode" -> {
                 val target = vpnAuthTarget(args["target"])
-                require(vpn.challenge(target) != null) { "Authentication request expired" }
-                check(vpn.cancelChallenge(target)) { "Authentication cancellation failed" }
+                val challenge = vpn.challenge(target)
+                require(challenge != null && challenge.hasLinks && challenge.links.canRequestDeviceCode) { "Device code request expired" }
+                check(vpn.requestDeviceCode(target)) { "Device code request failed" }
             }
             "usb.list" -> return usbController.devices()
             "usb.attach" -> {
@@ -353,10 +424,37 @@ internal class BoxTools(private val activity: BoxHost, private val emit: (String
         return null
     }
 
+    private suspend fun invokeNetBird(method: String, args: Map<String, Any?>) {
+        fun string(key: String) = args[key] as? String ?: error("Missing argument: $key")
+        fun number(key: String) = (args[key] as? Number)?.toLong() ?: error("Missing argument: $key")
+        val target = NetBirdTarget(string("endpoint"), number("remoteId"), number("owner"))
+        when (method) {
+            "netbird.watch" -> {
+                check(target.isCurrent()) { "NetBird endpoint changed" }
+                netBirdTarget.value = target
+            }
+            "netbird.unwatch" -> netBirdTarget.compareAndSet(target, null)
+            "netbird.stopPing" -> netBird.stopPing(target, number("token"), string("peer"))
+            else -> {
+                val token = number("token")
+                check(netBirdTarget.value == target && target.isCurrent()) { "NetBird endpoint changed" }
+                when (method) {
+                    "netbird.login" -> netBird.login(target, token)
+                    "netbird.logout" -> netBird.logout(target, token)
+                    "netbird.exit" -> netBird.setExitNode(target, token, string("mode"), string("id"))
+                    "netbird.network" -> netBird.setNetwork(target, token, string("id"), args["enabled"] as Boolean)
+                    "netbird.ping" -> netBird.startPing(target, token, string("peer"))
+                    else -> throw UnsupportedOperationException("Unknown NetBird command: $method")
+                }
+            }
+        }
+    }
+
     override fun close() {
         jobs.forEach { it.cancel() }
         tailscale.cancel()
         vpn.cancel()
+        netBird.cancel()
         usb.cancel()
         outbounds.disconnect()
         inbox.cancel()

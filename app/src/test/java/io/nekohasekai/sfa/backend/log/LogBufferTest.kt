@@ -24,4 +24,10 @@ class LogBufferTest {
         assertTrue(buffer.snapshot().single().id > snapshot.last().id)
         assertEquals(3, snapshot.size)
     }
+
+    @Test fun indexedColorsDoNotSplitSearchTextOrLeakColorIndices() {
+        val buffer = LogBuffer()
+        buffer.append(listOf(LogEntryData(LogLevel.INFO, "con\u001b[1;38;5;196mnect\u001b[0m to \u001b[38;5;255mhost\u001b[m")))
+        assertEquals("connect to host", buffer.snapshot().single().entry.message)
+    }
 }

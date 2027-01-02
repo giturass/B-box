@@ -376,6 +376,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Retry'), findsOneWidget);
 
+    expect(find.byTooltip('Flash'), findsNothing);
     final scanImage = find.text('Scan from image');
     final noCode = find.text('No QR code found in the image');
     await tester.tap(scanImage);

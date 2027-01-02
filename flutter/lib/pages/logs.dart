@@ -36,7 +36,7 @@ class _LogsPageState extends State<LogsPage> {
   @override void dispose() { _keywords.dispose(); _scroll.dispose(); super.dispose(); }
 
   void _pause() {
-    if (_paused == null) setState(() => _paused = List.of(context.box.logs));
+    if (_paused == null && context.box.logs.isNotEmpty) setState(() => _paused = List.of(context.box.logs));
   }
 
   void _resume() {
@@ -58,18 +58,19 @@ class _LogsPageState extends State<LogsPage> {
   @override Widget build(BuildContext context) {
     final box = context.watchBox(BoxAspect.logs);
     final query = _keywords.queryWith(_query);
-    final logs = _filter(_paused ?? box.logs, query.toLowerCase().trim(), box.defaultLogLevel);
+    final records = _paused ?? box.logs;
+    final logs = _filter(records, query.toLowerCase().trim(), box.defaultLogLevel);
     return BoxDataSubscription(data: BoxData.logs, child: Scaffold(
       title: context.tr('Logs'),
       keywords: _keywords,
       searchState: AppBarSearchState(onSearch: (query) => setState(() => _query = query)),
-      iconActions: [IconButtonData(glyph: AppGlyphs.export, tooltip: context.tr('Export'), onPressed: () => box.act('document.save', {
+      iconActions: [IconButtonData(glyph: AppGlyphs.export, tooltip: context.tr('Export'), onPressed: logs.isEmpty ? null : () => box.act('document.save', {
         'name': 'B-box.log', 'content': logs.map((line) => '${recordTime(line['receivedAt'])} [${line['level']}] ${line['message']}').join('\n'),
       }))],
       menuItems: [
         PopupMenuItem(glyph: _paused == null ? AppGlyphs.playPause(1) : AppGlyphs.playPause(0),
-          label: context.tr(_paused == null ? 'Pause' : 'Resume'), onPressed: _paused == null ? _pause : _resume),
-        PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Clear'), onPressed: () async {
+          label: context.tr(_paused == null ? 'Pause' : 'Resume'), onPressed: records.isEmpty ? null : _paused == null ? _pause : _resume),
+        PopupMenuItem(glyph: AppGlyphs.delete, label: context.tr('Clear'), onPressed: records.isEmpty ? null : () async {
           if (await box.act('logs.clear') && mounted) setState(() => _paused = null);
         }),
         for (final level in ['Default', 'All', 'Trace', 'Debug', 'Info', 'Warn', 'Error', 'Fatal', 'Panic'])

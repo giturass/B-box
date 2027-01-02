@@ -43,6 +43,8 @@ void main() {
       ('logs', {'entries': [], 'defaultLogLevel': 'Warn'}, BoxAspect.logs),
       ('connections', [], BoxAspect.connections),
       ('tools', {'tailscale': []}, BoxAspect.tools),
+      ('netbird', {'token': 3}, BoxAspect.tools),
+      ('netbirdPing', {'token': 3, 'sampleCount': 1}, BoxAspect.diagnostics),
       ('outbounds', [], BoxAspect.diagnostics),
       ('quality', {'phase': 1}, BoxAspect.diagnostics),
       ('stun', {'phase': 1}, BoxAspect.diagnostics),

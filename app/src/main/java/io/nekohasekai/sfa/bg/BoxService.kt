@@ -491,7 +491,14 @@ class BoxService(private val service: Service, private val platformInterface: Pl
         bootAutoStart = intent?.getBooleanExtra(EXTRA_BOOT_AUTO_START, false) == true
         activeService = this
         updateStatus(Status.Starting)
-        notification.show(lastProfileName, R.string.status_starting)
+        try {
+            notification.show(lastProfileName, R.string.status_starting)
+        } catch (e: SecurityException) {
+            startupJob = GlobalScope.launch(Dispatchers.IO) {
+                stopAndAlert(generation, Alert.StartService, e.message, e)
+            }
+            return Service.START_NOT_STICKY
+        }
 
         if (!receiverRegistered) {
             ContextCompat.registerReceiver(

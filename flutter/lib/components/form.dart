@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import '../widgets.dart';
 
@@ -100,7 +101,7 @@ class FormRow extends StatelessWidget {
                     ),
                     child: Container(
                       alignment: Alignment.centerRight,
-                      height: context.listRowHeight,
+                      height: math.max(listRowMinHeight, Card.tapTargetOf(context).height),
                       child: DefaultTextStyle.merge(
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

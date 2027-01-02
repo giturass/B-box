@@ -43,7 +43,7 @@ internal class BoxNodes(
         }
         val nodes = entries.filter { node ->
             val type = node.optString("type")
-            node.optString("tag").isNotBlank() && type !in setOf("selector", "urltest", "direct", "block", "dns", "bridge", "tailscale") &&
+            node.optString("tag").isNotBlank() && type !in setOf("selector", "urltest", "direct", "block", "dns", "bridge", "tailscale", "netbird") &&
                 !type.endsWith("-server")
         }.map { node ->
             val peer = node.optJSONArray("peers")?.optJSONObject(0)

@@ -208,7 +208,10 @@ class TerminalPeerPicker extends StatelessWidget {
       for (final endpoint in rows(box.toolState['tailscale']))
         for (final group in rows(endpoint['userGroups']))
           for (final peer in rows(group['peers']))
-            if ((peer['sshHostKeys'] as List? ?? []).isNotEmpty) {...peer, 'endpoint': endpoint['endpointTag']},
+            if (endpoint['backendState'] == 'Running' && peer['online'] == true &&
+                peer['id'] != json(endpoint['selfPeer'])['id'] &&
+                (peer['tailscaleIPs'] as List? ?? []).isNotEmpty && (peer['sshHostKeys'] as List? ?? []).isNotEmpty)
+              {...peer, 'endpoint': endpoint['endpointTag']},
     ];
     return BoxDataSubscription(data: BoxData.tools, child: BoxPage(title: 'New session', children: [
       if (peers.isEmpty) const EmptyState('No SSH peers'),

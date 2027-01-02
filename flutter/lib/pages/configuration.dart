@@ -264,7 +264,7 @@ enum ProfileConfigSection {
   dns('DNS', AppGlyphs.dns),
   ntp('NTP', AppGlyphs.clock),
   certificate('Certificate', AppGlyphs.certificate),
-  certificateProviders('Certificate providers', AppGlyphs.verified),
+  certificateProviders('Certificate providers', AppGlyphs.certificate),
   httpClients('HTTP clients', AppGlyphs.exchanges),
   networkNamespaces('Network namespaces', AppGlyphs.layers),
   inbounds('Inbounds', AppGlyphs.devices),

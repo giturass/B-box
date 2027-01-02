@@ -8,4 +8,10 @@ extension DelayColorScheme on ColorScheme {
     if (delay < 600) return success;
     return warning;
   }
+
+  Color delayFill(int delay) {
+    if (brightness == Brightness.dark) return delayColor(delay)!.opacity15;
+    if (delay < 0) return errorContainer;
+    return delay < 600 ? successContainer : warningContainer;
+  }
 }

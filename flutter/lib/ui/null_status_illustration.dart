@@ -16,13 +16,13 @@ enum NullStatusIllustration implements Illustration {
   ntp,
   sniffer,
   tun,
-  wifi,
   apps,
   icons,
   fonts,
   permission,
   camera,
   usage,
+  cloud,
   error;
 
   @override
@@ -38,14 +38,14 @@ enum NullStatusIllustration implements Illustration {
     dns => AppGlyphs.dns,
     ntp => AppGlyphs.clock,
     sniffer => AppGlyphs.eye,
-    tun => AppGlyphs.vpn,
-    wifi => AppGlyphs.wifi,
+    tun => AppGlyphs.tun,
     apps => AppGlyphs.appsList,
     icons => AppGlyphs.iconTile,
     fonts => AppGlyphs.font,
     permission => AppGlyphs.lock,
     camera => AppGlyphs.camera,
     usage => AppGlyphs.dataUsage,
+    cloud => AppGlyphs.cloudUpload,
     error => AppGlyphs.error,
   };
 

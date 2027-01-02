@@ -497,26 +497,32 @@ class _RequestsPageState extends State<RequestsPage> {
     ];
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: CollapsibleHeader(
+      child: Semantics(
         key: ValueKey('host-group:${group.host}'),
-        label: group.host == 'Other' ? context.tr('Other') : group.host,
-        count: group.entries.length,
-        trailing: summaryParts.isEmpty
-            ? null
-            : Text(
-                summaryParts.join(' · '),
-                style: group.errorCount > 0
-                    ? AppTextStyle.caption1.of(context, emphasized: true).toTabular.copyWith(color: colors.error)
-                    : null,
-              ),
-        unfold: collapsed ? kAlwaysDismissedAnimation : kAlwaysCompleteAnimation,
-        onToggle: () => setState(() {
-          if (collapsed) {
-            _collapsedHosts.remove(group.host);
-          } else {
-            _collapsedHosts.add(group.host);
-          }
-        }),
+        expanded: !collapsed,
+        child: DecorationListItem(
+          separated: false,
+          title: Text(group.host == 'Other' ? context.tr('Other') : group.host,
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+            Flexible(child: Text(
+              ['${group.entries.length}', ...summaryParts].join(' · '),
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: group.errorCount > 0
+                  ? AppTextStyle.caption1.of(context, emphasized: true).toTabular.copyWith(color: colors.error)
+                  : context.listValueStyle,
+            )),
+            GlyphIcon(collapsed ? Glyphs.chevronForward : Glyphs.chevronDown,
+              size: 20, color: colors.onSurfaceVariant),
+          ]),
+          onPressed: () => setState(() {
+            if (collapsed) {
+              _collapsedHosts.remove(group.host);
+            } else {
+              _collapsedHosts.add(group.host);
+            }
+          }),
+        ),
       ),
     );
   }
@@ -1747,7 +1753,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     ], menuItems: [
       if (capture.replayable) PopupMenuItem(glyph: AppGlyphs.send, label: context.tr('Replay request'),
         onPressed: !_busy && box.running && !box.transitioning ? () => _replay(capture) : null),
-      if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.star, label: context.tr('Save to collection'),
+      if (httpRuleTarget) PopupMenuItem(glyph: AppGlyphs.listAdd, label: context.tr('Save to collection'),
         onPressed: !_busy ? () => _saveToCollection(capture) : null),
       if (capture.streamId.isNotEmpty) PopupMenuItem(glyph: AppGlyphs.arrowUp, label: context.tr('Inject message'),
         onPressed: !_busy && box.running && !box.transitioning && capture.streamActive ? () => openPage(context,

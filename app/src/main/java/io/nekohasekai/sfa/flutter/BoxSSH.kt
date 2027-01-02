@@ -5,6 +5,7 @@ import io.nekohasekai.sfa.database.Settings
 import io.nekohasekai.sfa.terminal.DEFAULT_SSH_TERMINAL_TYPE
 import io.nekohasekai.sfa.terminal.TailscaleSSHPresentedSession
 import io.nekohasekai.sfa.terminal.TailscaleSSHSessionStore
+import io.nekohasekai.sfa.utils.CommandTarget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
@@ -16,6 +17,13 @@ internal class BoxSSH(scope: CoroutineScope, private val tailscale: TailscaleSta
     private val emit: (String, Any?) -> Unit) : Closeable {
     private val store = TailscaleSSHSessionStore
     private val watch = scope.launch {
+        launch {
+            tailscale.uiState.collect { status ->
+                for (session in store.state.value.sessions) {
+                    if (session.presentedSession.isStopped(status)) store.removeSession(session.id)
+                }
+            }
+        }
         store.state.collectLatest { state ->
             emit("terminal", snapshot())
             coroutineScope {
@@ -46,9 +54,9 @@ internal class BoxSSH(scope: CoroutineScope, private val tailscale: TailscaleSta
         when (method) {
             "ssh.snapshot" -> return snapshot()
             "ssh.options", "ssh.start" -> {
-                val endpoint = string("endpoint")
-                val peer = tailscale.peer(endpoint, string("peer")) ?: error("Peer no longer exists")
-                require(peer.sshHostKeys.isNotEmpty()) { "Peer has no authenticated SSH host keys" }
+                val endpoint = tailscale.endpoint(string("endpoint"))
+                val peer = endpoint.peer(string("peer")) ?: error("Peer no longer exists")
+                require(endpoint.canSSH(peer)) { "Peer is not available for SSH" }
                 if (method == "ssh.options") return mapOf(
                     "username" to (Settings.tailscaleSSHRememberedUsernames[peer.stableID] ?: "root"),
                     "terminalType" to (Settings.tailscaleSSHRememberedTerminalTypes[peer.stableID] ?: DEFAULT_SSH_TERMINAL_TYPE),
@@ -64,14 +72,22 @@ internal class BoxSSH(scope: CoroutineScope, private val tailscale: TailscaleSta
                 Settings.tailscaleSSHQuickConnectPeers = Settings.tailscaleSSHQuickConnectPeers.toMutableSet().apply {
                     if (args["remember"] == true) add(peer.stableID) else remove(peer.stableID)
                 }
-                store.addSession(TailscaleSSHPresentedSession(endpoint, peer.hostName, address, username, terminalType, peer.sshHostKeys))
+                store.addSession(TailscaleSSHPresentedSession(
+                    endpoint.endpointTag, peer.hostName, address, username, terminalType, peer.sshHostKeys, CommandTarget.remoteServer?.id,
+                ))
             }
             "ssh.select" -> {
                 val id = string("id")
                 require(store.state.value.sessions.any { it.id == id }) { "Session no longer exists" }
                 store.switchSession(id)
             }
-            "ssh.duplicate" -> store.duplicateCurrentSession()
+            "ssh.duplicate" -> {
+                val session = store.state.value.activeSession?.presentedSession ?: error("Session no longer exists")
+                require(session.remoteId == CommandTarget.remoteServer?.id && tailscale.endpoint(session.endpointTag).running) {
+                    "Tailscale endpoint is not running on this target"
+                }
+                store.duplicateCurrentSession()
+            }
             "ssh.close" -> store.removeSession(string("id"))
             else -> error("Unknown terminal operation")
         }

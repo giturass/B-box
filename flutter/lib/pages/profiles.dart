@@ -258,7 +258,6 @@ class _ProfileSelectorState extends State<_ProfileSelector> with SingleTickerPro
                   child: Card(
                     key: const ValueKey('profile-selector-header'),
                     enterActionsOnRight: true,
-                    enterAnimated: false,
                     radius: radius - _selectorHeaderButtonInset,
                     onPressed: _toggle,
                     child: Padding(
@@ -341,7 +340,7 @@ class _ProfileSelectorState extends State<_ProfileSelector> with SingleTickerPro
                                     turns: _expanded ? .5 : 0,
                                     duration: context.motionDuration(const Duration(milliseconds: 200)),
                                     curve: Curves.fastOutSlowIn,
-                                    child: const GlyphIcon(AppGlyphs.caretDown, fill: 1),
+                                    child: const GlyphIcon(Glyphs.caretDown, fill: 1),
                                   ),
                                 ),
                               ),
@@ -733,10 +732,21 @@ class _ScanPageState extends State<ScanPage> {
     }
   }
 
-  @override Widget build(BuildContext context) => Scaffold(
-    title: context.tr('Scan QR code'),
-    iconActions: [IconButtonData(glyph: AppGlyphs.torch, tooltip: context.tr('Flash'), onPressed: _camera.toggleTorch)],
-    body: Padding(
+  @override Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _camera,
+    builder: (context, camera, body) => Scaffold(
+      title: context.tr('Scan QR code'),
+      iconActions: [
+        if (!_pickingImage && camera.isRunning && camera.torchState != TorchState.unavailable)
+          IconButtonData(
+            glyph: camera.torchState == TorchState.on ? AppGlyphs.torch : AppGlyphs.torchOff,
+            tooltip: context.tr('Flash'),
+            onPressed: _camera.toggleTorch,
+          ),
+      ],
+      body: body!,
+    ),
+    child: Padding(
       padding: EdgeInsets.only(top: context.appBarInset),
       child: Column(children: [
         Expanded(child: MobileScanner(

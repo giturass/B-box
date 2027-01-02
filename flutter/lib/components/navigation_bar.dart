@@ -102,7 +102,7 @@ class _Destination extends StatelessWidget {
                           ? colorScheme.primary
                           : colorScheme.onSurfaceVariant,
                     ),
-                    child: destination.icon,
+                    child: AnimatedGlyph(glyph: destination.glyph, filled: selected),
                   ),
                 ],
               ),

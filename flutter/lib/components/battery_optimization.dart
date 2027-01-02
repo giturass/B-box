@@ -51,28 +51,27 @@ class _BatteryOptimizationItemState extends State<BatteryOptimizationItem>
   }
 
   Widget _authorizeButton(BuildContext context, bool authorized) =>
-      MinFilledButtonTheme(
-        child: ElasticButton(
-          child: FilledButton(
-            style: ButtonStyle.from(
-              backgroundColor: authorized ? null : context.colorScheme.errorContainer,
-              foregroundColor: authorized ? null : context.colorScheme.onErrorContainer,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              minimumSize: const Size(80, 40),
-            ),
-            onPressed: () => context.box.requestIgnoreBatteryOptimization(),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                ExcludeSemantics(
-                  child: Opacity(
-                    opacity: 0,
-                    child: Text(context.tr(authorized ? 'Tap to authorize' : 'Authorized')),
-                  ),
+      ElasticButton(
+        child: FilledButton(
+          style: ButtonStyle.from(
+            tapTargetSize: TapTargetSize.shrinkWrap,
+            backgroundColor: authorized ? null : context.colorScheme.errorContainer,
+            foregroundColor: authorized ? null : context.colorScheme.onErrorContainer,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            minimumSize: const Size(80, 40),
+          ),
+          onPressed: () => context.box.requestIgnoreBatteryOptimization(),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              ExcludeSemantics(
+                child: Opacity(
+                  opacity: 0,
+                  child: Text(context.tr(authorized ? 'Tap to authorize' : 'Authorized')),
                 ),
-                Text(context.tr(authorized ? 'Authorized' : 'Tap to authorize')),
-              ],
-            ),
+              ),
+              Text(context.tr(authorized ? 'Authorized' : 'Tap to authorize')),
+            ],
           ),
         ),
       );

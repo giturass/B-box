@@ -50,11 +50,11 @@ final class QrMatrix {
 
   QrMatrix._(this.size, this._modules);
 
+  static bool fits(String data) => _measured(data).version != null;
+
   /// Null when [data] does not fit the largest code.
   static QrMatrix? encode(String data) {
-    final bytes = utf8.encode(data);
-    final eci = data.codeUnits.any((unit) => unit > 255);
-    final version = _smallestVersion(bytes.length, eci);
+    final (:bytes, :eci, :version) = _measured(data);
     if (version == null) {
       return null;
     }
@@ -62,6 +62,12 @@ final class QrMatrix {
   }
 
   bool isDark(int row, int col) => _modules[row * size + col] == _dark;
+}
+
+({List<int> bytes, bool eci, int? version}) _measured(String data) {
+  final bytes = utf8.encode(data);
+  final eci = data.codeUnits.any((unit) => unit > 255);
+  return (bytes: bytes, eci: eci, version: _smallestVersion(bytes.length, eci));
 }
 
 int _countBits(int version) => version < 10 ? 8 : 16;

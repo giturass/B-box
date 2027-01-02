@@ -119,8 +119,8 @@ android_platforms = [platform for platform in ffi["platforms"] if platform["type
 if len(android_platforms) != 1 or android_platforms[0].get("id") != "android-main" or android_platforms[0].get("min_sdk") != 24:
     errors.append("Core must build only the Android API 24+ sing-ffi platform")
 ffi_tags = set(ffi["build"]["tags"])
-if "with_xhttp" not in ffi_tags or "with_tailscale" not in ffi_tags or ffi_tags & {"ts_omit_ssh", "ts_omit_taildrop"}:
-    errors.append("Core sing-ffi bindings must include XHTTP and complete Tailscale SSH/Taildrop")
+if not {"with_xhttp", "with_tailscale", "with_netbird"} <= ffi_tags or ffi_tags & {"ts_omit_ssh", "ts_omit_taildrop"}:
+    errors.append("Core sing-ffi bindings must include XHTTP, NetBird and complete Tailscale SSH/Taildrop")
 module_example = (ROOT / "examples/example.sgmodule").read_text(encoding="utf-8-sig")
 if not module_example.startswith("#!name=") or not re.search(r"(?m)^\[Rule\]\n\S", module_example):
     errors.append("The Surge module example must declare a name and at least one routing rule")

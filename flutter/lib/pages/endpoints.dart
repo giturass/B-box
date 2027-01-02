@@ -2,6 +2,7 @@ import '../widgets.dart';
 import '../components/data_subscription.dart';
 import 'authentication.dart';
 import 'taildrop.dart';
+import 'netbird.dart';
 import 'terminal.dart';
 
 String endpointName(String kind) => const {
@@ -19,58 +20,67 @@ class EndpointsPage extends StatelessWidget {
   const EndpointsPage({super.key, required this.kind});
   final String kind;
   @override Widget build(BuildContext context) {
-    final endpoints = rows(context.watchBox(BoxAspect.tools).toolState[kind]);
+    final box = context.watchBox(BoxAspect.tools);
+    final endpoints = rows(box.toolState[kind]);
     return BoxDataSubscription(data: BoxData.tools, child: BoxPage(title: endpointName(kind), children: [
       if (endpoints.isEmpty) const EmptyState('No endpoints'),
       generateGroup([for (final endpoint in endpoints) ListItem.open(
         leading: const GlyphIcon(AppGlyphs.devices),
         title: Text(kind == 'vpn' ? '${endpoint['protocolName']}: ${endpoint['endpointTag']}' : (endpoint['endpointTag'] ?? endpoint['serverTag']).toString()),
         subtitle: Text((endpoint['stateText'] ?? '').toString()),
-        widget: EndpointPage(kind: kind, tag: (endpoint['endpointTag'] ?? endpoint['serverTag']).toString()),
+        widget: EndpointPage(kind: kind, tag: (endpoint['endpointTag'] ?? endpoint['serverTag']).toString(),
+          endpointType: endpoint['endpointType'] as String?, session: box.sessionRevision),
       )]),
     ]));
   }
 }
 
 class EndpointPage extends StatelessWidget {
-  const EndpointPage({super.key, required this.kind, required this.tag});
+  const EndpointPage({super.key, required this.kind, required this.tag, this.endpointType, this.session});
+  final String? endpointType;
+  final int? session;
   final String kind, tag;
   @override Widget build(BuildContext context) {
     final box = context.watchBox(BoxAspect.tools);
-    final endpoint = rows(box.toolState[kind]).where((item) => (item['endpointTag'] ?? item['serverTag']) == tag).firstOrNull;
+    final endpoint = session != null && session != box.sessionRevision ? null : rows(box.toolState[kind]).where((item) =>
+        (item['endpointTag'] ?? item['serverTag']) == tag && (endpointType == null || endpointType == item['endpointType'])).firstOrNull;
     if (endpoint == null) return BoxDataSubscription(data: BoxData.tools,
       child: BoxPage(title: tag, children: const [EmptyState('Endpoint disconnected')]));
+    if (kind == 'vpn' && endpoint['endpointType'] == 'netbird') {
+      return NetBirdPage(key: ValueKey((tag, box.sessionRevision)), status: endpoint);
+    }
     final challenge = json(endpoint['authChallenge']);
+    final running = endpoint['backendState'] == 'Running';
+    final authURL = endpoint['authURL'] as String? ?? '';
     return BoxDataSubscription(data: BoxData.tools, child: BoxPage(title: tag, children: [
       if (kind == 'tailscale') ...[
         DetailRows({'Status': endpoint['stateText'], 'Network': endpoint['networkName'],
           'Address': (json(endpoint['selfPeer'])['tailscaleIPs'] as List? ?? []).join('\n')}),
-        if ((endpoint['authURL'] as String? ?? '').isNotEmpty)
-          ListItem(title: Text(context.tr('Sign in')), trailing: const GlyphIcon(AppGlyphs.openExternal),
-            onTap: () => box.act('url.open', {'url': endpoint['authURL']})),
+        if (endpoint['backendState'] != 'Stopped' && authURL.isNotEmpty) AuthURL(url: authURL),
         if (endpoint['supportsReauthenticate'] == true && endpoint['keyAuth'] != true &&
-            (endpoint['backendState'] == 'Running' || (endpoint['backendState'] == 'NeedsLogin' && (endpoint['authURL'] as String? ?? '').isEmpty)))
+            (running || (endpoint['backendState'] == 'NeedsLogin' && authURL.isEmpty)))
           ListItem(title: Text(context.tr('Reauthenticate')),
             onTap: () => box.act('tailscale.reauthenticate', {'endpoint': tag})),
-        if (endpoint['canShareFiles'] == true) generateSection(title: 'Taildrop', items: [
+        if (running && endpoint['canShareFiles'] == true) generateSection(title: 'Taildrop', items: [
           ListItem.open(title: Text(context.tr('Received files')), subtitle: Text('${endpoint['waitingFileCount'] ?? 0}'), widget: InboxPage(endpoint: tag)),
           ListItem.open(title: Text(context.tr('Transfers')), widget: const TransfersPage()),
         ]),
-        generateSection(title: context.tr('Exit node'), items: [
+        if (running && (endpoint['exitNode'] != null || endpointPeers(endpoint).any((p) => p['exitNodeOption'] == true)))
+          generateSection(title: context.tr('Exit node'), items: [
           ListItem<String>.options(title: Text(context.tr('Exit node')),
             options: ['', ...endpointPeers(endpoint).where((p) => p['exitNodeOption'] == true).map((p) => p['stableID'].toString())],
             value: json(endpoint['exitNode'])['stableID'] as String? ?? '',
             textBuilder: (id) => id.isEmpty ? context.tr('None') : peerName(endpointPeers(endpoint).firstWhere((p) => p['stableID'] == id, orElse: () => {'id': id})),
             onChanged: (id) => box.act('tailscale.exit', {'endpoint': tag, 'peer': id})),
         ]),
-        for (final group in rows(endpoint['userGroups'])) generateSection(title: (group['displayName'] ?? group['loginName']).toString(), items: [
+        if (running) for (final group in rows(endpoint['userGroups'])) generateSection(title: (group['displayName'] ?? group['loginName']).toString(), items: [
           for (final peer in rows(group['peers'])) ListItem.open(
             leading: GlyphIcon(AppGlyphs.devices, color: peer['online'] == true ? context.colorScheme.primary : context.colorScheme.outline),
             title: Text(peerName(peer)), subtitle: Text((peer['tailscaleIPs'] as List? ?? []).join(' · ')),
             widget: PeerPage(endpoint: tag, id: peer['id'].toString()),
           ),
         ]),
-        ListItem(title: Text(context.tr('Sign out')), onTap: () async {
+        if (running) ListItem(title: Text(context.tr('Sign out')), onTap: () async {
           if (await confirm(context, 'Sign out', action: 'Sign out')) await box.act('tailscale.logout', {'endpoint': tag});
         }),
       ] else if (kind == 'usbip') ...[
@@ -92,10 +102,7 @@ class EndpointPage extends StatelessWidget {
         DetailRows({'Protocol': endpoint['protocolName'], 'Status': endpoint['stateText'],
           if ((endpoint['error'] ?? '') != '') 'Error': endpoint['error'],
           if ((endpoint['lastError'] ?? '') != '') 'Last error': endpoint['lastError'], ...json(endpoint['tunnelInfo'])}),
-        if (challenge.isNotEmpty) generateSection(title: context.tr('Authentication'), items: [
-          ListItem(title: Text(context.tr('Authenticate')), subtitle: Text((challenge['message'] ?? challenge['banner'] ?? '').toString()),
-            onTap: () => openPage(context, AuthenticationPage(challenge: challenge))),
-        ]),
+        if (challenge.isNotEmpty) VPNAuthentication(challenge: challenge),
       ],
     ]));
   }
@@ -115,19 +122,22 @@ class _PeerPageState extends State<PeerPage> {
     final box = context.watchBox(BoxAspect.tools);
     context.watchBox(BoxAspect.diagnostics);
     final endpoint = rows(box.toolState['tailscale']).where((e) => e['endpointTag'] == widget.endpoint).firstOrNull;
-    final peer = endpoint == null ? null : endpointPeers(endpoint).where((p) => p['id'] == widget.id).firstOrNull;
-    if (peer == null) return const BoxDataSubscription(data: BoxData.tools,
+    final peer = endpoint == null || endpoint['backendState'] != 'Running' ? null : endpointPeers(endpoint).where((p) => p['id'] == widget.id).firstOrNull;
+    if (endpoint == null || peer == null) return const BoxDataSubscription(data: BoxData.tools,
       child: BoxPage(title: 'Tailscale', children: [EmptyState('Peer disconnected')]));
     final args = {'endpoint': widget.endpoint, 'peer': widget.id};
+    final online = peer['online'] == true && peer['id'] != json(endpoint['selfPeer'])['id'];
+    final canPing = online && (peer['tailscaleIPs'] as List? ?? []).isNotEmpty;
+    final canSend = online && endpoint['canShareFiles'] == true && peer['canReceiveFiles'] == true;
     return BoxDataSubscription(data: BoxData.tools, child: BoxPage(title: peerName(peer), children: [
       DetailRows({'Address': (peer['tailscaleIPs'] as List? ?? []).join('\n'), 'OS': peer['os'],
         'Status': context.tr(peer['online'] == true ? 'Online' : 'Offline'),
         'Download': bytes(peer['rxBytes'] as num? ?? 0), 'Upload': bytes(peer['txBytes'] as num? ?? 0)}),
-      generateSection(items: [
-        ListItem(title: const Text('Ping'), onTap: () { setState(() => _ping = true); box.act('tailscale.ping', args); }),
-        if ((peer['sshHostKeys'] as List? ?? []).isNotEmpty) ListItem.open(
+      if (canPing || canSend) generateSection(items: [
+        if (canPing) ListItem(title: const Text('Ping'), onTap: () { setState(() => _ping = true); box.act('tailscale.ping', args); }),
+        if (canPing && (peer['sshHostKeys'] as List? ?? []).isNotEmpty) ListItem.open(
           title: const Text('SSH'), widget: TerminalPage(endpoint: widget.endpoint, peer: widget.id, name: peerName(peer))),
-        if (peer['canReceiveFiles'] == true) ListItem(title: Text(context.tr('Send file')), onTap: () async {
+        if (canSend) ListItem(title: Text(context.tr('Send file')), onTap: () async {
           try {
             final id = await box.call('taildrop.send', args);
             if (id != null && context.mounted) await openPage(context, const TransfersPage());

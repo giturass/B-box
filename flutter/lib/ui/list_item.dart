@@ -349,7 +349,7 @@ class ListItem<T> extends StatelessWidget {
             onTap: () async {
               final result = await showNestedExtend<dynamic>(
                 context,
-                props: ExtendProps(forceFull: openDelegate.forceFull),
+                forceFull: openDelegate.forceFull,
                 builder: openDelegate.buildPage,
               );
               onChanged?.call(result);

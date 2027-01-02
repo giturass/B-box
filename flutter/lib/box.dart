@@ -49,6 +49,7 @@ class BoxController extends ChangeNotifier with WidgetsBindingObserver {
   Listenable get stateChanges => _stateChanges;
   Json dashboard = {}, settings = {}, preferences = {}, rates = {};
   Json toolState = {}, stun = {}, quality = {}, inbox = {}, ping = {};
+  Json netBird = {}, netBirdPing = {};
   Json terminal = {};
   Json mcp = {};
   int get mcpRevision => _eventRevisions['mcp'] ?? 0;
@@ -511,6 +512,12 @@ class BoxController extends ChangeNotifier with WidgetsBindingObserver {
       case 'tools':
         toolState = json(value);
         return const [BoxAspect.tools];
+      case 'netbird':
+        netBird = json(value);
+        return const [BoxAspect.tools];
+      case 'netbirdPing':
+        netBirdPing = json(value);
+        return const [BoxAspect.diagnostics];
       case 'mcp':
         mcp = json(value);
         return const [BoxAspect.tools];
