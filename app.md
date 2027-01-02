@@ -383,6 +383,14 @@ Surge 模块回归覆盖核心 `TestUISurgeModule*`、远程规则集 `TestBboxR
 
 ### 当前验证记录
 
+2027-01-02 Surge 模块验证使用应用源码 `aad6c0bada89181545882bb346a2341a0aa45fee` 和 sing-box 核心 `14c84650b12a4bf8cc82c2fb852b06d8b9db373e`。[核心作业](https://github.com/giturass/B-box/actions/runs/53280366455/job/165001451858)和 [Android 作业](https://github.com/giturass/B-box/actions/runs/53280366455/job/165001452028)均检出该核心。核心的 Surge 模块回归覆盖同名规则集合并、加密 DNS 服务器的域名解析、脚本及面板，远程规则集刷新通过竞态检查。[Root CA 作业](https://github.com/giturass/B-box/actions/runs/53280366455/job/165001452145)通过。界面测试与截图见 [Flutter 验证记录](flclash.md#当前验证记录)。
+
+Android 完成 x86_64 libbox、Flutter Debug AAR、other 和 play 的 Kotlin 编译及模拟器应用与测试 APK 构建。[JVM 报告](https://github.com/giturass/B-box/actions/runs/53280366455/artifacts/18458452600)共 35 个套件、220 项测试，全部通过。
+
+[统一验证](https://github.com/giturass/B-box/actions/runs/53280366455)最终 8 个作业全部通过。API 24 [首次运行](https://github.com/giturass/B-box/actions/runs/53280366455/job/165004021848)时，系统进程 `com.android.documentsui` 崩溃，弹窗遮挡仪表盘，UI 检查超时，原生测试通过。使用同一份[模拟器 APK](https://github.com/giturass/B-box/actions/runs/53280366455/artifacts/18458861591)单独[重跑 API 24](https://github.com/giturass/B-box/actions/runs/53280366455/job/165007213413)后，两组检查均通过。
+
+四份通过报告的源码 SHA、系统镜像及实际页大小已核对。API 24、31 和 36 为 4 KiB，另有 API 36 为 16 KiB。每台模拟器均通过 UI 检查和 134 项原生测试，含 7 项模块绑定测试及带参数的 Map Local 重载恢复测试。本机仅作静态检查和报告核对。本轮未构建签名 APK，未验收 ARM64 实机及第三方线上模块。后续提交仅更新验证记录。
+
 2026-12-24 发布 [B-box 1.0.6](https://github.com/giturass/B-box/releases/tag/v1.0.6)（versionCode `754`）。发布源码为 [`744cdf2e332eb7a7357ad9edba3a94ada073cf24`](https://github.com/giturass/B-box/commit/744cdf2e332eb7a7357ad9edba3a94ada073cf24)，Android 基线为 `7be91afe`，核心为基于 `v1.15.0-beta.5` 的 [`9b56bd7255a9cbe73d57ad05713a34239edcd89e`](https://github.com/giturass/sing-box/commit/9b56bd7255a9cbe73d57ad05713a34239edcd89e)。
 
 同一提交的[统一测试](https://github.com/giturass/B-box/actions/runs/51553286379)全部 8 个作业通过，覆盖核心、Root CA、[Flutter](flclash.md#当前验证记录)、Android/JVM 和四组模拟器 smoke（API 24、31、36 / 4 KiB、36 / 16 KiB）。JVM 报告共 35 个套件、219 项测试，全部通过。

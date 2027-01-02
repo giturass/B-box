@@ -325,6 +325,10 @@ Cron、事件和 Generic 的已保存任务菜单提供“立即运行”，事�
 
 ### 当前验证记录
 
+2027-01-02 Surge 模块源码 `aad6c0bada89181545882bb346a2341a0aa45fee` 的 [Flutter 作业](https://github.com/giturass/B-box/actions/runs/53280366455/job/165001452088)通过。静态分析报告 188 项 info，未报告 warning 或 error。应用和 Prism UI 测试共 1,396 项通过，6 项因测试环境不支持着色器滤镜而跳过，均在 Prism UI 的 `liquid_glass_host_test.dart` 中。模块用例覆盖安装链接去重、批量导入取消、宽屏和手机参数表单、脚本模块默认关闭、附件、面板及无效模块修复。
+
+模块列表、详情和规则行的[三对 390×844 截图](https://github.com/giturass/B-box/actions/runs/53280366455/artifacts/18459366054)与测试内的参考图分别逐字节一致。ARM64 Flutter Debug 和 Release [AAR](https://github.com/giturass/B-box/actions/runs/53280366455/artifacts/18459131937) 构建成功。核心、Android 和未验收范围见[应用验证记录](app.md#当前验证记录)。
+
 2026-12-24 发布源码 `744cdf2e` 的 [Flutter 作业](https://github.com/giturass/B-box/actions/runs/51553286379/job/159330289677)通过分析、交互与布局测试及 AAR 构建。新增回归覆盖路由与 NTP 编辑时保留参数化出站引用，以及快速规则沿用 WireGuard peer 或改选同名普通端点。发布、模拟器结果和未覆盖范围见[应用验证记录](app.md#当前验证记录)。
 
 2026-12-21 上游同步源码 [`17bcc6527fb05409536c28b2bbe58b13df3439b5`](https://github.com/giturass/B-box/commit/17bcc6527fb05409536c28b2bbe58b13df3439b5) 的[统一工作流](https://github.com/giturass/B-box/actions/runs/50788098846)全部通过，Flutter 分析、整套交互/布局测试及 Debug/Release AAR 成功，包括新增的 7 项统一 VPN 表单、完整目标身份、手工 Cookie/Header 响应和静态/动态 USB/IP 控件回归。四组 Android 原生及 UI smoke 同样通过；同源码的[ARM64 Release 构建](https://github.com/giturass/B-box/actions/runs/50789243059)亦成功。工具页使用新核心统一状态与认证，整体 FlClash/prism_ui 参考提交保持不变；来源清单和适配说明已同步。未覆盖 ARM64 实机、实际 VPN 登录与人工视觉验收；核心和应用验证详见 [应用记录](app.md#当前验证记录)。
