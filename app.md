@@ -8,7 +8,7 @@
 | --- | --- |
 | 仓库 | [giturass/B-box](https://github.com/giturass/B-box) |
 | Android 上游 | [SagerNet/sing-box-for-android](https://github.com/SagerNet/sing-box-for-android)，`dev` 分支 |
-| 已合并的比较基线 | [`72d9c4f495e0aa451b0ee17c7a54a6ceacb298d3`](https://github.com/SagerNet/sing-box-for-android/commit/72d9c4f495e0aa451b0ee17c7a54a6ceacb298d3)，`1.15.0-beta.6` |
+| 已合并的比较基线 | [`176cc080b440283b41133efaecd086ff4e3f34c3`](https://github.com/SagerNet/sing-box-for-android/commit/176cc080b440283b41133efaecd086ff4e3f34c3)，`1.15.0-beta.8` |
 | B-box 版本 / versionCode | `1.0.6` / `754`，以 [version.properties](version.properties) 的 `VERSION_NAME` / `VERSION_CODE` 为准 |
 | 应用名 / Gradle 根项目名 / APK 前缀 | `B-box` |
 | 安装包名 / applicationId | `io.ericlee.bfa` |
@@ -34,7 +34,7 @@
 | Flutter 宿主 | `flutter/BoxActivity.kt` | `:ui` 进程中的启动器/分享入口、系统文档/权限/安装交互与平台视图 |
 | 原生宿主 | `flutter/BoxHost.kt`、`flutter/BoxBackend.kt` | 默认进程中的服务状态、配置应用/恢复、Intent 状态和原生生命周期 |
 | 通道与命令 | `flutter/BoxBridge.kt`、`flutter/ipc/` | 保留 `io.ericlee.bfa/box` MethodChannel 与 `io.ericlee.bfa/events` EventChannel，通过内部 Binder 对接默认进程的配置、工具和设置 |
-| 原生状态 | `backend/` | 仪表盘、分组、连接、日志、Tailscale/Taildrop、诊断和认证状态模型 |
+| 原生状态 | `backend/` | 仪表盘、分组、连接、日志、NetBird、Tailscale/Taildrop、诊断和认证状态模型 |
 | 平台视图 | `flutter/BoxBrowserFactory.kt`、`flutter/BoxTerminalFactory.kt` | 统一 VPN 认证 WebView 与 Ghostty 终端嵌入 Flutter，不回到旧 Compose 对话框 |
 | 服务与数据 | `bg/`、`database/`、`utils/` | 保留 sing-box 服务、Room、订阅更新及本地/远程命令目标 |
 | 终端会话 | `terminal/` | 默认进程持有 Shell/SSH 连接和 Ghostty 状态；内部 Binder 与文件描述符向 UI 提供终端镜像 |
@@ -42,9 +42,11 @@
 
 Android 和核心统一使用 sing-ffi：Kotlin 调用包级函数，状态/配置使用值类型与列表，引用对象按上游要求显式释放；Go 的业务 `Close()` 在引用对象上为 `goClose()`，不能用释放引用的 `close()` 代替任务取消。配置修订、原子保存、服务确认和失败恢复继续沿用 B-box 流程，旧 gomobile 类、StringBox、迭代器及兼容绑定不再保留。构建入口见 [核心说明](libbox.md#构建与工作流)。
 
-统一 VPN 状态由 [VPNStatusViewModel.kt](app/src/main/java/io/nekohasekai/sfa/backend/tools/VPNStatusViewModel.kt) 提供，直接采用上游 `VPNEndpointStatus` / `VPNAuthChallenge`；[VPNWebViewBrowser.kt](app/src/main/java/io/nekohasekai/sfa/backend/tools/VPNWebViewBrowser.kt) 采用新版浏览器回调与 Cookie 流程（含 F5 SAML）。Flutter 使用 `tools.vpn.submit`、`tools.vpn.browser`、`tools.vpn.cancel`，每次响应复核端点类型、标签和 challenge ID；删除旧 OpenConnect/OpenVPN 分协议状态、认证和 WebView 实现，不做旧消息兼容。浏览器完成事件包含完整目标身份；请求响应头的认证使用外部登录及手工 Header/Cookie 响应，不伪称 WebView 可以读取响应头。页面字段与入口见 [界面说明](flclash.md#导航与交互约定)。
+统一 VPN 状态由 [VPNStatusViewModel.kt](app/src/main/java/io/nekohasekai/sfa/backend/tools/VPNStatusViewModel.kt) 提供，直接采用上游 `VPNEndpointStatus` / `VPNAuthChallenge`；[VPNWebViewBrowser.kt](app/src/main/java/io/nekohasekai/sfa/backend/tools/VPNWebViewBrowser.kt) 采用新版浏览器回调与 Cookie 流程（含 F5 SAML）。Flutter 使用 `tools.vpn.submit`、`tools.vpn.browser`、`tools.vpn.requestDeviceCode`，每次响应复核端点类型、标签和 challenge ID；退出页面只关闭本地界面。浏览器完成事件包含完整目标身份；请求响应头的认证使用外部登录及手工 Header/Cookie 响应，不伪称 WebView 可以读取响应头。页面字段与入口见 [界面说明](flclash.md#导航与交互约定)。
 
-Taildrop 直接采用上游拉取式 `SendTaildropFiles`，Android 打开用户选择的文件描述符后，由核心按需拉取指定大小的字节块，EOF 返回空块；会话完成、失败、取消及前台启动拒绝均清理全部文件，不再向旧发送流逐块推送。取消发生在 lazy worker 启动前时传播取消，不返回成功移交的 ID。文件分享、前台服务启动确认和失败恢复保留。静态 USB/IP 端点按上游只读状态隐藏共享操作，原生接口同样拒绝写操作。Ghostty 使用上游 `0.1.0-alpha03` 与共享配置解析器，删除 B-box 的重复解析器。
+[NetBirdViewModel.kt](app/src/main/java/io/nekohasekai/sfa/backend/tools/NetBirdViewModel.kt) 只在前台且当前会话的端点详情可见时订阅该端点。打开详情绑定远端 ID、端点标签和页面实例，登录、退出、网络开关、出口选择及 Ping 还需匹配订阅代次。迟到的结果及旧页面的取消请求不能影响新订阅。网络开关等待内核回报，命令失败恢复原值。设备名由 [PlatformInterfaceWrapper.kt](app/src/main/java/io/nekohasekai/sfa/bg/PlatformInterfaceWrapper.kt) 的 `deviceHostname()` 提供。
+
+Taildrop 直接采用上游拉取式 `SendTaildropFiles`，Android 打开用户选择的文件描述符后，由核心按需拉取指定大小的字节块，EOF 返回空块；会话完成、失败、取消及前台启动拒绝均清理全部文件，不再向旧发送流逐块推送。取消发生在 lazy worker 启动前时传播取消，不返回成功移交的 ID。文件分享、前台服务启动确认和失败恢复保留。静态 USB/IP 端点按上游只读状态隐藏共享操作，原生接口同样拒绝写操作。Ghostty 使用上游 `0.1.0-alpha03` 与共享配置解析器，删除 B-box 的重复解析器。 Tailscale 节点操作按当前目标和运行状态校验。停止或丢失端点时取消对应收件箱与 Ping，显式进入 Stopped 时关闭同一目标的 SSH 会话。
 
 Shell 会话直接采用上游 `ShellSession.stderrFD()`。管道模式分开传递标准输出和标准错误，PTY 返回 `-1`。[IRootShellSession.aidl](app/src/main/aidl/io/nekohasekai/sfa/bg/IRootShellSession.aidl) 在原方法后追加可空的 `getStderrFD()`。Root 服务复制描述符，调用侧持有至会话关闭，接收失败时同时清理已取得的描述符和远端会话。
 
@@ -70,7 +72,7 @@ Shell 会话直接采用上游 `ShellSession.stderrFD()`。管道模式分开传
 
 Flutter 配置是 sing-box JSON，分组、可选节点、延迟和模式由 libbox 提供；自动组不可手动选择。VPN 授权、前台服务、连接管理、日志、流量、本地/远程会话及路由保持原有能力边界。具体布局、语言、卡片与工具入口见 [flclash.md](flclash.md)。
 
-Tailscale 端点/节点/出口节点/Ping、Taildrop 收发与分享、SSH/Root/Shizuku 终端、Ghostty 设置和导入字体、统一 VPN 端点认证（含 OpenConnect、OpenVPN、IKEv2、SSTP）、USB/IP 和网络诊断通过 Flutter 页面使用现有后端。崩溃/OOM/电量报告的存储、读取和导出桥接仍保留，既有报告及设置数据不因界面入口调整而清理；当前入口范围见 [导航与交互约定](flclash.md#导航与交互约定)。
+NetBird、Tailscale 端点/节点/出口节点/Ping、Taildrop 收发与分享、SSH/Root/Shizuku 终端、Ghostty 设置和导入字体、统一 VPN 端点认证（含 OpenConnect、OpenVPN、IKEv2、SSTP）、USB/IP 和网络诊断通过 Flutter 页面使用现有后端。崩溃/OOM/电量报告的存储、读取和导出桥接仍保留，既有报告及设置数据不因界面入口调整而清理；当前入口范围见 [导航与交互约定](flclash.md#导航与交互约定)。
 
 `ready` 保留 Settings/libbox 初始化、版本、仪表盘、配置、设置、界面偏好和待处理 Intent；配置、设置和偏好独立读取并发执行，不等待 LAN、工具与诊断快照。次要状态通过 EventChannel 同步，通道重连补发已有 LAN、工具、诊断、传输和终端状态；Flutter 不用迟到的启动快照覆盖已收到的新事件。
 
@@ -120,7 +122,7 @@ XHTTP 与 VLESS Encryption 通过同一 JSON、节点导入和订阅更新入口
 - [UpdateProfileWork.kt](app/src/main/java/io/nekohasekai/sfa/bg/UpdateProfileWork.kt) 同时调度本地/默认配置内的自动更新来源及既有 Remote 订阅，在同一互斥区内完成每个来源的保存、应用和恢复，失败请求重试。间隔计算使用 Long 秒数，避免合法长间隔溢出。[BackgroundProfileService.kt](app/src/main/java/io/nekohasekai/sfa/bg/BackgroundProfileService.kt) 通过本机服务连接确认状态，模式相同重载，模式变化及失败恢复时等待停止和 Started 回调；后台重启所需 VPN/通知权限未授予时更新失败并回滚。更新未选中配置或停服时不启动服务，远程会话不接收本机订阅的重载。
 - 服务设置页的 VPN 绕过、自动重定向和动态通知开关保存后，运行中的本地服务自动停止并重新走权限/启动流程，确认 Started 后完成操作。[ServiceSettingsChange.kt](app/src/main/java/io/nekohasekai/sfa/flutter/ServiceSettingsChange.kt) 在保存或重启失败时恢复原设置，仅在设置恢复成功后尝试恢复原服务；恢复失败保留原错误与恢复错误，不启动未恢复的设置。停止状态只保存设置，远程会话不触发本机或远端重启。
 - “忽略电池优化”的展示由 [UI 文档](flclash.md#导航与交互约定)维护。`battery.status` 查询本机 `PowerManager.isIgnoringBatteryOptimizations(packageName)`；`battery.open` 先复核授权并防止重复请求，再通过内部 `permission.battery` 等待系统 `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 页面结束，始终使用实际安装包名。现有 ActivityResult 及外部交互租约维持 UI 生命周期；结束后重新查询系统名单，仅返回实际 Boolean，取消仍为实际未授权状态。[Android 官方接口](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/provider/Settings.java#1638)不提供授权输出，不能把启动成功或 `RESULT_OK` 当作已授权。Flutter 只更新 `batteryExempt` 展示字段，后端重连或较新设置事件使迟到读取失效；授权等待中若收到设置快照，或请求失败，结束等待后重新查询实际状态，避免早于授权的快照留下未授权显示。不保存此字段或重启服务；远程会话中仍是本机系统能力。
-- 电池授权的原生适配使用 Android PowerManager 名单及标准请求页。相对固定 FlClash [BatteryPlugin.kt](https://github.com/chen08209/FlClash/blob/86051228eff663700ad0bb88a5e30da493ab3e29/android/app/src/main/kotlin/com/follow/clash/plugins/BatteryPlugin.kt#L130)，小米 `MILLET_NO_RESTRICT_APP` 状态、PowerKeeper 专用入口、后备设置页及外部名单变化监听属于未移植的原生差异；Flutter 授权行的渲染及请求等待状态由 [UI 文档](flclash.md#导航与交互约定)维护。
+- 电池授权的原生适配使用 Android PowerManager 名单及标准请求页。相对独立保留的 FlClash 电池授权参考 [BatteryPlugin.kt](https://github.com/chen08209/FlClash/blob/86051228eff663700ad0bb88a5e30da493ab3e29/android/app/src/main/kotlin/com/follow/clash/plugins/BatteryPlugin.kt#L130)，小米 `MILLET_NO_RESTRICT_APP` 状态、PowerKeeper 专用入口、后备设置页及外部名单变化监听属于未移植的原生差异；Flutter 授权行的渲染及请求等待状态由 [UI 文档](flclash.md#导航与交互约定)维护。
 - Root 自动重定向采用上游的流判断与 IPv6 DNS 数据包通道。Android 用 `ParcelFileDescriptor` 把核心 socket 交给 Root 服务。[IAutoRedirectHandler.aidl](app/src/main/aidl/io/nekohasekai/sfa/bg/IAutoRedirectHandler.aidl) 保留日志、重定向监听器、路由地址集、流判断事务 1–4，追加 `getRedirectPacket` 事务 5。旧逐流事务 0 保持退役。启动错误传递、Root 服务死亡停服及会话清理流程不变。系统 BPF map 支持范围见 [libbox.md](libbox.md#android-自动重定向兼容)。
 - 局域网代理使用 libbox 原生入站变换，不引入全局 Clash 端口设置。运行时端点来自已成功启动的配置快照，避免将保存失败或未应用的配置显示为正在监听。
 - [DashboardConfigCache.kt](app/src/main/java/io/nekohasekai/sfa/flutter/DashboardConfigCache.kt) 仅缓存选中配置和已启动配置的内容、修订及最近一组接口地址的 LAN 解析结果，相同内容共用缓存。刷新时以配置 ID、路径、文件时间/大小及写入代次检查保存配置；未变化时不重读内容、计算哈希或调用 LAN 解析。地址变化复用内容和修订，重新调用 LAN 解析；运行配置按成功启动快照更新。普通写入及备份恢复/回滚共用 `ProfileContent.write` 推进代次，避免同大小、同时间戳的修改漏刷。解析错误也缓存，配置/地址变化或手动刷新时重试，取消不缓存。
@@ -136,7 +138,7 @@ XHTTP 与 VLESS Encryption 通过同一 JSON、节点导入和订阅更新入口
 
 日志原生缓冲保留最近 3000 条记录；[LogStream.kt](app/src/main/java/io/nekohasekai/sfa/flutter/LogStream.kt) 仅在前台日志页请求数据时生成桥接消息，首次订阅及恢复可见时发送快照，随后发送新增记录、最早保留 ID 和默认等级。清空或缓冲身份重置发送替换消息，单纯等级变化不重新编码记录。隐藏日志页不影响原生缓冲和当前会话的等级同步。
 
-[ConnectionsViewModel.kt](app/src/main/java/io/nekohasekai/sfa/backend/connections/ConnectionsViewModel.kt) 直接使用上游核心的 [`Connections.applyEvents` / `query`](https://github.com/SagerNet/sing-box/blob/ad93cbc1c4088f025dcc57842f66e76cb8c29085/experimental/libbox/command_connections.go)，删除 Kotlin `ConnectionStore`。新增、增量计数、最终关闭、五分钟历史淘汰、DNS 过滤和筛选均由核心处理，Android 只投影为现有连接消息。[ConnectionStream.kt](app/src/main/java/io/nekohasekai/sfa/flutter/ConnectionStream.kt) 在前台连接页/详情请求数据时与上次实际发送的快照比较，发送变更记录和删除 ID；首次及恢复可见时完整同步，StateFlow 合并中间状态不会漏掉变更。
+[ConnectionsViewModel.kt](app/src/main/java/io/nekohasekai/sfa/backend/connections/ConnectionsViewModel.kt) 直接使用上游核心的 [`Connections.applyEvents` / `query`](https://github.com/SagerNet/sing-box/blob/6ce13cc0689d78a035b90d350103a7a5ac3f592c/experimental/libbox/command_connections.go)，删除 Kotlin `ConnectionStore`。新增、增量计数、最终关闭、五分钟历史淘汰、DNS 过滤和筛选均由核心处理，Android 只投影为现有连接消息。[ConnectionStream.kt](app/src/main/java/io/nekohasekai/sfa/flutter/ConnectionStream.kt) 在前台连接页/详情请求数据时与上次实际发送的快照比较，发送变更记录和删除 ID；首次及恢复可见时完整同步，StateFlow 合并中间状态不会漏掉变更。
 
 界面网络信息通过 [BoxDashboard.kt](app/src/main/java/io/nekohasekai/sfa/flutter/BoxDashboard.kt) 的 `ConnectivityManager.registerNetworkCallback` 被动监听网络、能力和地址变化，配置、服务、运行快照及远程会话变化也触发刷新。[NetworkRefresh.kt](app/src/main/java/io/nekohasekai/sfa/flutter/NetworkRefresh.kt) 合并突发通知并串行刷新；前台且亮屏时，内网 IP 卡片/详情可见每十秒、隐藏每六十秒补查接口，覆盖缺少回调的热点变化，后台或熄屏停止监听与补查。手动刷新立即检查并允许缓存错误重试。此监听只读取界面数据，不调用网络请求、VPN 重建或服务重连；服务侧监听见 [开机恢复与默认网络](#开机恢复与默认网络)。
 
@@ -152,11 +154,13 @@ XHTTP 与 VLESS Encryption 通过同一 JSON、节点导入和订阅更新入口
 
 [BootReceiver.kt](app/src/main/java/io/nekohasekai/sfa/bg/BootReceiver.kt) 在开机及应用替换广播后串行读取已保存的启动状态，跳过已在启停或未选配置的重复触发，通过可传播异常的 `BoxService.startNow(fromBoot = true)` 沿用配置模式探测、VPN 授权和前台服务启动流程；鉴于界面已移除崩溃报告入口且服务为 `START_NOT_STICKY`，开机恢复不再因历史未读崩溃报告中止或清空 `startedByUser`。开机自启阶段的瞬态启动失败以及 Root 自动重定向服务死亡停服均保留 `startedByUser`，避免关机竞态或单次 `QUICKBOOT_POWERON` 受限导致后续 `BOOT_COMPLETED` 放弃恢复；[Application.kt](app/src/main/java/io/nekohasekai/sfa/Application.kt) 在 `setupLibbox()` 中有界等待外部工作目录挂载，报告管理器在目录未就绪时跳过刷新。开机调度与存储等待的 7 项 [JVM 回归](app/src/test/java/io/nekohasekai/sfa/bg/BootStartHandlerTest.kt) 覆盖广播筛选、重复触发跳过、快速启动受限回退、并发串行化、取消传播与外部存储等待。[DefaultNetworkListener.kt](app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkListener.kt) 缓存非 VPN 默认网络及回调提供的 `LinkProperties`、`NetworkCapabilities`；[DefaultNetworkMonitor.kt](app/src/main/java/io/nekohasekai/sfa/bg/DefaultNetworkMonitor.kt) 以该快照驱动内核默认接口，不再用应用的 `activeNetwork` 覆盖它。默认接口与本地 DNS 均排除能力未知、带 `TRANSPORT_VPN` 或缺少 `NET_CAPABILITY_NOT_VPN` 的网络。注册代次隔离注销后迟到的网络回调，启动与停止串行处理，停服清空快照。
 
+[BoxService.kt](app/src/main/java/io/nekohasekai/sfa/bg/BoxService.kt) 显示启动通知时若遇到系统 `SecurityException`，沿用本次启动代次的 `StartService` 报错及停服流程，跳过接收器注册和核心启动，开机恢复保留启动意图。
+
 [DefaultInterfaceMonitor.kt](app/src/main/java/io/nekohasekai/sfa/bg/DefaultInterfaceMonitor.kt) 在独立 IO 协程串行解析接口并通知 libbox，网络或核心监听器变化取消旧结果。API 26+ 等待完整回调参数；已有接口名但系统接口编号尚未出现时，每 100 毫秒可取消地重试，直到就绪或网络、监听器、服务变化。没有网络或尚缺回调参数时发布空接口并等待事件。API 24–25 首次可只收到 `onAvailable`，因此在 worker 补查属性与能力，再发布完整快照。[PlatformInterfaceWrapper.kt](app/src/main/java/io/nekohasekai/sfa/bg/PlatformInterfaceWrapper.kt) 枚举默认网络时使用同一快照，确保内核能找到通知中的接口。
 
-核心安装监听器时，使用上游 `CloseableLease` 明确持有回调引用；桥接在状态锁外等待首次通知完成，包括空接口通知，随后才继续核心启动和规则集下载；顺序依据当前 libbox 的 [默认接口监控实现](https://github.com/SagerNet/sing-box/blob/ad93cbc1c4088f025dcc57842f66e76cb8c29085/experimental/libbox/monitor.go)。后续网络变化仍异步更新，切网沿用尚未完成的首次确认；更换、移除监听器或停止 worker 取消等待，首次通知异常反馈启动调用者。默认接口调度的 16 项 [JVM 回归](app/src/test/java/io/nekohasekai/sfa/bg/DefaultInterfaceMonitorTest.kt) 覆盖首次通知返回顺序、晚到网络、切网、监听器替换、停止及异常/取消恢复。
+核心安装监听器时，使用上游 `CloseableLease` 明确持有回调引用；桥接在状态锁外等待首次通知完成，包括空接口通知，随后才继续核心启动和规则集下载；顺序依据当前 libbox 的 [默认接口监控实现](https://github.com/SagerNet/sing-box/blob/6ce13cc0689d78a035b90d350103a7a5ac3f592c/experimental/libbox/monitor.go)。后续网络变化仍异步更新，切网沿用尚未完成的首次确认；更换、移除监听器或停止 worker 取消等待，首次通知异常反馈启动调用者。默认接口调度的 16 项 [JVM 回归](app/src/test/java/io/nekohasekai/sfa/bg/DefaultInterfaceMonitorTest.kt) 覆盖首次通知返回顺序、晚到网络、切网、监听器替换、停止及异常/取消恢复。
 
-回调时序与参数使用依据 [Android 15 ConnectivityManager 源码](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-15.0.0_r1/framework/src/android/net/ConnectivityManager.java)；旧系统的首次通知依据 [Android 7 ConnectivityService 源码](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-7.0.0_r1/services/core/java/com/android/server/ConnectivityService.java)。`Started` 表示核心生命周期启动成功；当前核心在默认接口缺失时 [暂停网络](https://github.com/SagerNet/sing-box/blob/ad93cbc1c4088f025dcc57842f66e76cb8c29085/route/network.go)，有效接口更新后唤醒。因此开机网络晚到须由默认接口通知恢复，服务状态本身不证明代理连通。
+回调时序与参数使用依据 [Android 15 ConnectivityManager 源码](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-15.0.0_r1/framework/src/android/net/ConnectivityManager.java)；旧系统的首次通知依据 [Android 7 ConnectivityService 源码](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-7.0.0_r1/services/core/java/com/android/server/ConnectivityService.java)。`Started` 表示核心生命周期启动成功；当前核心在默认接口缺失时 [暂停网络](https://github.com/SagerNet/sing-box/blob/6ce13cc0689d78a035b90d350103a7a5ac3f592c/route/network.go)，有效接口更新后唤醒。因此开机网络晚到须由默认接口通知恢复，服务状态本身不证明代理连通。
 
 ## 请求抓取与 MITM
 

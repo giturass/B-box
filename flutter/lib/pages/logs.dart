@@ -31,8 +31,7 @@ class _LogsPageState extends State<LogsPage> {
     return _filtered = source.where((item) => _matchesLevel(item, defaultLevel) &&
       words.every((_searchText[item] ??= '${item['level']} ${item['message']}'.toLowerCase()).contains)).toList();
   }
-  late final _scroll = ScrollController(initialScrollOffset: double.maxFinite);
-  late final _physics = FollowEndScrollPhysics(isFollowing: () => _paused == null);
+  late final _scroll = sheetScrollController(context);
   @override void dispose() { _keywords.dispose(); _scroll.dispose(); super.dispose(); }
 
   void _pause() {
@@ -92,7 +91,8 @@ class _LogsPageState extends State<LogsPage> {
               controller: _scroll, enable: _paused == null,
               onCancelToEnd: _pause, onResumeToEnd: _resume,
               child: PrismListView(
-                controller: _scroll, physics: _physics, reverse: true, shrinkWrap: true,
+                controller: _scroll, reverse: true, shrinkWrap: true,
+                physics: FollowEndScrollPhysics.of(context, isFollowing: () => _paused == null),
                 anchorAtEnd: true,
                 padding: EdgeInsets.only(top: context.contentTopPadding, bottom: 16 + context.bottomInset),
                 estimatedItemExtent: 100,

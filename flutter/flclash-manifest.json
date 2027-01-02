@@ -1067,7 +1067,7 @@
       "lib/pages/logs.dart": {
         "source": "lib/prism_list.dart",
         "sourceSHA256": "4c29e2a61be86578ad8f5a69f1b6bc71548361b51028105f4ad2f7729e9d9577",
-        "changes": "B-box live logs opt into Prism UI anchorAtEnd to retain the reversed feed end while variable-height rows settle. Existing follow, user-scroll pause, frozen records and resume behavior remain application-owned."
+        "changes": "Use sheetScrollController for the initial reversed viewport and FollowEndScrollPhysics.of for mobile and desktop. Keep anchorAtEnd for variable-height logs and preserve paused snapshots and resume behavior."
       },
       "packages/prism_ui/lib/prism_list.dart": {
         "source": "lib/prism_list.dart",

@@ -1,6 +1,6 @@
 # B-box
 
-基于 [SagerNet/sing-box-for-android](https://github.com/SagerNet/sing-box-for-android) 的非官方 Android 客户端，使用 [FlClash v0.9.6-pre.3+1](https://github.com/chen08209/FlClash/tree/86051228eff663700ad0bb88a5e30da493ab3e29) 与 [prism_ui `54d965d`](https://github.com/chen08209/prism_ui/tree/54d965df44e240c26b9d41460cd0b37fb86d2126) 的 Flutter 界面组件，后端保持 sing-box。项目独立维护，不代表上游的官方发布。
+基于 [SagerNet/sing-box-for-android](https://github.com/SagerNet/sing-box-for-android) 的非官方 Android 客户端，使用 [FlClash 与 Prism UI 的 Flutter 界面组件](flclash.md#参考版本与来源清单)，后端保持 sing-box。项目独立维护，不代表上游的官方发布。
 
 下载 APK：[GitHub Releases](https://github.com/giturass/B-box/releases)（Android 7.0+，ARM64）。`newui` 的新界面与功能仍按提交验证；已有 Release 不等同于当前源码。
 
@@ -12,7 +12,7 @@
 - 保留 VPN、分应用代理、Root/Shizuku 应用查询、远程控制、连接管理和日志。
 - 工具中的“连接与请求”支持连接管理、HTTP 抓取、HTTPS MITM、域名筛选、请求详情及 HAR/cURL 导出；[支持范围和限制](libbox.md#httphttps-请求调试)。
 - JSON 配置支持 MITM、Map Remote、Header/URL/Body Rewrite、Map Local/API Mock 和 JavaScript 请求/响应改写；[配置说明与示例](libbox.md#json-配置中的-http-改写)。
-- Tailscale、Taildrop、SSH、OpenConnect/OpenVPN 认证、USB/IP 和网络诊断通过新页面使用现有后端；[报告后端及入口范围](app.md#界面替换与-android-桥接)。
+- NetBird、Tailscale、Taildrop、SSH、OpenConnect/OpenVPN 认证、USB/IP 和网络诊断通过新页面使用现有后端；[报告后端及入口范围](app.md#界面替换与-android-桥接)。
 - 支持配置和设置备份；B-box 既有包名、数据库及配置保持兼容。
 - 应用版本从 `v1.0.1` 独立维护；关于页支持检查更新、应用内下载和由 Android 确认安装，见 [应用更新说明](app.md#应用版本与应用内更新)。
 - 旧 Compose 页面、导航、编辑器及旧更新器/静默安装链路已移除；配置订阅更新继续保留。

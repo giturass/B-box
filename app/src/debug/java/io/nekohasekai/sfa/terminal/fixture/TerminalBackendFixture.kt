@@ -60,7 +60,7 @@ class TerminalBackendFixture : BoxTerminalService() {
             id = SESSION_ID,
             terminalSession = GhosttyTerminalSession(this,
                 GhosttyTerminalSession.Options(reportedVersion = "sing-box", terminfoName = "xterm-256color")),
-            presentedSession = TailscaleSSHPresentedSession("fixture", "fixture", "127.0.0.1", "fixture", "xterm-256color", emptyList()),
+            presentedSession = TailscaleSSHPresentedSession("fixture", "fixture", "127.0.0.1", "fixture", "xterm-256color", emptyList(), remoteId = null),
         )
         managed.setTransport(object : GhosttyTerminalSession.Transport {
             override fun sendInput(data: ByteArray) { synchronized(input) { input.write(data) } }

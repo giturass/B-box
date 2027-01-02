@@ -661,9 +661,32 @@ class _ScanPageState extends State<ScanPage> {
   String? _error;
   bool get _canScan => mounted && !_complete && ModalRoute.of(context)?.isCurrent != false;
 
+  TorchState _torch = TorchState.unavailable;
+  bool _torchUpdateQueued = false;
+
+  @override void initState() {
+    super.initState();
+    _camera.addListener(_cameraChanged);
+  }
+
+  void _cameraChanged() {
+    // MobileScanner can start and notify synchronously while mounting its view.
+    if (_torchUpdateQueued) return;
+    _torchUpdateQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _torchUpdateQueued = false;
+      if (!mounted) return;
+      final camera = _camera.value;
+      final next = camera.isRunning ? camera.torchState : TorchState.unavailable;
+      if (next != _torch) setState(() => _torch = next);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   @override void didChangeDependencies() { super.didChangeDependencies(); _box ??= context.box; }
   @override void dispose() {
     _box?.act('profiles.scan.close', {'session': _session});
+    _camera.removeListener(_cameraChanged);
     _camera.dispose();
     super.dispose();
   }
@@ -732,21 +755,17 @@ class _ScanPageState extends State<ScanPage> {
     }
   }
 
-  @override Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _camera,
-    builder: (context, camera, body) => Scaffold(
-      title: context.tr('Scan QR code'),
-      iconActions: [
-        if (!_pickingImage && camera.isRunning && camera.torchState != TorchState.unavailable)
-          IconButtonData(
-            glyph: camera.torchState == TorchState.on ? AppGlyphs.torch : AppGlyphs.torchOff,
-            tooltip: context.tr('Flash'),
-            onPressed: _camera.toggleTorch,
-          ),
-      ],
-      body: body!,
-    ),
-    child: Padding(
+  @override Widget build(BuildContext context) => Scaffold(
+    title: context.tr('Scan QR code'),
+    iconActions: [
+      if (!_pickingImage && _torch != TorchState.unavailable)
+        IconButtonData(
+          glyph: _torch == TorchState.on ? AppGlyphs.torch : AppGlyphs.torchOff,
+          tooltip: context.tr('Flash'),
+          onPressed: _camera.toggleTorch,
+        ),
+    ],
+    body: Padding(
       padding: EdgeInsets.only(top: context.appBarInset),
       child: Column(children: [
         Expanded(child: MobileScanner(

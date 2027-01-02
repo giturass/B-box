@@ -190,6 +190,7 @@ void main() {
     expect(tester.widget<TextField>(editor).controller!.text, '{}');
     const content = '{"log":{"level":"debug"}}';
     await tester.enterText(editor, content);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Save').last);
     await tester.pumpAndSettle();
     expect(json(calls.singleWhere((call) => call.method == 'profiles.write').arguments), {
