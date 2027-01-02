@@ -46,7 +46,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
   }
 
   Future<void> _save() async {
-    if (_saving || _checking || _loading || _revision == null) return;
+    if (!_dirty || _saving || _checking || _loading || _revision == null) return;
     final box = context.box;
     setState(() { _saving = true; _error = null; });
     try {
@@ -86,12 +86,12 @@ class _ProfileEditorState extends State<ProfileEditor> {
     child: Scaffold(
       title: profileDisplayName(context, widget.profile) + (_dirty ? ' •' : ''),
       isLoading: _saving || _checking || _loading || (_original == null && _error == null),
-      confirmationAction: IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'),
-        onPressed: _saving || _checking || _loading || _original == null ? null : _save),
-      iconActions: [
+      confirmationAction: _original == null ? null : IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'),
+        onPressed: !_dirty || _saving || _checking || _loading ? null : _save),
+      iconActions: _original == null ? const [] : [
         IconButtonData(glyph: AppGlyphs.refresh, tooltip: context.tr('Reload'), onPressed: _saving || _checking || _loading ? null : () => _load(confirmDiscard: true)),
-        IconButtonData(glyph: AppGlyphs.code, tooltip: context.tr('Format'), onPressed: _saving || _checking || _loading || _original == null ? null : () => _check(format: true)),
-        IconButtonData(glyph: AppGlyphs.checkCircle, tooltip: context.tr('Validate'), onPressed: _saving || _checking || _loading || _original == null ? null : _check),
+        IconButtonData(glyph: AppGlyphs.code, tooltip: context.tr('Format'), onPressed: _saving || _checking || _loading ? null : () => _check(format: true)),
+        IconButtonData(glyph: AppGlyphs.checkCircle, tooltip: context.tr('Validate'), onPressed: _saving || _checking || _loading ? null : _check),
         IconButtonData(glyph: AppGlyphs.search, tooltip: context.tr('Search'), onPressed: () => setState(() => _search = !_search)),
         IconButtonData(glyph: AppGlyphs.undo, tooltip: context.tr('Undo'), onPressed: _saving || _checking || _loading ? null : _undo.undo),
         IconButtonData(glyph: AppGlyphs.redo, tooltip: context.tr('Redo'), onPressed: _saving || _checking || _loading ? null : _undo.redo),
@@ -103,7 +103,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
             controller: _find, autofocus: true, onSubmitted: (_) => _nextMatch(),
             decoration: InputDecoration(hintText: context.tr('Search'), suffixIcon: IconButton(icon: const GlyphIcon(AppGlyphs.arrowDown), onPressed: _nextMatch)),
           )),
-          if (_error != null) Container(
+          if (_original != null && _error != null) Container(
             width: double.infinity, padding: const EdgeInsets.all(12), color: context.colorScheme.errorContainer,
             child: SelectableText(_error!, style: TextStyle(color: context.colorScheme.onErrorContainer)),
           ),

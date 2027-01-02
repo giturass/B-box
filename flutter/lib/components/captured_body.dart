@@ -417,7 +417,7 @@ class _CapturedBodyState extends State<CapturedBody> with AutomaticKeepAliveClie
       ]));
     return Column(key: const ValueKey('captured-body'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ListHeader(title: context.tr('Body'), trailing: TonalButtonTheme(size: TonalButtonSize.section,
-        child: Row(mainAxisSize: MainAxisSize.min, spacing: appBarActionSpace, children: [
+        child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
           for (final action in _actions()) AppBarActionButton(data: action),
           BoxMenu(items: _menuItems()),
         ]))),

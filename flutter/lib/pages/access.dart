@@ -152,10 +152,11 @@ class _AccessPageState extends State<AccessPage> {
   @override Widget build(BuildContext context) => FutureBuilder<List<Json>>(
     future: _apps,
     builder: (context, snapshot) {
+      final loading = snapshot.connectionState != ConnectionState.done;
       final selected = _selected;
       final apps = _display(snapshot.data ?? const <Json>[], selected);
       final allSelected = apps.isNotEmpty && apps.every((app) => selected.contains(app['package']));
-      final selectAll = _enabled && !_managed && apps.isNotEmpty ? IconButtonData(
+      final selectAll = !loading && _enabled && !_managed && apps.isNotEmpty ? IconButtonData(
         glyph: allSelected ? AppGlyphs.deselect : AppGlyphs.selectAll,
         tooltip: context.tr(allSelected ? 'Deselect all' : 'Select all'),
         onPressed: _saving ? null : () {
@@ -173,8 +174,8 @@ class _AccessPageState extends State<AccessPage> {
           searchState: AppBarSearchState(onSearch: (query) => _filter(() { _query = query; _pinned = _selected; })),
           searchActions: [if (selectAll != null) selectAll],
           iconActions: [if (selectAll != null) selectAll],
-          confirmationAction: _hasChanges ? IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'), onPressed: _saving ? null : _save) : null,
-          menuItems: [
+          confirmationAction: !loading && _hasChanges ? IconButtonData(glyph: AppGlyphs.check, tooltip: context.tr('Save'), onPressed: _saving ? null : _save) : null,
+          menuItems: loading ? const [] : [
             PopupMenuItem(glyph: AppGlyphs.toggleOn, label: context.tr('Turn on'), checked: _enabled,
               section: PopupMenuSection(title: context.tr('Access control')), onPressed: () => _set('perAppEnabled', true)),
             PopupMenuItem(glyph: AppGlyphs.toggle, label: context.tr('Turn off'), checked: !_enabled, onPressed: () => _set('perAppEnabled', false)),

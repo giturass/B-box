@@ -1181,7 +1181,7 @@ class _RequestDetailPageState extends State<RequestDetailPage> {
     children: [
       ListHeader(
         title: title,
-        trailing: Row(mainAxisSize: MainAxisSize.min, spacing: appBarActionSpace, children: [
+        trailing: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
           if (count > 0) Text('$count', style: context.listCaptionStyle.toTabular),
           if (action != null) TonalButtonTheme(
             size: TonalButtonSize.section,

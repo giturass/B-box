@@ -47,6 +47,30 @@ Json ready([Json settings = const {}]) => {'version': 'test', 'coreVersion': 'te
   'settings': {'perAppEnabled': true, ...settings}, 'dashboard': {'status': 'Stopped'}};
 
 void main() {
+  testWidgets('refresh hides actions for the previous app list', (tester) async {
+    final refresh = Completer<List<Json>>();
+    var loaded = false;
+    await openAccess(tester, (call) async {
+      if (call.method == 'ready') return ready();
+      if (call.method == 'apps.list') {
+        if (loaded) return refresh.future;
+        loaded = true;
+        return [visibleApp];
+      }
+      return null;
+    });
+    expect(scaffold(tester).iconActions, isNotEmpty);
+    action(tester, 'Refresh').onPressed!();
+    await tester.pump();
+    expect(scaffold(tester).iconActions, isEmpty);
+    expect(scaffold(tester).searchActions, isEmpty);
+    expect(scaffold(tester).menuItems, isEmpty);
+    refresh.complete([visibleApp]);
+    await tester.pumpAndSettle();
+    expect(scaffold(tester).iconActions, isNotEmpty);
+    expect(scaffold(tester).menuItems, isNotEmpty);
+  });
+
   testWidgets('app selections remain editable after a failed save', (tester) async {
     var reject = true;
     final edits = <Json>[];

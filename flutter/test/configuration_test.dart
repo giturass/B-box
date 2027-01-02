@@ -365,12 +365,13 @@ void main() {
     const channel = MethodChannel('test.raw-config');
     final events = StreamController<dynamic>.broadcast();
     final calls = <MethodCall>[];
+    final initial = Completer<Json>();
     Json wire(String content, String revision) => {'content': content, 'formatted': content, 'revision': revision};
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       if (call.method == 'ready') return {'version': 'test', 'coreVersion': 'test', 'preferences': {'locale': 'en'}, 'dashboard': {'status': 'Stopped'}};
-      if (call.method == 'profiles.config') return wire('// b-box-local-nodes: ["Local"]\n{}', 'loaded-revision');
+      if (call.method == 'profiles.config') return initial.future;
       if (call.method == 'profiles.write') return wire(json(call.arguments)['content'] as String, 'saved-revision');
       return null;
     });
@@ -379,7 +380,17 @@ void main() {
     await tester.pumpWidget(BoxApp(controller: box));
     await tester.pumpAndSettle();
     openPage(tester.element(find.byType(HomePage)), const ProfileEditor(profile: {'id': 7, 'name': 'Remote', 'remote': true, 'url': 'https://example.org/profile.json'}));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 550));
+    Scaffold editorBar() => tester.widget<Scaffold>(
+      find.descendant(of: find.byType(ProfileEditor), matching: find.byType(Scaffold)).first,
+    );
+    expect(editorBar().iconActions, isEmpty);
+    expect(editorBar().confirmationAction, isNull);
+    expect(find.byKey(const ValueKey('code-line-1')), findsNothing);
+    initial.complete(wire('// b-box-local-nodes: ["Local"]\n{}', 'loaded-revision'));
     await tester.pumpAndSettle();
+    expect(editorBar().confirmationAction!.onPressed, isNull);
     expect(find.byKey(const ValueKey('code-line-1')), findsOneWidget);
     const content = '// b-box-local-nodes: ["Local"]\n{\n  "outbounds":[{"type":"direct","tag":"direct"}]\n}';
     await tester.enterText(find.byType(TextField).last, content);
